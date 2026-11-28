@@ -30,7 +30,7 @@ names both under `product`. `PING` answers the same for every build.
 | B+C | Preset or live mode | BANK+, the next bank |
 | B+C held one second | Tuner | Tuner |
 | Held three, six seconds | B+C: Bluetooth on, off | A+B: the same |
-| Presets | Banks of four, for four switches | Banks of three, 1A to 11B |
+| Presets | Banks of four, for four switches | Ten banks of three, 1A to 10C; 11A and 11B are HyperRig's own settings |
 
 The gestures are the ones printed on the pedal. The Bluetooth gesture is the firmware's own; v4 had
 it on B+C, where it opened the tuner on the way.
@@ -38,7 +38,26 @@ it on B+C, where it opened the tuner on the way.
 With the Scenes and the Stomp of the editor (`layout=custom` and one kind of action on the three
 switches) the pairs work too (`pairs.c`): a press waits 45 ms for its neighbour, and then A+B and
 B+C are the group of three scenes before and after, or the preset before and after. B+C held a
-second is the tuner, and a tap closes it. The lights show the scenes of the group.
+second is the tuner, and a tap closes it. The lights show the scenes of the group. In Custom, A+B and B+C do what the
+player chose for them, a tap and a hold each (`PAIRS`), as `actions.c` does an action of the switches; with none
+chosen nothing waits.
+
+A hold of the kind 13 keeps a block on while the switch is held, chosen as Toggle block chooses it; a ramp whose kind
+has 128 added switches its block on while it moves (`ramp.c`).
+
+## Ten banks and HyperRig's own record
+
+11A, the store's preset 30 (counted from 0), is HyperRig's own record (`own.c`): the store's own head and checksum, a payload that starts with
+`HRS1` and a version, then sections of a letter, a length of two bytes and the bytes: `P` the pairs of Custom (12
+bytes), `M` your own MIDI messages (192). `GSAVE` writes it, only when it changed; the loader, the store's list and
+the switches leave 30 and 31 alone (`preset_loader_load` and `preset_storage_available` refuse them, the banks end
+at ten), and a write of either by anything else is refused. The first `GSAVE` moves a preset that was in 11A or 11B
+into the first free slot, with its name and scenes, and empties 11B; with no free slot nothing is written over, and
+it is tried again at the next. `OWN` says what is there.
+
+`PREC` reads a stored preset whole, as the store keeps it, and writes one back into a slot, checked against its
+checksum and length before anything is written (`records.c`): the editor's copies of the presets, and their earlier
+versions.
 
 In live mode the application's table of kinds called the id 6 a reverb; it is the acoustic block now,
 and no footswitch takes it. The id 24, the harmonizer, is a modulation as before.
@@ -240,6 +259,10 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 | | With |
 | --- | --- |
 | The switches, banks, pairs, holds, lights of the scenes, wheel, battery, `HRID`, `STAGE` | `tools/check_mini_panel.py` |
+| Ramps, and a block on while held | `tools/check_mini_ramp.py` |
+| The pairs of Custom | `tools/check_mini_custom_pairs.py` |
+| HyperRig's own record, ten banks, the presets of 11A and 11B moved | `tools/check_mini_own.py` |
+| A stored preset read and written whole | `tools/check_mini_records.py` |
 | Eight scenes, stored and read, what does not fit, blocks that come later, the pairs | `tools/check_mini_scenes.py` |
 | A chain without a capture in both sections, sixteen blocks stored and read | `tools/check_mini_places.py` |
 | Captures and cab IRs, power cut at each erase and program; an uploaded cab that is heard at once | `tools/check_mini_library.py` |
@@ -254,7 +277,7 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 | The [effects from the id 40 on](EFFECT_PLUGINS.md) | `tools/check_mini_effects.py` |
 | The harmonizer | `tools/check_mini_harmonizer.py` |
 | A capture that keeps knobs | `tools/check_mini_parametric.py` |
-| MIDI: every message, the map and how it is kept; the USB device with both functions | `tools/check_mini_midi.py`, `check_mini_usb.py` |
+| MIDI: every message both ways, the settings and how they are kept; your own messages; the USB device with both functions | `tools/check_mini_midi.py`, `check_mini_midi_map.py`, `check_mini_usb.py` |
 | The measure of loudness, what ends it, the gains that are stored | `tools/check_mini_loudness.py` |
 | The embedded capture, the guards of the start | `tools/check_mini_embedded_capture.py`, `check_mini_entry_guard.py`, `check_mini_boot_guard.py` |
 

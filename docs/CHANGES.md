@@ -4,6 +4,40 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 0.7.0
+
+- **Stage view for two metres:** large tiles in two rows that follow the layout of the switches, the bank's presets
+  below, the near view for setting up, and **Quick EQ**: the global EQ and the high-pass as large sliders
+  ([manual](MANUAL.md#stage-view)).
+- **On while held:** the hold of a footswitch can turn a block on for as long as it is held
+  ([manual](MANUAL.md#footswitches)).
+- **A ramp can switch its block on** when it starts, and off when it is back.
+- **Two switches together in Custom:** A+B and B+C can each have a tap and a hold of their own,
+  so block switches and preset or bank steps live side by side ([manual](MANUAL.md#footswitches)).
+- **MIDI both ways.** What a message changed is sent out as well, so a controller's lights follow
+  the pedal, and the whole state goes out when the pedal connects ([manual](MANUAL.md#midi)).
+- **Your own MIDI messages:** up to 24 messages of your controller, each to an action of the pedal,
+  learnt by pressing them; what they act on is sent back ([manual](MANUAL.md#midi)).
+- **Typed values:** a click on the value under a knob lets you type it; Shift with the arrows or
+  the wheel moves a knob by its finest step.
+- **Undo and redo** of what you change in a preset, a step at a time (Ctrl+Z, Ctrl+Y).
+- **Beside the scenes**, the editor marks only a pedal that is bypassed or in live mode; what A, B
+  and C do (Stomp, Scenes, Custom) is in Footswitches.
+- **Custom is always in Footswitches**: it starts from what the switches do, and after Stomp or
+  Scenes it brings your own actions back.
+- **Copies of your presets** on the computer, the last five versions of each, made while the pedal
+  is connected by the cable without a sound; Settings, **Earlier versions…** puts one back.
+- **Ten banks.** Presets 11A and 11B keep HyperRig's own settings now (the new ones of this
+  version and later). What was in 11A and 11B is moved, the first time the settings are saved
+  (Save to pedal), into the first free slots, with its name and scenes. With no free slot,
+  nothing is written over: free one, then Save to pedal again. MIDI's program changes are 1 to
+  30. A backup with presets in 11A or 11B says so when it is restored: load those from the file
+  into another slot.
+- **Fixed:** saving the colour of a preset's light was refused; the names of the scenes were lost
+  when the pedal gave an empty answer; the state shown was not refreshed while the levels came in.
+  With the builder of the Android editor, for the apps to come. Thanks to Yuri Rangel
+  ([pull request #1](https://github.com/danmigdev/hyperrig/pull/1)).
+
 ## 0.6.0
 
 - **Ramp while held.** The hold of a footswitch can move a knob of a block while it is held, and

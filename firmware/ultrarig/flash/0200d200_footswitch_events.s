@@ -237,16 +237,16 @@ L0200d3e0:
 L0200d3ea:
     r0 = r2 + -1
     if (r0 > 1) goto L0200d40a
-; HyperRig MINI, product option: eleven banks: 32 presets, the last bank holds two.
+; HyperRig MINI, product option: ten banks of three presets; 31 and 32 are HyperRig's own settings (mini/product/own.c).
 .if MINI_PRODUCT
     r0 = 1
     if (r2 != 2) {
-    r0 = 10
+    r0 = 9
     }
     r1 = b[r12+76] (u)
     r0 = r0 + r1
-    if (r0 > 10) {
-    r0 = r0 + -11
+    if (r0 > 9) {
+    r0 = r0 + -10
     }
 .else
     r0 = 1

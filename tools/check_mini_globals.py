@@ -5,7 +5,8 @@ tools/check_mini_library.py. Checked:
 - every line that app/mini/mini-dev-rules.js permits is taken by the firmware as it is written, and what the firmware would clamp, pass over or
   refuse is not permitted: the rules run in node, on the same lines;
 - the simulated pedal of the page check (tools/simulated_globals.py) answers as the firmware does, line by line;
-- GSAVE keeps the values over a restart and what was not saved is gone; nothing but the settings sector is written, also with the power cut at each
+- GSAVE keeps the values over a restart and what was not saved is gone; nothing but the settings sector is written, and the first time HyperRig's
+  own record in one block of the preset store (11A, mini/product/own.c), also with the power cut at each
   erase and program of a save, and over more saves than a sector holds;
 - a stored preset is the same bytes with any of these settings, and reading one leaves them;
 - what they do to the sound: the bands of the EQ, the high-pass, the ceiling of the limiter, from the application's own sound code, with the
@@ -193,6 +194,7 @@ def check_lines(build, flash, row):
 
 
 NEW = ['GEQ 0 6', 'GEQ 1 -4', 'GEQ 2 12', 'GEQ 3 -12', 'GEQ 4 1', 'HPF 80', 'LIM 0 -60 500', 'SPILL 0', 'GLIDE 101 0', 'SPUR 0', 'FSA 2 0 7 0 255']
+PRESET_END = 0xDF000                                  # the preset store: its pairs of presets, 0xBF000 to the end of its eighteenth block
 KEPT = ['GEQ 6 -4 12 -12 1', 'HPF hz=80', 'LIM on=0 thr=-60 rel=500 lat=48 samples=0', 'SPILL 0 tails=0', 'GLIDE ms=101 blocks=38 snap=0',
         'SPUR 0 learned=0 blocks slow=0 pattern_rms=0 (Q30)', DEFAULTS[6]]
 
@@ -209,9 +211,19 @@ def check_saving(build, flash, row):
     mark = bytes(flash)
     answer = pedal.line('GSAVE')
     wrote = list(pedal.programmed)
-    # the area was not HyperRig's: the first save makes it its own
-    row('GSAVE says so, and writes nothing but the settings sector', bool(re.fullmatch(r'GSAVE ok slot=\d+/30', answer[0])) and len(answer) == 1 and all(inside[0] <= a < inside[1] for a, _ in wrote) and
-        all(a == inside[0] for a in pedal.erased) and not library.outside(flash, mark, inside), [answer, wrote, pedal.erased])
+    # the area was not HyperRig's: the first save makes it its own; and HyperRig's own record (11A) is written once, into a block of the preset store
+    erased = list(pedal.erased)
+    own = sorted({a // library.SECTOR * library.SECTOR for a, _ in wrote if not inside[0] <= a < inside[1]} | {a for a in erased if a != inside[0]})
+    block = [(a, a + library.SECTOR) for a in own]
+    ours = pedal.line('OWN')
+    row("GSAVE says so, and writes the settings sector and HyperRig's own record, in one block of the preset store", bool(re.fullmatch(r'GSAVE ok slot=\d+/30', answer[0]))
+        and len(answer) == 1 and len(own) == 1 and library.USER <= own[0] < PRESET_END and not library.outside(flash, mark, inside, *block)
+        and bool(re.fullmatch(r'OWN 1 \d+ .*', ours[0] if ours else '')), [answer, wrote, erased, ours])
+    mark, before = bytes(flash), pedal.line('OWN')
+    pedal.line('GSAVE')
+    again = [list(pedal.programmed), list(pedal.erased)]
+    row('saved again as it is: the settings sector only; the own record is not written again', all(inside[0] <= a < inside[1] for a, _ in again[0])
+        and all(a == inside[0] for a in again[1]) and not library.outside(flash, mark, inside) and pedal.line('OWN') == before, again)
     pedal.restart()
     row('after a restart everything saved is there, with the footswitches', pedal.settings() == KEPT and 'FSA 2 0 7 0 255' in pedal.line('FSA'), [pedal.settings(), pedal.line('FSA')[6:9]])
     # a change that is not saved, and another save

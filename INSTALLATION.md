@@ -44,6 +44,10 @@ are only for this pedal. Do not send them to anyone.
 Start a newer HyperRig program and connect the pedal. It says **Update your pedal?**; press
 **Update now**, then **Update HyperRig**. Your presets stay. Until then the editor only looks.
 
+From 0.7.0 on, 11A and 11B keep HyperRig's own settings, and there are ten banks. Presets that were
+there move into the first free slots the first time you press **Save to pedal**, with their names and
+scenes; nothing is written over.
+
 ## Back to the original
 
 The gear, **Firmware**, **Install, update or restore**, then **Restore the original firmware**.

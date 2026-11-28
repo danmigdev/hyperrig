@@ -1,5 +1,6 @@
 """The development editor of builds from source: what its policy permits, what it claims, and what stays unchanged."""
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -383,23 +384,117 @@ assert.equal(allowed('MIDI on','ble-nus'),false,'not over Bluetooth');
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
 for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
 ''', self.payload())
-        for text in ('<script src="product-midi.js"></script>', '/^(MIDI =|RAMP =|GEQ', 'hrMidiLines()', 'await hrMidiSay("")'):
+        for text in ('<script src="product-midi.js"></script>', '/^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ', 'hrMidiLines()', 'await hrMidiSay("")'):
             self.assertIn(text, self.page)
+
+    def test_a_presets_light_is_saved_in_a_preset_that_is_there(self):
+        """PCOLOR ... save keeps the light in the loaded preset, one of the thirty (from pull request 1, with ten banks)."""
+        node(HEAD + r"""
+for(const transport of ['usb-cdc','ble-nus']) {
+  HyperRigMini.acceptPong(input.pong,transport);
+  HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
+  assert.equal(allowed('PCOLOR ff0000',transport),true);
+  assert.equal(allowed('PCOLOR ff0000 save',transport),false,'no preset known yet');
+  HyperRigMini.observeReply('PLIST',["PRE 0 1 -1 -1 'Test' t=q1 s=1",'PLIST end current=0'],false,transport);
+  for(const c of ['PCOLOR ff0000 save','PCOLOR none save','PCOLOR ff0000','PCOLOR none']) assert.equal(allowed(c,transport),true,transport+' '+c);
+  for(const c of ['PCOLOR ff0000 save x','PCOLOR red save','PCOLOR FF0000 save','PCOLOR ff0000  save']) assert.equal(allowed(c,transport),false,c);
+  HyperRigMini.observeReply('LVL',['LVL in=-240 out=-253 g=0/0 b=1200 p=-1'],false,transport);
+  assert.equal(allowed('PCOLOR ff0000 save',transport),false,'no preset loaded');
+  HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
+  assert.equal(allowed('PCOLOR ff0000 save',transport),false,'another build');
+}
+""", self.payload())
+
+    def test_scene_names_and_the_state_follow_the_pedal(self):
+        """The names of a preset's scenes come from an answer that ended, also an empty one; while the level comes by notifications the whole
+        state is still read every two seconds (from pull request 1)."""
+        node(r"""
+const assert=require('assert/strict'), vm=require('vm'), page=JSON.parse(require('fs').readFileSync(0,'utf8')).page;
+const names=page.slice(page.indexOf('async function loadSnapNames()'), page.indexOf('\nconst snapLabel'));
+assert.ok(names.startsWith('async function loadSnapNames()'));
+const S={snaps:[1,1], snapNames:['Old A','Old B']}; let lines;
+const a={S, DEMO:false, Pedal:{cmd:async()=>lines}, doneBy:()=>()=>true};
+vm.runInNewContext(names+'\nglobalThis.run=loadSnapNames;', a);
+const tick=page.slice(page.indexOf('let lvlTicking = false;'), page.indexOf('\nasync function pollLvl()'));
+assert.ok(tick.startsWith('let lvlTicking = false;'));
+let polls=0; const now=Date.now();
+const T={connected:true, lvlSub:true, lvlSubOk:true, lvlPushT:now, lvlFullT:now-3000};
+const b={S:T, DEMO:false, Pedal:{busy:0}, pageHidden:()=>false, drag:false, tuOpen:false, LVL_PUSH_STALE:3000, LVL_REARM_MS:5000, ED:{}, Log:{ev(){}},
+  lvlSubSet:async()=>{}, pollLvl:async()=>{polls++;}};
+vm.runInNewContext(tick+'\nglobalThis.run=lvlTick;', b);
+(async()=>{
+  lines=["SNAPNAME 0 'Clean'",'SNAPNAME end']; await a.run(); assert.deepEqual(Array.from(S.snapNames),['Clean','']);
+  lines=['SNAPNAME end']; await a.run(); assert.deepEqual(Array.from(S.snapNames),['',''],'an empty preset clears the old names');
+  S.snapNames=['Keep','these']; lines=[]; await a.run(); assert.deepEqual(Array.from(S.snapNames),['Keep','these'],'no answer keeps them');
+  await b.run(); assert.equal(polls,1,'notifications that come do not stop the whole state from being read');
+  T.lvlFullT=Date.now(); await b.run(); assert.equal(polls,1,'not again right after it was read');
+})().catch(e=>{console.error(e); process.exit(1);});
+""", {'page': self.page})
+
+    def test_no_name_is_declared_twice_at_the_top_of_the_page_and_its_scripts(self):
+        """The page's scripts share one global scope: a const or function of one with the name of another stops the later script."""
+        decl = re.compile(r'^(?:const|let|var|function|async function|class)\s+([A-Za-z_$][\w$]*)', re.M)
+        seen = {}
+        sources = [('page', self.page)] + [(n, self.files[f'editor/web/{n}'].decode('utf-8')) for n in editor.PRODUCT_FILES if n.endswith('.js')]
+        for where, text in sources:
+            for name in set(decl.findall(text)):
+                seen.setdefault(name, []).append(where)
+        twice = {k: v for k, v in seen.items() if len(v) > 1}
+        self.assertEqual(twice, {})
+
+    def test_a_typed_value_finds_the_knobs_nearest(self):
+        """A value typed under a knob: in its unit, with kHz and a minus sign, or one of its words (app/mini/product-typed.js)."""
+        node(r"""
+const assert=require('assert/strict'), vm=require('vm'), src=JSON.parse(require('fs').readFileSync(0,'utf8')).src;
+vm.runInThisContext(src);
+const ms=v=>v+' ms', hz=v=>v<1000?v+' Hz':(v/1000).toFixed(1)+' kHz', cut=v=>v>0?v+' Hz':'Off', db=v=>(v<0?'−':'')+Math.abs(v/10).toFixed(1)+' dB';
+assert.equal(hrKnobNearest('375',0,2000,ms),375);
+assert.equal(hrKnobNearest('375 ms',0,2000,ms),375);
+assert.equal(hrKnobNearest('5000',0,2000,ms),2000,'past the end: the end');
+assert.equal(hrKnobNearest('2.5 kHz',20,20000,hz),2500);
+assert.equal(hrKnobNearest('2500',20,20000,hz),2500);
+assert.equal(hrKnobNearest('off',0,400,cut),0);
+assert.equal(hrKnobNearest('-3.5',-120,120,db),-35);
+assert.equal(hrKnobNearest('-3,5 dB',-120,120,db),-35);
+assert.equal(hrKnobNearest('loud',0,10,v=>v+' %'),null);
+""", {'src': (ROOT / 'app/mini/product-typed.js').read_text(encoding='utf-8')})
+        self.assertIn('hrKnobType(vt, set, min, max, unit)', self.page)
+
+    def test_the_stage_view_for_two_metres(self):
+        """The stage view (app/mini/product-stage.js): in the page, the layout as Footswitches names it, and the bank it shows."""
+        for text in ('<script src="product-stage.js"></script>', '<link rel="stylesheet" href="product-stage.css">'):
+            self.assertIn(text, self.page)
+        node(r"""
+const assert=require('assert/strict'), vm=require('vm'), src=JSON.parse(require('fs').readFileSync(0,'utf8')).src;
+const ctx={window:{addEventListener(){}}, PRESETS_PER_BANK:3, S:{fm:null}, curPreset:-1, fsLay:2};
+vm.createContext(ctx); vm.runInContext(src, ctx);
+const lay=k=>{ ctx.hrSetup=()=>k; return vm.runInContext('hrStLayout()', ctx); };
+assert.deepEqual(['factory','live','stomps','snaps','kept'].map(lay), ['presets','live','stomp','scenes','custom']);
+const bank=(setup, fm, cur, chosen)=>{ ctx.hrSetup=()=>setup; ctx.S.fm=fm; ctx.curPreset=cur; vm.runInContext('HR_ST.bank='+JSON.stringify(chosen), ctx); return vm.runInContext('hrStBank()', ctx); };
+assert.equal(bank('factory',{bank:4},-1,null),3,'Presets, nothing plays: the bank of the pedal');
+assert.equal(bank('factory',{bank:4},0,null),0,'the bank of the preset that plays');
+assert.equal(bank('stomps',{bank:4},13,null),4,'otherwise the bank of the preset that plays');
+assert.equal(bank('stomps',null,-1,null),0);
+assert.equal(bank('stomps',null,29,null),9,'ten banks');
+assert.equal(bank('stomps',null,29,6),6,'the one chosen in the stage view');
+""", {'src': (ROOT / 'app/mini/product-stage.js').read_text(encoding='utf-8')})
 
     def test_ramps_are_permitted_for_the_long_press_and_the_tap_of_this_build(self):
         node(HEAD + r'''
 HyperRigMini.acceptPong(input.pong,'usb-cdc');
 assert.equal(allowed('RAMP'),true);
-const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255'];
+const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255','FSA 1 1 13 23 0','FSA 2 1 13 3 255','RAMP ='+'97'.repeat(18),'PAIRS ='+'0400ff0900ff0300ff080200','PAIRS ='+'00'.repeat(12),'MAP last','PREC 0 head','PREC 29','PREC 5 begin 1490 0a1b2c3d','PREC 5 +00ff','PREC 5 end','MAP 0 =02001eff14020000','MAP 23 ='+'00'.repeat(8)];
+assert.equal(allowed('MAP'),true,'a read of the map, as other reads');
 for(const c of right) assert.equal(allowed(c),false,'before HRID: '+c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
 for(const c of right) assert.equal(allowed(c),true,c);
 assert.equal(allowed('FSA 0 1 4 0 255'),true,'the other actions as before');
-for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 3 1 99 0 255','RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x']) assert.equal(allowed(c),false,c);
+for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 0 2 13 0 255','FSA 0 1 14 0 255','FSA 3 1 99 0 255','PAIRS ='+'0b'+'00'.repeat(11),'PAIRS =00','PAIRS x','MAP 24 ='+'00'.repeat(8),'MAP 0 =00','MAP 0 '+'00'.repeat(8),'MAP lastx','PREC 30 head','PREC 31','PREC 5 begin 1490 xyz','PREC 5 +0','PREC 5 +'+'00'.repeat(65),'RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x']) assert.equal(allowed(c),false,c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
 for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
 ''', self.payload())
-        for text in ('<script src="product-ramp.js"></script>', '["Ramp while held…", 11]', '["Ramp on/off…", 12]', 'hrRampArgs(box, f, g)', 'hrRampLines()',
+        for text in ('<script src="product-ramp.js"></script>', '["Ramp while held…", 11]', '["Ramp on/off…", 12]', '["On while held…", 13]', '<script src="product-undo.js"></script>', '<script src="product-versions.js"></script>', '<script src="product-typed.js"></script>', '<script src="product-pairs.js"></script>', 'PAIRS =|MAP \\d+ =|GEQ', 'hrPairsLines()', 'hrMapLines()', 'if (t !== 8 && t !== 13) return null;',
+                     'if (t === 8 || t === 13) {', '"While held: " + fsBlockLabel(x)', 'hrRampArgs(box, f, g)', 'hrRampLines()',
                      'interval: ["Interval", "hrsemi"]'):
             self.assertIn(text, self.page)
         self.assertIn('RAMP', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')

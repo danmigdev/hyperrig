@@ -277,12 +277,13 @@ def check(build, before=None):
     row('MIDI says what it is', p.told() == (2, 1, AS_IT_COMES, 0, 0), p.told())
     slots = [p.add(2), p.add(8), p.add(4), p.add(5)]                # boost, compressor, equalizer, delay
     row('four blocks', slots == [0, 1, 2, 3], slots)
-    p.turns(200)
-    p.sent.clear()
+    p.turns(600)                                                  # the whole state went out when the port came: half a second, so that
+    p.sent.clear()                                                # a message equal to it is no echo
 
     # presets
-    seen = [p.does((0xC0, n)) for n in (0, 5, 31, 32, 127)]
-    row('program change: presets 1 to 32, and no other', seen == [[('preset', 0)], [('preset', 5)], [('preset', 31)], [], []], seen)
+    seen = [p.does((0xC0, n)) for n in (0, 5, 29, 30, 31, 32, 127)]
+    row('program change: presets 1 to 30, and no other (31 and 32 are the settings of HyperRig)',
+        seen == [[('preset', 0)], [('preset', 5)], [('preset', 29)], [], [], [], []], seen)
     p.missing = {7}
     seen = [p.does((0xC0, 7)), p.does((0xC0, 8))]
     row('one that is not stored is left alone', seen == [[], [('preset', 8)]], seen)
@@ -498,7 +499,8 @@ def check(build, before=None):
         q.turns(600)
         return out
 
-    row('nothing is sent at the start', start == [], start)
+    row('when the port comes, the whole state: the preset, bypass, the amp, the tuner and the blocks (no scene: none is chosen)',
+        start[:4] == ['c00000', 'b01500', 'b01800', 'b01600'] and all(x.startswith('b06') for x in start[4:]) and len(start) > 4, start)
     row('a preset: program change', told(lambda: q.setting(G_PRESET, 12)) == ['c00c00'], q.sent)
     seen = told(lambda: q.say('SNAP 1'))
     row('a scene', seen == ['b01401'], seen)
@@ -549,7 +551,8 @@ def check(build, before=None):
     q.connected(False)
     seen = told(lambda: q.setting(G_PRESET, 6))
     q.connected(True)
-    row('nothing while the port is not there, and nothing of it afterwards', seen == [] and told(lambda: None) == [], seen)
+    back = told(lambda: None)
+    row('nothing while the port is not there; when it is back, the whole state of now', seen == [] and back[:1] == ['c00600'], [seen, back])
 
     # no loops
     for _ in range(2):
@@ -559,7 +562,9 @@ def check(build, before=None):
                     ('tuner', (0xB0, 22, 127)), ('tuner off', (0xB0, 22, 0)), ('amp', (0xB0, 24, 127)), ('next scene', (0xB0, 20, 8))):
         did = q.does(m, turns=8)
         seen[name] = list(q.sent)
-    row('what came in is not sent back', not any(seen.values()), seen)
+    row('what came in is told back, so that a controller\'s lights follow the pedal',
+        seen == {'preset': ['c00900', 'b01400'], 'scene': ['b01401'], 'block': ['b06700'], 'block on': ['b0677f'], 'bypass': ['b0157f'],
+                 'bypass off': ['b01500'], 'tuner': ['b0167f'], 'tuner off': ['b01600'], 'amp': ['b0187f'], 'next scene': ['b01402']}, seen)
     q.sent.clear()
     q.setting(G_PRESET, 11)
     for _ in range(3):
@@ -603,7 +608,7 @@ def check(build, before=None):
             x.sent.clear()
         if k == 60:
             b.run('slot_commands_enable_command', 1, 0)
-    row('two pedals that tell each other follow, and stop', passed == 2 and b.setting(G_PRESET) == 7 and a.on(1) == 0 and b.on(1) == 0, [passed, b.setting(G_PRESET), a.on(1)])
+    row('two pedals that tell each other follow, and stop: each change goes there and back once', passed == 4 and b.setting(G_PRESET) == 7 and a.on(1) == 0 and b.on(1) == 0, [passed, b.setting(G_PRESET), a.on(1)])
     # nobody reads
     q.takes = False
     for k in range(40):
@@ -680,11 +685,11 @@ def check(build, before=None):
     played = s.told('MIDI >cf05b0167f')
     row('MIDI >: as if these bytes had come', played[0] == 2 and played[3] == 2 and s.did == [('preset', 5)] and s.byte(S_TUNER) == 1, [played, s.did])
     s.turns(200)
-    row('and it is not told', s.sent == [], s.sent)
+    row('and what it did is told, as of what came by the cable', 'c00500' in s.sent and 'b0167f' in s.sent, s.sent)
     s.midi(0xC0, 3)
     s.setting(G_PRESET, 9)
     s.turn()
-    row('the messages are counted', s.told()[3:] == (3, 1), s.told())
+    row('the messages are counted: three in; out, the whole state of four when the port came, and the preset', s.told()[3:] == (3, 5), s.told())
     plain = Player(build, midi=False)
     row('without the port the word answers, and the turn does nothing', plain.told() == (0, 0, AS_IT_COMES, 0, 0) and plain.run('hyperrig_midi_turn', 60_000) is not None, plain.told())
     plain.told('MIDI >c004')

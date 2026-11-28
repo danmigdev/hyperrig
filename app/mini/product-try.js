@@ -135,6 +135,54 @@
     if (b.p < 0) edMark("other");
     return left;
   }
+  /* For undo, on the same preset: the blocks of what plays made those of a reading, as the editor changes them. The blocks added since are taken
+   * away, the ones taken away are added again at the end of their side, then each goes to its place and lane as the editor moves blocks
+   * (planCommands); their knobs and switches follow in level(). False when the pedal refused a command. */
+  async function reshape(b, now) {
+    const kind = x => (S.types[x.type] || {}).id, failed = r => !r || r.startsWith("ERR");
+    const want = ["P", "Q"].flatMap(k => b.live.chain[k]), have = ["P", "Q"].flatMap(k => now.live.chain[k]), map = new Map();
+    for (const x of want) if (have.some(y => y.id === x.id && kind(y) === kind(x))) map.set(x.id, x.id);
+    const kept = new Set(map.values());
+    for (const y of have.slice().reverse()) if (!kept.has(y.id) && failed(reply(await Pedal.cmd(`FXR ${y.id}`, "FXR"), "FXR"))) return false;
+    for (const k of ["P", "Q"]) for (const x of b.live.chain[k]) if (!map.has(x.id)) {
+      const lines = await Pedal.cmd(`FXA ${k} 99 ${x.type}`, l => l.startsWith("FX cpu") || l.startsWith("ERR FXA"), 4000);
+      const m = Array.isArray(lines) && lines.map(l => /^FXA id=(\d+)/.exec(l)).find(Boolean);
+      if (!m) return false;
+      map.set(x.id, +m[1]);
+    }
+    now = await read();
+    const flat = (live, id) => ({ P: live.chain.P.map(x => ({ id: id(x.id), lane: x.lane || 0 })), Q: live.chain.Q.map(x => ({ id: id(x.id), lane: x.lane || 0 })) });
+    for (const c of planCommands(flat(now.live, id => id), flat(b.live, id => map.get(id)))) {
+      const w = c.split(" ")[0] + " ";
+      if (failed(reply(await Pedal.cmd(c, w), w))) return false;
+    }
+    return true;
+  }
+  /* For undo (product-undo.js): what plays put back to a reading, without saving and without another preset: the blocks taken away, added or moved
+   * as the editor does it, then the knobs and switches by their commands. A preset in no slot whose blocks could not be put back so is made again
+   * from the reading; a stored one stays itself, and what could not be put back is said. What could not be put back, in words; the page's count of
+   * changes follows. */
+  async function restoreState(b) {
+    let now = await read(), tun = null, rebuilt = false;
+    try {
+      if (shape(b.live) !== shape(now.live)) {
+        tun = await pioMute();
+        if (b.p === now.p) await reshape(b, now).catch(() => false);
+        now = await read();
+        if (shape(b.live) !== shape(now.live) && b.p < 0) { await rebuild(b); rebuilt = true; now = await read(); }
+      }
+      if (b.scene >= 0 && now.scene !== b.scene && now.scenes[b.scene] === "1") { await Pedal.cmd(`SNAP ${b.scene}`, "SNAP ", 3000); now = await read(); }
+      if (b.caps.cur >= 0 && now.caps.cur !== b.caps.cur) await Pedal.cmd(`CLOAD ${b.caps.cur}`, "CLOAD", 8000);
+      if (b.irs.cur >= 0 && now.irs.cur !== b.irs.cur) await Pedal.cmd(`ILOAD ${b.irs.cur}`, "ILOAD", 8000);
+      for (let turn = 0; turn < 2; turn++) { now = await read(); if (!(await level(b, now)).length) break; }
+      now = await read();
+    } finally { await pioUnmute(tun).catch(() => {}); }
+    if (rebuilt) { curPreset = b.p; S.curPre = b.p; }
+    await again();
+    edMark("other");
+    return differs(b, now);
+  }
+  globalThis.hrTryState = Object.freeze({ read, restore: restoreState });
   /* The page reads what plays. */
   async function again() {
     await evPoll({ own: true });

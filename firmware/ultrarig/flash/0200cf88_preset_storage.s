@@ -12,7 +12,12 @@ preset_storage_available:
     sp += -40
     r10 = r0
     r0 = 0
+; HyperRig MINI, product option: presets 31 and 32 are HyperRig's own settings, never there as presets (mini/product/own.c).
+.if MINI_PRODUCT
+    if (r10 > 29) goto L0200d05c
+.else
     if (r10 > 31) goto L0200d05c
+.endif
     r0 = 1
     r9 = r0 << r10
     call preset_storage_preparation_prepare

@@ -2,20 +2,22 @@
  * "Ramp while held": a knob of a block goes to a target while the switch is held, in a rise time, and back when it is let go, in a fall time. A
  * tap of that switch is its short press as before. The tap can be "Ramp on/off" instead: one press goes to the target, where it stays, the next
  * goes back; the switch is the ramp's then. Both use the switch's one ramp. The block is named by its kind, the first of it in the chain, so the
- * ramp serves every preset that has one. Changes apply at once; Save to pedal keeps them, as with every setting of the footswitches. */
-const HR_RAMP = 11, HR_RAMP_LATCH = 12, HR_RAMP_STEP = 50, HR_RAMP_MOST = 255 * HR_RAMP_STEP;
+ * ramp serves every preset that has one. A ramp may switch its block on while it moves, and off when it is back (the firmware's LIGHT, the high
+ * bit of the kind). Changes apply at once; Save to pedal keeps them, as with every setting of the footswitches. */
+const HR_RAMP = 11, HR_RAMP_LATCH = 12, HR_RAMP_STEP = 50, HR_RAMP_MOST = 255 * HR_RAMP_STEP, HR_RAMP_LIGHT = 0x80;
 const hrRamp = { set: null, asked: false, busy: false };
 
-/* What the pedal says of its ramps: one for each switch, kind, knob, target, rise and fall (ms). null when it does not say them. */
+/* What the pedal says of its ramps: one for each switch, kind, knob, target, rise and fall (ms), and whether it switches its block on. null when
+ * it does not say them. */
 function hrRampParse(lines) {
   const m = Array.isArray(lines) && lines.length === 1 && /^RAMP ([0-9a-f]{36}) [0-7]$/.exec(lines[0]);
   if (!m) return null;
   const b = m[1].match(/../g).map(x => parseInt(x, 16));
-  return [0, 1, 2].map(f => { const r = b.slice(6 * f, 6 * f + 6), t = r[2] | r[3] << 8; return { kind: r[0], knob: r[1], target: t > 32767 ? t - 65536 : t, rise: r[4] * HR_RAMP_STEP, fall: r[5] * HR_RAMP_STEP }; });
+  return [0, 1, 2].map(f => { const r = b.slice(6 * f, 6 * f + 6), t = r[2] | r[3] << 8; return { kind: r[0] & ~HR_RAMP_LIGHT, light: !!(r[0] & HR_RAMP_LIGHT), knob: r[1], target: t > 32767 ? t - 65536 : t, rise: r[4] * HR_RAMP_STEP, fall: r[5] * HR_RAMP_STEP }; });
 }
 function hrRampHex(set) {
   const b = [];
-  for (const r of set) { const t = r.target & 0xffff; b.push(r.kind, r.knob, t & 255, t >> 8, Math.round(r.rise / HR_RAMP_STEP), Math.round(r.fall / HR_RAMP_STEP)); }
+  for (const r of set) { const t = r.target & 0xffff; b.push(r.kind | (r.light ? HR_RAMP_LIGHT : 0), r.knob, t & 255, t >> 8, Math.round(r.rise / HR_RAMP_STEP), Math.round(r.fall / HR_RAMP_STEP)); }
   return b.map(v => v.toString(16).padStart(2, "0")).join("");
 }
 async function hrRampSay(word) {
@@ -60,8 +62,8 @@ async function hrRampSet(f, change) {
   if (typeof fsActRender === "function") fsActRender();
 }
 
-/* What a ramp needs, beside its choice in Footswitches (the hold's, or the tap's on and off): the block, the knob, where it goes, and the two
- * times. */
+/* What a ramp needs, beside its choice in Footswitches (the hold's, or the tap's on and off): the block, the knob, where it goes, the two
+ * times, and whether the block is switched on while it moves. */
 function hrRampArgs(box, f, g) {
   if (g !== 0 && g !== 1) return;
   if (g === 1 && typeof fsTab !== "undefined" && fsTab && fsTab[f] && fsTab[f][0] && fsTab[f][0][0] === HR_RAMP_LATCH) return;     // the tap's on and off takes the switch
@@ -104,7 +106,11 @@ function hrRampArgs(box, f, g) {
     time.onchange = () => { const ms = Math.max(0, Math.min(HR_RAMP_MOST, Math.round(+time.value * 1000 / HR_RAMP_STEP) * HR_RAMP_STEP || 0)); void hrRampSet(f, { [key]: ms }); };
     times.append(words(label), time, words(key === "rise" ? "s," : "s"));
   }
-  box.append(where, times);
+  const on = part("label", {}, "hrramp hrrampr"), tick = part("input", { id: `hrRampL${f}`, type: "checkbox" });
+  tick.checked = !!r.light;
+  tick.onchange = () => { void hrRampSet(f, { light: tick.checked }); };
+  on.append(tick, words("Switch the block on while it moves"));
+  box.append(where, times, on);
 }
 
 /* Read again after the pedal was away: another pedal, or the same one with other ramps. */

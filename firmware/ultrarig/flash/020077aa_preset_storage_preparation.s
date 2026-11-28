@@ -45,6 +45,9 @@ preset_storage_preparation_preset_write:
     r5 = r1
 .if MINI_PRODUCT
     r10 = r0
+    call hyperrig_own_refuses  ; @call.xl
+    r7 = -1
+    if (r0 != 0) goto L02007960
     if (r4 == 0) goto Lhr_payload_known
     r0 = r4
     call hyperrig_payload  ; @call.xl

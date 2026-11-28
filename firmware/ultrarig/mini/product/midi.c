@@ -6,8 +6,10 @@
  * several presets in a row it does the last. So a flood costs no more than that.
  *
  * Out is found by looking: the preset, the scene, the blocks, bypass, the amp and the tuner, as they were in the turn before and as
- * they are now. What a message did is looked at behind it and not told; and a message that was sent and comes straight back is not
- * taken. A preset or a scene that changes takes its blocks with it: they are not told one by one.
+ * they are now. Whatever made the change is told: a switch, the editor, or a message, so that a controller's lights follow the pedal
+ * also for what it asked itself; a message that was sent and comes straight back is not taken, so an echo makes no ring. A preset or
+ * a scene that changes takes its blocks with it: they are not told one by one. When the port comes up, the whole state goes out at
+ * once (the blocks in the next packets when they do not fit in one).
  *
  * The settings are kept by GSAVE, behind the 32 bytes of the lights in the record TKGX: a letter, the port, and the settings as they
  * are here; behind them the ramps of the switches (ramp.c): a letter and theirs. An older HyperRig reads the 32 bytes and leaves the
@@ -19,7 +21,7 @@
 extern uint8_t L01c26890[], L01c1f180[], L01c1f7e0[];
 #include "midi_usb.h"
 
-enum { PLACES = 16, KNOBS = 4, SCENES = 8, PRESETS = 32, SLOTS = 16, OFF = 255, EVENTS = PACKET / 4 };
+enum { PLACES = 16, KNOBS = 4, SCENES = 8, PRESETS = 30, SLOTS = 16, OFF = 255, EVENTS = PACKET / 4 };
 enum { S_TUNER = 52, S_LAYOUT = 74, S_BYPASS = 77, S_ENGINE = 280, S_SCANNED = 776, S_KEPT = 780, S_ALL_OFF = 872, S_STEPS = 956 };
 enum { G_SCENE = 88, G_PRESET = 92 };
 enum { QUIET_MS = 300, BACK_MS = 500, STOPPED_MS = 500, A_TURN = 8 };
@@ -57,10 +59,17 @@ extern int settings_store_record_store(const void *record, unsigned length);
 void hyperrig_settings_import(const uint8_t *page);
 void hyperrig_ramp_export(uint8_t *to);
 void hyperrig_ramp_import(const uint8_t *from);
+int hyperrig_own_keep(void);
 int hyperrig_settings_keep(void);
 void hyperrig_midi_turn(uint32_t ms);
 int hyperrig_midi_console(const char *rest);
 uint32_t hyperrig_midi_volume(uint32_t gain);
+int hyperrig_midi_put(unsigned status, unsigned a, unsigned b);
+void hyperrig_midi_set_volume(unsigned value);
+int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms);           /* map.c */
+void hyperrig_map_heard(const uint8_t *m);
+void hyperrig_map_tell(void);
+void hyperrig_map_forget(void);
 
 static struct {
     uint8_t clock, in, out;                               /* in: 0 all channels, 1 to 16, OFF; out: 1 to 16, OFF */
@@ -88,6 +97,7 @@ static struct {
     uint8_t message[3], have;                             /* the stream that comes in */
     uint8_t preset;                                       /* asked for, from 1 */
     int8_t budget, acted;
+    int8_t whole;                                         /* the place of the next block of the whole state to tell, or -1 */
 } now;
 static uint32_t volume = UNITY;
 
@@ -123,30 +133,32 @@ static void look(struct view *v)
     v->tuner = L01c26890[S_TUNER];
 }
 
-/* Behind what messages did: known, and not told. */
-static void known(void)
-{
-    look(&now.seen);
-    now.quiet = now.ms;
-}
-
 /* --- out --- */
 
-/* A controller that is OFF is none of these numbers. */
-static void put(unsigned status, unsigned a, unsigned b)
+/* A controller that is OFF is none of these numbers. 1 when the message is in the packet, or needs none. */
+static int put(unsigned status, unsigned a, unsigned b)
 {
     uint8_t *e = sending + 4 * now.build;
-    if (a > 127 || set.out == OFF || now.build == EVENTS)
-        return;
+    if (a > 127 || set.out == OFF)
+        return 1;
+    if (now.build == EVENTS)
+        return 0;
     if (!now.free) {
         now.behind = 1;
-        return;
+        return 0;
     }
     ++now.build;
     e[0] = status >> 4;
     e[1] = status | ((set.out - 1) & 15);
     e[2] = a;
     e[3] = b;
+    return 1;
+}
+
+/* For the map (map.c), in its turn of telling: a message on MIDI's out channel. */
+int hyperrig_midi_put(unsigned status, unsigned a, unsigned b)
+{
+    return put(status, a, b);
 }
 
 static void put_switch(unsigned cc, unsigned on)
@@ -174,10 +186,17 @@ static void tell(void)
     moved = v.preset != was->preset || v.scene != was->scene || v.bypass != was->bypass;
     if (moved)
         now.quiet = now.ms;
-    if (now.behind && now.free) {
+    if (!now.looked) {
+        put_state(&v);                                    /* a device that came: the whole state */
+        put_switch(set.bypass, v.bypass);
+        put_switch(set.amp, v.amp);
+        put_switch(set.tuner, v.tuner);
+        now.whole = 0;
+        hyperrig_map_forget();
+    } else if (now.behind && now.free) {
         now.behind = 0;                                   /* nobody has read for a while: the state of now, for the old packet that is gone at last */
         put_state(&v);
-    } else if (now.looked) {
+    } else {
         if (v.preset != was->preset)
             put_state(&v);
         else if (v.scene != was->scene && v.scene >= 0)
@@ -194,6 +213,13 @@ static void tell(void)
         if (v.tuner != was->tuner)
             put_switch(set.tuner, v.tuner);
     }
+    if (now.whole >= 0 && now.free) {
+        for (i = now.whole; i < v.count && now.build < EVENTS; ++i)
+            put_switch(set.blocks + i, v.on >> i & 1);
+        now.whole = i < v.count ? (int8_t)i : -1;
+    }
+    if (now.free)
+        hyperrig_map_tell();
     copy(&now.seen, &v, sizeof v);
     now.looked = 1;
     if (now.build) {
@@ -313,7 +339,7 @@ static void control(unsigned cc, unsigned value, uint32_t clock)
         done(1);
     }
     if (cc == set.volume)
-        volume = value == 127 ? UNITY : value * value * UNITY / (127 * 127);
+        hyperrig_midi_set_volume(value);
     i = cc - set.blocks;
     if (i < now.seen.count && preset_application_effect_enabled(now.seen.slot[i]) != on) {
         slot_commands_enable_command(now.seen.slot[i], on);
@@ -340,11 +366,17 @@ static void message(uint32_t clock)
 {
     const uint8_t *m = now.message, *e;
     ++now.in;
+    hyperrig_map_heard(m);
     if (set.in && set.in != (m[0] & 15) + 1)
         return;
     for (e = sending; e < sending + 4 * now.last; e += 4)
         if (e[1] == m[0] && e[2] == m[1] && e[3] == m[2] && now.ms - now.sent < BACK_MS)
             return;                                       /* its own, come back */
+    if (hyperrig_map_message(m, clock, now.ms)) {
+        load();
+        done(A_TURN);                                     /* the player's own map before the fixed numbers */
+        return;
+    }
     if (m[0] >> 4 == 0xc)
         now.preset = m[1] + 1;
     else if (m[0] >> 4 == 0xb) {
@@ -396,9 +428,13 @@ void hyperrig_midi_turn(uint32_t ms)
             ++row.out;
     }
     load();
-    if (now.acted)
-        known();
     take();                                               /* one that waited for room */
+}
+
+/* The volume of MIDI's controller, from 0 to 127. */
+void hyperrig_midi_set_volume(unsigned value)
+{
+    volume = value >= 127 ? UNITY : value * value * UNITY / (127 * 127);
 }
 
 /* What the wheel gives, less what the controller of the volume takes. */
@@ -420,13 +456,14 @@ void hyperrig_settings_import(const uint8_t *page)
         hyperrig_ramp_import(page + HEAD + KEPT_MIDI + 1);
 }
 
-/* In place of the store of the record TKGX in GSAVE. 0, or the application's error. A trial of the port is not kept. */
+/* In place of the store of the record TKGX in GSAVE, and HyperRig's own record (own.c). 0, or the first error. A trial of the port is
+ * not kept. */
 int hyperrig_settings_keep(void)
 {
     uint32_t record[(HEAD + KEPT) / 4];
     uint8_t *item = (uint8_t *)record + HEAD + LIGHTS;
     unsigned i;
-    int result;
+    int result, own = hyperrig_own_keep();
     mode_and_settings_block_export(record + HEAD / 4);
     item[0] = ITEM;
     item[1] = port.wanted > port.trial;
@@ -440,7 +477,7 @@ int hyperrig_settings_keep(void)
     record[2] = capture_metadata_crc(record + HEAD / 4, KEPT);
     record[3] = 0;
     if (record[2] == *(volatile uint32_t *)(L01c26890 + S_KEPT))
-        return 0;
+        return own;
     record_helpers_copy_name(record, "leds");
     if (!L01c26890[S_SCANNED]) {
         mode_and_settings_record_scan();
@@ -449,7 +486,7 @@ int hyperrig_settings_keep(void)
     result = settings_store_record_store(record, HEAD + KEPT);
     if (!result)
         *(volatile uint32_t *)(L01c26890 + S_KEPT) = record[2];
-    return result;
+    return result ? result : own;
 }
 
 /* --- console --- */
@@ -478,7 +515,8 @@ int hyperrig_midi_console(const char *rest)
                 bytes[n] = high << 4 | low;
         }
         load();
-        known();
+        if (*rest == '=')
+            look(&now.seen);                              /* settings change no state: nothing to tell */
         if (*rest == '=' && n == SETTINGS)
             copy(b, bytes, SETTINGS);
     }

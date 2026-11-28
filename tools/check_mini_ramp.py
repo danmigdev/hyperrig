@@ -36,6 +36,7 @@ class Hold(scenes.Feet):
         p = self.p
         self.chain = [(3, BOOST), (5, TREMOLO)]
         self.values = {(3, 0): 40, (5, SPEED): 100}
+        self.on, self.enables = {3: 0, 5: 1}, []          # which slots are on; what was switched
         self.ways = {(TREMOLO, SPEED): (0, 1000), (BOOST, 0): (-60, 60)}
         self.applied, self.told, self.kept = [], [], None
         own = {
@@ -44,6 +45,8 @@ class Hold(scenes.Feet):
             'preset_application_metadata': self.metadata,
             'preset_application_parameter': lambda a: self.values.get((a[0], a[1]), 0) & 0xFFFFFFFF,
             'dispatch_helpers_parameter_apply': self.apply,
+            'preset_application_effect_enabled': lambda a: int(self.on.get(a[0], 0)),
+            'slot_commands_enable_command': self.enable,
             'panel_inputs_event_queue': lambda a: self.told.append((a[0], a[1], a[2], self.now)) or 0,
             'settings_store_record_store': self.store,
             'mode_and_settings_record_scan': lambda a: 0,
@@ -67,6 +70,11 @@ class Hold(scenes.Feet):
         value = a[2] - (1 << 32) if a[2] >> 31 else a[2]
         self.applied.append((a[0], a[1], value, a[3], self.now))
         self.values[(a[0], a[1])] = value
+        return 0
+
+    def enable(self, a):
+        self.enables.append((a[0], a[1]))
+        self.on[a[0]] = a[1]
         return 0
 
     def store(self, a):
@@ -105,9 +113,10 @@ def check(build):
     for f in range(3):
         for g, x in ((0, (1, f, 255)), (1, (0, 0, 255)), (2, (0, 0, 255))):
             p.say(f'FSA {f} {g} {x[0]} {x[1]} {x[2]}')
-    took = [p.say('FSA 0 1 11 0 255'), s.table(A, 1), p.say('FSA 0 1 12 0 255'), s.table(A, 1), p.say('FSA 0 1 13 0 255'), s.table(A, 1)]
-    row('FSA takes the ramp (11) and the ramp on and off (12), and nothing above them', took[1] == [11, 0, 255] and took[3] == [12, 0, 255]
-        and took[5] == [12, 0, 255], took)
+    took = [p.say('FSA 0 1 11 0 255'), s.table(A, 1), p.say('FSA 0 1 12 0 255'), s.table(A, 1), p.say('FSA 0 1 13 2 0'), s.table(A, 1),
+            p.say('FSA 0 1 14 0 255'), s.table(A, 1)]
+    row('FSA takes the ramp (11), the ramp on and off (12) and a block on while held (13), and nothing above them',
+        took[1] == [11, 0, 255] and took[3] == [12, 0, 255] and took[5] == [13, 2, 0] and took[7] == [13, 2, 0], took)
     p.say('FSA 0 1 11 0 255')
     p.say('FSA 1 1 3 0 255')                              # B: its hold is the next preset, as before
     s.there(*range(8))
@@ -289,6 +298,73 @@ def check(build):
     row('without its block the tap does nothing, and with it the next goes up', nothing == 100 and first == 900, [nothing, first])
     tap(then=700)
     p.say('FSA 0 0 1 0 255')
+
+    # a block on while held: the first boost, then the block at place 1
+    p.say(f'FSA 0 1 13 {BOOST} 0')
+    s.applied.clear(), s.did.clear(), s.enables.clear(), s.told.clear()
+    s.put(A, 1)
+    s.turns(150)
+    early = dict(s.on)
+    s.turns(450)
+    held = dict(s.on)
+    s.put(A, 0)
+    s.turns(50)
+    told = [t[:2] for t in s.told if t[0] == 101]
+    row('a hold that is a block on while held: on after the wait of its tap, off when let go; the application sees nothing, and the editor hears both',
+        early[3] == 0 and held[3] == 1 and s.on[3] == 0 and s.enables == [(3, 1), (3, 0)] and s.did == [] and told == [(101, 3), (101, 3)]
+        and not s.applied, [early, held, s.enables, s.did, told])
+    s.enables.clear()
+    did = s.press(A, ms=100)
+    row('its tap is the tap as before (a scene of the group the pairs chose), and switches nothing',
+        len(did) == 1 and did[0][0] == 'application select' and s.enables == [], [did, s.enables])
+    s.on[3] = 1
+    s.press(A, ms=600)
+    row('a block that is on already stays on, held and let go', s.on[3] == 1 and s.enables == [], s.enables)
+    s.on[3] = 0
+    s.put(A, 1)
+    s.turns(400)
+    p.setting(G_PRESET, 5)
+    s.turns(20)
+    s.put(A, 0)
+    s.turns(50)
+    row('another preset while it is held: the release switches nothing there', s.enables == [(3, 1)], s.enables)
+    p.setting(G_PRESET, 4)
+    s.turns(20)
+    s.on[3], s.on[5] = 0, 0
+    s.enables.clear()
+    p.say('FSA 0 1 13 1 255')
+    s.press(A, ms=600)
+    row('by its place in the chain: the block at place 1', s.enables == [(5, 1), (5, 0)], s.enables)
+    s.on[5] = 1
+    s.enables.clear()
+    s.chain = [(5, TREMOLO)]
+    p.say(f'FSA 0 1 13 {BOOST} 0')
+    did = s.press(A, ms=600)
+    s.chain = [(3, BOOST), (5, TREMOLO)]
+    row('a preset without that block: the hold does nothing', s.enables == [] and did == [], [s.enables, did])
+
+    # a ramp that switches its block on while it moves
+    p.say('FSA 0 1 11 0 255')
+    s.ramp(A, BOOST | 0x80, 0, 50, 300, 300)
+    s.enables.clear()
+    s.put(A, 1)
+    s.turns(700)
+    held = dict(s.on)
+    s.put(A, 0)
+    s.turns(150)
+    mid = dict(s.on)
+    s.turns(400)
+    row('a ramp that switches its block on: on when it starts, and off only when it is back',
+        held[3] == 1 and mid[3] == 1 and s.on[3] == 0 and s.enables == [(3, 1), (3, 0)] and s.values[(3, 0)] == 40,
+        [held, mid, s.on, s.enables, s.values[(3, 0)]])
+    s.on[3] = 1
+    s.enables.clear()
+    s.press(A, ms=700)
+    s.turns(400)
+    row('one whose block is on already leaves it on', s.on[3] == 1 and s.enables == [], s.enables)
+    s.on[3] = 0
+    s.ramp(A, TREMOLO, SPEED, 900, 1000, 500)
+    p.say('FSA 0 1 0 0 255')
 
     # the factory layout
     p.say('FSMODE layout=factory')

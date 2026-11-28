@@ -13,8 +13,12 @@
  * where it stays; the next sends it back. Every press of that switch is the ramp's; with the tuner on, it closes the tuner, which the
  * application, knowing no such action, would not.
  *
- * The block is the first of its kind in the chain, so one setting serves every preset; a preset without one has nothing to ramp.
- * A preset or a scene that changes ends the ramp: its own values stand. The knob is set as MIDI's controllers set it, with a short
+ * A hold that is ACTION_MOMENT turns a block on while the switch is held, chosen as Toggle block chooses it (its kind and which of
+ * that kind, or its place); let go, it is off again. A block that was on already stays as it was. Its press is kept as a ramp's is.
+ *
+ * The block of a ramp is the first of its kind in the chain, so one setting serves every preset; a preset without one has nothing to
+ * ramp. With LIGHT in its kind, a ramp switches its block on when it starts, if it is off, and off again when it is back.
+ * A preset or a scene that changes ends the ramp, and what a switch turned on: its own values stand. The knob is set as MIDI's controllers set it, with a short
  * glide, in each turn of the control scan; the editor hears of it every TELL_MS and at the end.
  *
  * The settings, one ramp for each switch, are kept by GSAVE behind MIDI's in the record TKGX (midi.c).
@@ -23,14 +27,18 @@
 #include <stdint.h>
 
 enum { SWITCHES = 3, PLACES = 16, DELAY_MS = 200, QUICK_MS = 45, STEP_MS = 50, FULL = 4096, TELL_MS = 100, GLIDE = 4 };
-enum { S_TUNER = 52, S_LAYOUT = 74, G_SCENE = 88, G_PRESET = 92, G_ACTIONS = 236, ACTION_RAMP = 11, ACTION_LATCH = 12, EVENT_PARAMETER = 112 };
-enum { HOLD = 1, LATCH = 2 };
+enum { S_TUNER = 52, S_LAYOUT = 74, G_SCENE = 88, G_PRESET = 92, G_ACTIONS = 236, ACTION_RAMP = 11, ACTION_LATCH = 12, ACTION_MOMENT = 13 };
+enum { EVENT_ENABLE = 101, EVENT_PARAMETER = 112, NTH_PLACE = 255 };
+enum { HOLD = 1, LATCH = 2, MOMENT = 3 };
+enum { KIND = 0x7f, LIGHT = 0x80 };                       /* in the kind of a setting: the ramp switches its block on and off */
 enum { BYTES = 6 };
 
 extern uint8_t L01c26890[], L01c1f180[];
 extern void bond_records_and_prints_print_b(const char *format, ...);
 extern void selection_effect_flatten(uint8_t *count_and_types, uint8_t *slots);
 extern int preset_application_effect_type(unsigned slot);
+extern unsigned preset_application_effect_enabled(unsigned slot);
+extern int slot_commands_enable_command(unsigned slot, unsigned on);
 extern const int16_t *preset_application_metadata(unsigned type, unsigned parameter);      /* the lowest, the highest, ... */
 extern int preset_application_parameter(unsigned slot, unsigned parameter);
 extern int dispatch_helpers_parameter_apply(unsigned slot, unsigned parameter, int value, unsigned glide);
@@ -42,8 +50,9 @@ void hyperrig_ramp_turn(uint32_t now);
 int hyperrig_ramp_console(const char *rest);
 void hyperrig_ramp_export(uint8_t *to);
 void hyperrig_ramp_import(const uint8_t *from);
+int hyperrig_block_of(unsigned kind, unsigned n);
 
-/* The kind of block (as the application numbers them), the knob from 0, where it goes, and the times in steps of STEP_MS. */
+/* The kind of block (as the application numbers them, and LIGHT), the knob from 0, where it goes, and the times in steps of STEP_MS. */
 static struct setting {
     uint8_t kind, knob;
     uint8_t target[2];                                    /* little end first */
@@ -63,6 +72,7 @@ static struct run {
     uint8_t owned;                                        /* this press is the ramp's */
     uint8_t latched;                                      /* a ramp on and off that is on */
     uint8_t active, untold;
+    uint8_t lit;                                          /* the slot that this switch turned on, and 1; or 0 */
 } run[SWITCHES];
 static uint8_t down;                                      /* a bit for each switch that is held */
 
@@ -71,11 +81,59 @@ static int32_t word(unsigned at)
     return *(volatile int32_t *)(L01c1f180 + at);
 }
 
-/* HOLD, LATCH or 0: the latch takes the whole switch. */
+/* HOLD, LATCH, MOMENT or 0: the latch takes the whole switch. */
 static unsigned ramp_of(unsigned f)
 {
     const uint8_t *a = L01c1f180 + G_ACTIONS + 9 * f;
-    return !L01c26890[S_LAYOUT] ? 0 : a[0] == ACTION_LATCH ? LATCH : a[3] == ACTION_RAMP ? HOLD : 0;
+    return !L01c26890[S_LAYOUT] ? 0 : a[0] == ACTION_LATCH ? LATCH : a[3] == ACTION_RAMP ? HOLD : a[3] == ACTION_MOMENT ? MOMENT : 0;
+}
+
+/* The slot of the n-th block of a kind in the chain, from 0, or of the block at the place kind when n is NTH_PLACE; -1 for none.
+ * Also for actions.c. */
+int hyperrig_block_of(unsigned kind, unsigned n)
+{
+    uint8_t types[PLACES + 1], slots[PLACES];
+    unsigned i;
+    selection_effect_flatten(types, slots);
+    if (n == NTH_PLACE)
+        return kind < types[0] && kind < PLACES ? slots[kind] : -1;
+    for (i = 0; kind && i < types[0] && i < PLACES; ++i)
+        if (preset_application_effect_type(slots[i]) == (int)kind && !n--)
+            return slots[i];
+    return -1;
+}
+
+static void enable(unsigned slot, unsigned on)
+{
+    slot_commands_enable_command(slot, on);
+    panel_inputs_event_queue(EVENT_ENABLE, slot, 0);
+}
+
+/* A block on for this switch, if it is off; r->preset and r->scene say where. */
+static void light(struct run *r, int slot)
+{
+    if (slot < 0 || preset_application_effect_enabled(slot))
+        return;
+    enable(slot, 1);
+    r->lit = slot + 1;
+}
+
+/* Off again, in the preset and the scene where it was turned on. */
+static void unlight(struct run *r)
+{
+    if (r->lit && word(G_PRESET) == r->preset && word(G_SCENE) == r->scene)
+        enable(r->lit - 1, 0);
+    r->lit = 0;
+}
+
+/* A hold that turns a block on while it lasts. */
+static void moment(unsigned f)
+{
+    struct run *r = run + f;
+    const uint8_t *a = L01c1f180 + G_ACTIONS + 9 * f + 3;
+    r->preset = word(G_PRESET);
+    r->scene = word(G_SCENE);
+    light(r, hyperrig_block_of(a[1], a[2]));
 }
 
 /* How long a press is kept: a pair's wait when nothing else may come of it, longer when a tap or a double press may. */
@@ -122,6 +180,8 @@ int hyperrig_ramp_transition(unsigned f, unsigned raw, unsigned level, unsigned 
             toggle(f, ms);
         }
         mine = r->owned;
+        if (mine && ramp_of(f) == MOMENT)
+            unlight(r);
         let_go(f);                                        /* let go before the ramp: the press, then this release */
         r->down = r->owned = 0;
         down &= ~(1u << f);
@@ -148,22 +208,17 @@ static void begin(unsigned f, uint32_t now)
 {
     struct run *r = run + f;
     const struct setting *s = set + f;
-    uint8_t types[PLACES + 1], slots[PLACES];
     const int16_t *range;
     int32_t preset = word(G_PRESET), scene = word(G_SCENE), target = (int16_t)(s->target[0] | s->target[1] << 8);
-    unsigned i;
+    unsigned kind = s->kind & KIND;
+    int slot;
     r->at = r->told = now;
-    if (r->active && r->preset == preset && r->scene == scene && r->knob == s->knob && preset_application_effect_type(r->slot) == s->kind)
+    if (r->active && r->preset == preset && r->scene == scene && r->knob == s->knob && preset_application_effect_type(r->slot) == (int)kind)
         return;
     r->active = 0;
-    if (!s->kind)
-        return;
-    selection_effect_flatten(types, slots);
-    for (i = 0; i < types[0] && i < PLACES && preset_application_effect_type(slots[i]) != s->kind; ++i)
-        ;
-    if (i == types[0] || i == PLACES || !(range = preset_application_metadata(s->kind, s->knob)))
+    if ((slot = hyperrig_block_of(kind, 0)) < 0 || !(range = preset_application_metadata(kind, s->knob)))
         return;                                           /* no such block here: the hold does nothing */
-    r->slot = slots[i];
+    r->slot = slot;
     r->knob = s->knob;
     r->from = r->last = preset_application_parameter(r->slot, r->knob);
     r->target = target < range[0] ? range[0] : target > range[1] ? range[1] : target;
@@ -172,6 +227,9 @@ static void begin(unsigned f, uint32_t now)
     r->scene = scene;
     r->untold = 0;
     r->active = 1;
+    r->lit = 0;
+    if (s->kind & LIGHT)
+        light(r, slot);
 }
 
 static void tell(struct run *r, uint32_t now)
@@ -186,8 +244,8 @@ static void step(unsigned f, uint32_t now)
     struct run *r = run + f;
     unsigned up = r->latched || (r->owned && ramp_of(f) == HOLD), steps = up ? set[f].rise : set[f].fall;
     int32_t move, value;
-    if (word(G_PRESET) != r->preset || word(G_SCENE) != r->scene || preset_application_effect_type(r->slot) != set[f].kind) {
-        r->active = r->latched = 0;                       /* another preset or scene: its own values stand */
+    if (word(G_PRESET) != r->preset || word(G_SCENE) != r->scene || preset_application_effect_type(r->slot) != (set[f].kind & KIND)) {
+        r->active = r->latched = r->lit = 0;              /* another preset or scene: its own values stand */
         return;
     }
     move = steps ? (int32_t)((now - r->at) * FULL / (steps * STEP_MS)) : FULL;
@@ -202,8 +260,10 @@ static void step(unsigned f, uint32_t now)
         r->last = value;
         r->untold = 1;
     }
-    if (!r->way && !up)
+    if (!r->way && !up) {
         r->active = 0;                                    /* back where the preset has it */
+        unlight(r);
+    }
     if (r->untold && (!r->active || (int32_t)(now - r->told) >= TELL_MS))
         tell(r, now);
 }
@@ -221,6 +281,8 @@ void hyperrig_ramp_turn(uint32_t now)
                 r->owned = 1;                             /* the application never sees this press */
                 if (kind == LATCH)
                     toggle(f, now);
+                else if (kind == MOMENT)
+                    moment(f);
                 else
                     begin(f, now);
             } else

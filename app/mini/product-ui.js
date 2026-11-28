@@ -352,7 +352,7 @@ function hrOverloadAction(m) {
 const hrIrSlot = (it, types) => { const t = types[it.type], q = it.type === "ir" && t ? t.params.find(x => x.name === "ir_slot") : null; return q ? it.p[q.idx] || 0 : 0; };
 
 /* What A, B and C do: one choice of three, in the footswitches' window. Presets is the pedal's own layout, with the pairs for the banks and the tuner. Stomp and
- * Scenes are actions of each switch, with pairs of their own (mini/product/pairs.c). Custom is any other set of actions, without pairs. */
+ * Scenes are actions of each switch, with pairs of their own (mini/product/pairs.c). Custom is any other set of actions, with the pairs of product-pairs.js. */
 const HR_HOLD = { 1: [4, 0, 3], 8: [0, 0, 0] };               // held, in Scenes: the preset before and the next; the pairs do the rest (mini/product/pairs.c)
 const hrTab = kind => [0, 1, 2].map(f => [[kind, f, 255], [HR_HOLD[kind][f], 0, 255], [0, 0, 255]]).concat([[[0, 0, 255], [0, 0, 255], [0, 0, 255]]]);
 /* The scene of a switch: in Scenes the taps are the three of the group that the pedal is on. */
@@ -362,21 +362,29 @@ const HR_SAY = {
   factory: "Tap: a preset of the bank, again for bypass. Hold one second: save there. A+B and B+C: the bank. B+C held: the tuner.",
   stomps: "Tap: its block on and off. A+B and B+C: the preset before and the next. B+C held: the tuner.",
   snaps: "Tap: three scenes. A+B and B+C: the three before and the next three. B+C held: the tuner. A or C held: the preset before and the next, after its scene.",
-  kept: "Your own actions. A+B and B+C do nothing here.",
+  kept: "Your own actions: change any of them below. A+B and B+C: as set under the switches, or nothing. Custom keeps them on this computer when another choice replaces them.",
   live: "The pedal is in live mode: A turns the first reverb on and off, B the first delay, C the first modulation. Choose one of these to leave it.",
 };
 const hrOwn = () => !!fsTab && !Object.values(HR_SETUPS).some(s => fsSameTab(s.tab(), fsTab)) && !fsSameTab(fsDefault(), fsTab);      // actions that are nobody else's
+/* Custom chosen in this window: it stays Custom, also with actions that are another choice's, until another is chosen. */
+let hrKeptPin = false;
 function hrSetup() {
   if (!S.fm) return null;
   if (S.fm.layout === 0) return S.fm.live ? "live" : "factory";
-  if (!fsTab || !stFsReady) return "kept";
+  if (!fsTab || !stFsReady || hrKeptPin) return "kept";
   return Object.keys(HR_SETUPS).find(k => fsSameTab(HR_SETUPS[k].tab(), fsTab)) || "kept";
 }
 const hrStored = () => { try { return JSON.parse(localStorage.getItem("hyperrig.footswitches") || "{}") || {}; } catch (e) { return {}; } };
+const hrTabRight = t => Array.isArray(t) && t.length === 4 && t.every(r => Array.isArray(r) && r.length === 3 && r.every(x => Array.isArray(x) && x.length === 3 && x.every(v => Number.isInteger(v) && v >= 0 && v <= 255)));
+/* Your own actions as they were last, kept on this computer: Custom brings them back after Stomp or Scenes replaced them on the pedal. */
+function hrKeptTab() {
+  const t = hrStored().kept;
+  return hrTabRight(t) && !Object.values(HR_SETUPS).some(s => fsSameTab(s.tab(), t)) && !fsSameTab(fsDefault(), t) ? t.map(r => r.map(x => x.slice())) : null;
+}
 /* The blocks that were chosen for Stomp, when they were left for another choice. */
 function hrTabOf(k) {
   const std = HR_SETUPS[k].tab(), t = hrStored()[k];
-  const right = Array.isArray(t) && t.length === 4 && t.every(r => Array.isArray(r) && r.length === 3 && r.every(x => Array.isArray(x) && x.length === 3 && x.every(v => Number.isInteger(v) && v >= 0 && v <= 255)));
+  const right = hrTabRight(t);
   if (!right || !fsSameTab(std, t)) return std;
   // a switch that had no block, in a preset with fewer, takes the one of its place again
   return t.map((r, f) => r.map((x, g) => x[0] === 8 && !x[1] && !x[2] ? std[f][g].slice() : x.slice()));
@@ -384,8 +392,9 @@ function hrTabOf(k) {
 function hrSetups(el) {
   const now = hrSetup();
   if (!fsTab || !now) { el.innerHTML = ""; return; }
-  if (HR_SETUPS[now]) try { localStorage.setItem("hyperrig.footswitches", JSON.stringify({ ...hrStored(), [now]: fsTab })); } catch (e) { /* only a convenience */ }
-  const list = [["factory", "Presets"], ...Object.entries(HR_SETUPS).map(([k, s]) => [k, s.name]), ...(now === "kept" || hrOwn() ? [["kept", "Custom"]] : [])];
+  const keep = HR_SETUPS[now] ? now : hrOwn() ? "kept" : null;
+  if (keep) try { localStorage.setItem("hyperrig.footswitches", JSON.stringify({ ...hrStored(), [keep]: fsTab })); } catch (e) { /* only a convenience */ }
+  const list = [["factory", "Presets"], ...Object.entries(HR_SETUPS).map(([k, s]) => [k, s.name]), ["kept", "Custom"]];
   el.innerHTML = `<h3 class="hrq" id="fsQl">What do A, B and C do?</h3><span class="fseg" role="group" aria-labelledby="fsQl">` +
     list.map(([k, name]) => `<button type="button" class="${k === now ? "on" : ""}" data-fq="${k}" aria-pressed="${k === now}">${name}</button>`).join("") + `</span><p class="hrsay">${HR_SAY[now]}</p>`;
   hrModes($("fmChip"));
@@ -395,16 +404,18 @@ async function hrApply(k) {
   const now = hrSetup();
   if (fsQuickBusy || !now || k === now) return;
   const own = hrOwn(), setup = HR_SETUPS[k];
-  if (setup && own && !await uiConfirm({ title: `Use ${setup.name}?`, body: "Your own actions are replaced.", okLabel: "Use it" })) return;
+  if (setup && own && !await uiConfirm({ title: `Use ${setup.name}?`, body: "Your own actions are replaced on the pedal. This computer keeps them: Custom brings them back.", okLabel: "Use it" })) return;
   Log.act("fs_setup", { k, from: now });
   fsQuickBusy = true;
   const old = fsTab;
   try {
-    if (setup) {
-      const tab = hrTabOf(k);
+    // Custom: your own actions as they were last, or, with none kept, what the switches do now, to change from there
+    const tab = setup ? hrTabOf(k) : k === "kept" ? hrKeptTab() || fsTab : null;
+    if (tab) {
       fsTab = tab;
       for (let f = 0; f < 4; f++) for (let g = 0; g < 3; g++) if (String(tab[f][g]) !== String(old[f][g])) await fsSendA(f, g);
     }
+    hrKeptPin = k === "kept";
     if (k === "factory" && S.fm.live && fsLay === 0) await fmSetMode(false);
     else if (!await fsSetLayout(k === "factory" ? 0 : 2)) toast("Couldn't change it. Try again.", "err");
   } finally { fsQuickBusy = false; }
@@ -418,9 +429,10 @@ function hrFactory(el) {
     `<span class="fsfl">Tap</span>${(S.fm && S.fm.live ? ["First reverb", "First delay", "First modulation"] : [0, 1, 2].map(f => `Preset ${slotTxt(((S.fm && S.fm.bank) || 1) * 3 - 3 + f)}`)).map(x => `<span class="fsfv">${x}</span>`).join("")}</div>` +
     `<p class="fsfx"><span>Bluetooth: hold A+B 3 s on, 6 s off</span></p></section>`;
 }
-/* Beside the preset's name: a mark when the switches do not do the usual. */
+/* Beside the preset's name: a mark when the pedal is bypassed or in live mode. What A, B and C do otherwise (Stomp, Scenes, Custom) is said in
+ * Footswitches, and not again here. */
 function hrModes(mark) {
-  const now = hrSetup(), bypass = !!(S.fm && S.fm.bypass), text = bypass ? "Bypass" : { live: "Live", stomps: "Stomp", snaps: "Scenes", kept: "Custom" }[now] || "";
+  const now = hrSetup(), bypass = !!(S.fm && S.fm.bypass), text = bypass ? "Bypass" : now === "live" ? "Live" : "";
   mark.hidden = !text;
   if (text && mark.textContent !== text) mark.textContent = text;
   mark.title = bypass ? "The pedal is bypassed. The footswitch of the preset ends it." : text ? `What A, B and C do: ${text}. Click to change it.` : "";
@@ -459,15 +471,15 @@ async function hrLongest(id, want, refused, turn) {
 function hrPlaces(presets, held) {
   const taken = new Set(), out = presets.map(pre => {
     const m = /^([1-9]|1[01])([ABC])$/.exec(String(pre && pre.meta && pre.meta.slot || "")), n = m ? (m[1] - 1) * 3 + "ABC".indexOf(m[2]) : -1;
-    const at = n >= 0 && n < 32 && !taken.has(n) ? n : -1;
+    const at = n >= 0 && n < PRESET_N && !taken.has(n) ? n : -1;
     if (at >= 0) taken.add(at);
     return { pre, n: at };
   });
   let free = 0;
   for (const x of out) {
     if (x.n >= 0) continue;
-    while (free < 32 && (taken.has(free) || held.has(free))) free++;
-    if (free < 32) { x.n = free; taken.add(free); }
+    while (free < PRESET_N && (taken.has(free) || held.has(free))) free++;
+    if (free < PRESET_N) { x.n = free; taken.add(free); }
   }
   return out;
 }

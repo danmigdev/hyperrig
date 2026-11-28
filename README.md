@@ -15,9 +15,14 @@ based on UltraRig.
 
 - **Your own chain.** 45 kinds of blocks in series or in two paths, and a NAM amp capture
   between them.
-- **32 presets, eight scenes in each.** A scene changes knobs and switches blocks without a gap.
-- **Your footswitches.** Presets, Stomp or Scenes, or any action on each switch. A switch held
-  or pressed can move a knob, up and back, in the time you give it.
+- **30 presets, eight scenes in each.** A scene changes knobs and switches blocks without a gap.
+- **Your footswitches.** Presets, Stomp or Scenes, or any action on each switch, and on A+B and
+  B+C. A switch held can keep a block on, or move a knob up and back in the time you give it.
+- **MIDI both ways.** Over USB, a controller or a program changes presets, scenes, blocks and
+  knobs, with messages of your own learnt by pressing them; what changes on the pedal is sent back.
+- **On stage.** A stage view with tiles you can read from two metres, and Quick EQ.
+- **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of
+  every preset kept on your computer.
 - **Acoustic.** A block that makes an acoustic guitar of an electric one, with 6 or 12 strings.
 - **Harmonizer and Pitch Glide.** One or two voices that follow your notes in the key and the scale
   of the song, or one that slides up to two octaves up or down while you stand on a switch.

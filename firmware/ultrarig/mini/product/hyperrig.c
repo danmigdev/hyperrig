@@ -36,6 +36,10 @@ void hyperrig_cab_turn(void);
 void hyperrig_pairs_turn(uint32_t now);
 void hyperrig_ramp_turn(uint32_t now);
 int hyperrig_ramp_console(const char *rest);
+int hyperrig_own_console(const char *rest);
+int hyperrig_pairs_console(const char *rest);
+int hyperrig_map_console(const char *rest);
+int hyperrig_records_console(const char *rest);
 void hyperrig_parametric_turn(void);
 void hyperrig_amp_knobs(void);
 void hyperrig_midi_turn(uint32_t now);
@@ -84,6 +88,14 @@ int hyperrig_console(const char *word, const char *rest)
         return hyperrig_midi_console(rest);
     if (same(word, "RAMP"))
         return hyperrig_ramp_console(rest);
+    if (same(word, "OWN"))
+        return hyperrig_own_console(rest);
+    if (same(word, "PAIRS"))
+        return hyperrig_pairs_console(rest);
+    if (same(word, "MAP"))
+        return hyperrig_map_console(rest);
+    if (same(word, "PREC"))
+        return hyperrig_records_console(rest);
     if (same(word, "HRLV"))
         return hyperrig_level(rest);
     if (same(word, "SNAPCAP"))

@@ -14,7 +14,7 @@
 | A+B held six seconds | Bluetooth off |
 | The wheel | Volume; in the editor it can be switched off |
 
-The editor shows the battery at the top. There are 32 presets, 1A to 11B. Under a tenth of the battery the light of the preset flashes
+The editor shows the battery at the top. There are 30 presets, 1A to 10C. Under a tenth of the battery the light of the preset flashes
 every eight seconds.
 
 ## Footswitches
@@ -29,8 +29,14 @@ In the editor, **Footswitches** has the lights, and one choice of what A, B and 
 
 For Stomp, choose the block of each switch there. It is the same for every preset: the first
 delay, for example, or nothing in a preset without one. Any other action can be given to a tap, a
-hold or a double press; the choice is then called **Custom**, and has no pairs. **Save to pedal**
-keeps it. The editor shows the choice beside the preset's name when it is not Presets.
+hold or a double press; the choice is then called **Custom**. **Save to pedal** keeps it. **Custom** is always
+among the choices: with no actions of your own yet, it starts from what the switches do now; after Stomp or Scenes
+replaced your own actions on the pedal, it brings them back, as this computer keeps them.
+
+**Two switches together** in Custom: under the switches, A+B and B+C each have a tap and a hold
+(one second), chosen as a switch's are: the preset before and the next, the tuner, a block, a
+scene. With none chosen the pairs do nothing, as before. With one chosen, a switch pressed alone
+waits 45 ms for its neighbour before it acts. Stomp and Scenes keep their own pairs. Beside the preset's name, the editor marks a pedal that is bypassed or in live mode.
 
 **Ramp while held** is a choice for the hold of A, B or C, in Stomp, Scenes and Custom: while the
 switch is held, a knob of a block goes to where you set it, in the time you give it, and when you
@@ -45,7 +51,13 @@ changes ends the ramp.
 
 **Ramp on/off** is the same for the tap: one press sends the knob to where you set it, where it
 stays, and the next brings it back, each in its time. The switch is then the ramp's alone. With
-the tuner on, a press of it closes the tuner.
+the tuner on, a press of it closes the tuner. **Switch the block on while it moves** lets a ramp
+turn its block on when it starts, and off again when it is back: a pitch glide or a swell that is
+only there while it is used.
+
+**On while held** is a choice for the hold of A, B or C: the block you choose, as for Toggle block,
+is on while the switch is held and off when you let go; a boost for a solo, for example. A block
+that was on already stays as it was. The tap of the switch stays what it was.
 
 ## The editor
 
@@ -56,6 +68,17 @@ It finds the pedal by itself. **Ctrl +** and **Ctrl -** make everything larger a
 **Saving:** the line under the preset's name says whether it is saved, and where **Save** writes;
 Ctrl+S does the same. **Discard** goes back to what is saved. **Save as** keeps it in another
 slot, with its name: use it for a copy, or for a new preset that has no slot yet.
+
+**Undo:** **Undo** and **Redo** beside the save line, or Ctrl+Z and Ctrl+Y, take back what you changed in a preset, a
+step at a time: a knob turned, a block switched, added, moved or taken away, another capture. Nothing is saved by it:
+the save line still says what is not saved. Another preset starts anew. A block added is taken away again, one taken
+away is added again in its place, as you would do it yourself, so the preset stays the one it is; the sound stops for a
+moment meanwhile.
+
+**Copies of your presets:** while the pedal is connected by the cable, the program keeps a copy of each preset on
+this computer, as the pedal stores it, with its scenes; the last five versions of each, a new one after each save.
+Nothing is loaded for it and nothing is heard. In Settings, **Earlier versions…** puts one back into its slot or into
+a free one.
 
 **Files:** the buttons above the list save one preset, or all of them, to a file, and load them
 back: all at once, each to the slot it came from, or one, which you then save where you want it.
@@ -68,6 +91,10 @@ the program's folder `presets` too, with the cab as a WAV file: **Try from files
 **Names:** the pencil beside the preset's name and the one beside the scenes; Enter keeps the new
 name, Esc leaves the old one. A preset has up to 23 letters, a scene up to 15, plain letters and
 digits. A new preset, or one from a file, can be named before it is saved.
+
+**Knobs:** drag them, or turn the wheel over them; Shift makes both fine. A click on the value under a knob lets you
+type it, in its unit (ms, Hz or kHz, dB, %) or one of its words (Off); Enter sets the nearest value the knob has,
+Esc leaves it. With the keyboard, the arrows move a knob, Shift and the arrows by its finest step.
 
 **The chain** is in the middle. **+** adds a block, dragging moves it, and a block can be put on
 two paths, A and B. The amp is a block too: a NAM capture. A chain holds 16 blocks besides it; with
@@ -92,7 +119,7 @@ play; each takes some 3 % of the CPU while it is on. An older HyperRig plays the
 
 **Trying** plays a sound on the pedal before anything is saved; see below.
 
-**Tap** the tempo or type it. **Tuner** shows the note. **Stage** is a large view for playing.
+**Tap** the tempo or type it. **Tuner** shows the note. **Stage** is a large view for playing; see below.
 
 ## Trying a sound
 
@@ -136,6 +163,20 @@ Import also takes the file.
 
 **CPU overload:** when the pedal runs out of time while a preset plays, it lowers the oversampling of a block
 or switches one off by itself, and the editor says which. **Turn it on** in that message switches it on again.
+
+## Stage view
+
+**Stage**, at the bottom of the chain, fills the screen with what you need while you play, large enough to read from
+two metres on a tablet on a stand. Above: what the switches do now: the blocks in Stomp (a block that is on is a
+filled tile), the three scenes in Scenes, your own actions in Custom with A+B and B+C beside them, and in Presets
+the scenes of the preset. Below: the bank, its three presets and a tile with the bank before and the next, ten
+banks. What plays is filled bright. Tap a tile as you would press the switch; a preset of the bank loads at once.
+Upright, the tiles stand two by two.
+
+**Far view** and **Near view**: the near view adds the double press and the hold of each switch, for setting up.
+**Quick EQ** opens the global EQ and the input's high-pass of Settings as large sliders: they act as you move
+them, and **Save to pedal** keeps them. **Tuner** covers the whole screen. The lock, at the right, keeps hands off
+the screen: hold it for a second to unlock. Esc closes Quick EQ first, then the stage view.
 
 ## Scenes
 
@@ -191,7 +232,7 @@ editor does not find it again, the pedal turns it off by itself. **Save to pedal
 
 | Message | |
 |---|---|
-| Program change 1 to 32 | Presets 1A to 11B |
+| Program change 1 to 30 | Presets 1A to 10C |
 | Controller 20 | Scene: 0 to 7; 8 the next, 9 the one before |
 | Controllers 102 to 117 | The blocks by their place in the chain: on from 64 |
 | Controllers 21, 22, 24 | Bypass, tuner, amp: on from 64 |
@@ -200,7 +241,17 @@ editor does not find it again, the pedal turns it off by itself. **Save to pedal
 | MIDI clock | Tempo |
 
 **What the messages do** changes the numbers, and gives up to four controllers a knob of a block each, as with an
-expression pedal. The channels are beside it. What a message changed is not sent back.
+expression pedal. The channels are beside it. Whatever changes on the pedal is sent out, also what a message
+changed, so the lights of a controller follow the pedal; when the pedal comes to the computer or the host, it sends
+its whole state at once.
+
+**Your own messages:** in the same place, up to 24 messages of your controller, each to an action: a scene,
+a preset, the next or the preset before, a scene step, tap, a block on and off, the tuner, the amp, a block on
+while a key or a switch of the controller is held, a knob of a block along its way, the next bank or the bank
+before, the volume. **Learn** waits ten seconds for the controller: press what you want on it. A program change
+or a controller can ask for one value only (controller 20 at 3, for example). Your messages come before the
+numbers above. What one acts on is sent back when it changes on the pedal, so the controller's lights follow.
+**Save to pedal** keeps them.
 
 ## Level volumes
 
@@ -324,6 +375,10 @@ little more of the pedal than the harmonizer with one voice.
 - Windows only. The program is not signed.
 - **No Bluetooth audio and no USB sound card.** Over Bluetooth only the program edits the pedal; there is no app
   for phones and tablets yet. Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
+- **MIDI is over the USB cable only**, to a computer or a USB MIDI host: not over Bluetooth, and a controller
+  plugged into the pedal itself is not heard. It was tried with one computer and a MIDI monitor.
+- The copies of your presets, and your own actions that Custom brings back, are kept on the computer that made
+  them, not on the pedal.
 - Headphones, charging, very long sessions and a comparison with the original firmware by ear
   were not tried. In the original the pedal switches itself off three minutes after the
   battery is empty; HyperRig does not.

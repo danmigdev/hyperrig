@@ -4,7 +4,9 @@
  * A press waits for its neighbour; alone, the application gets it as it is, a moment later. A+B and B+C:
  *   Scenes  the group of three scenes before and after, of those that have one: the taps are the scenes of the group
  *   Stomp   the preset before and after
- * B+C held for a second is the tuner, in both; a tap closes it. With any other actions nothing waits and nothing changes.
+ * B+C held for a second is the tuner, in both; a tap closes it.
+ *   Custom  what the player chose for A+B and B+C, a tap and a hold each (PAIRS, kept in HyperRig's own record, own.c), done as
+ *           actions.c does them; with none chosen nothing waits and nothing changes, as before.
  *
  * The level of a switch (S + 1567) is kept for a pair as well: the Bluetooth gesture reads it. The group stands in the byte of the bank (S + 76),
  * which the application shows in LVL and FSMODE and uses in the factory layout only, where it is the bank of the preset again.
@@ -14,14 +16,20 @@
 enum { SWITCHES = 3, WAIT_MS = 45, HOLD_MS = 1000, SCENES = 8, RECORD = 260 };
 enum { S_TUNER = 52, S_LAYOUT = 74, S_BANK = 76, S_HOLD_DONE = 932, S_LEVEL = 1567 };
 enum { G_SCENE = 88, G_PRESET = 92, G_RAW = 116, G_ACTIONS = 236, ACTION_SCENE = 1, ACTION_BLOCK = 8 };
-enum { NONE, SCENE_SET, BLOCK_SET };
+enum { NONE, SCENE_SET, BLOCK_SET, PAIRS_SET };
+enum { PAIR_BYTES = 12, TAP_ACTION = 0, HOLD_ACTION = 3 };      /* A+B tap, A+B hold, B+C tap, B+C hold: an action of three bytes each */
 enum { HELD = 3 };                                /* its hold is done: the release is nothing */
 
 extern uint8_t L01c26890[], L01c1f180[], hyperrig_scenes[];
 extern uint8_t L01c26888[];                       /* what the factory layout has seen of each switch */
 extern void controls_transition(unsigned raw, unsigned level, unsigned tick, unsigned ms);
 extern void selection_preset_step(int step);
+extern void bond_records_and_prints_print_b(const char *format, ...);
 int hyperrig_level_end(void);
+int hyperrig_action(const uint8_t *a, uint32_t clock, uint32_t ms);
+const uint8_t *hyperrig_own_section(unsigned letter, unsigned *length);
+unsigned hyperrig_pairs_put(uint8_t *to, unsigned room);
+int hyperrig_pairs_console(const char *rest);
 int hyperrig_ramp_transition(unsigned f, unsigned raw, unsigned level, unsigned tick, uint32_t ms);
 void hyperrig_pairs_transition(unsigned raw, unsigned level, unsigned tick, unsigned ms);
 
@@ -35,6 +43,8 @@ static struct {
     uint8_t group, layout;
     int8_t scene;                       /* the current scene of the last turn */
     uint8_t started;
+    uint8_t read;                       /* the actions of the pairs were read from HyperRig's record */
+    uint8_t actions[PAIR_BYTES];
 } two;
 
 static int current(unsigned at)
@@ -42,10 +52,23 @@ static int current(unsigned at)
     return *(volatile int32_t *)(L01c1f180 + at);
 }
 
-/* Which of the two sets the switches have. */
+/* The actions of the pairs in Custom, from HyperRig's record the first time. */
+static const uint8_t *chosen(void)
+{
+    if (!two.read) {
+        unsigned n, i;
+        const uint8_t *kept = hyperrig_own_section('P', &n);
+        two.read = 1;
+        for (i = 0; i < PAIR_BYTES; ++i)
+            two.actions[i] = kept && i < n ? kept[i] : 0;
+    }
+    return two.actions;
+}
+
+/* Which of the two sets the switches have, or Custom with pairs of its own. */
 static int set(void)
 {
-    const uint8_t *a = L01c1f180 + G_ACTIONS;
+    const uint8_t *a = L01c1f180 + G_ACTIONS, *p;
     unsigned f, scenes = 0, blocks = 0;
     if (!L01c26890[S_LAYOUT])
         return NONE;
@@ -53,7 +76,12 @@ static int set(void)
         scenes += a[0] == ACTION_SCENE && a[1] == f;
         blocks += a[0] == ACTION_BLOCK;
     }
-    return scenes == SWITCHES ? SCENE_SET : blocks == SWITCHES ? BLOCK_SET : NONE;
+    if (scenes == SWITCHES)
+        return SCENE_SET;
+    if (blocks == SWITCHES)
+        return BLOCK_SET;
+    p = chosen();
+    return p[0] || p[3] || p[6] || p[9] ? PAIRS_SET : NONE;
 }
 
 static unsigned raw_of(unsigned f)
@@ -101,6 +129,10 @@ static void act(void)
     int step = two.pair ? 1 : -1, i;
     unsigned group = two.group;
     two.done = 1;
+    if (set() == PAIRS_SET) {
+        hyperrig_action(chosen() + 6 * two.pair + TAP_ACTION, two.tick, two.since);
+        return;
+    }
     if (set() == BLOCK_SET) {
         selection_preset_step(step);
         return;
@@ -189,7 +221,9 @@ void hyperrig_pairs_turn(uint32_t now)
         give();
     if (two.pair >= 0 && !two.done && (int32_t)(now - two.since) >= HOLD_MS) {
         two.done = 1;
-        if (two.pair == 1)
+        if (kind == PAIRS_SET)
+            hyperrig_action(chosen() + 6 * two.pair + HOLD_ACTION, two.tick, now);
+        else if (two.pair == 1)
             L01c26890[S_TUNER] = 1;
     }
     if (scene != two.scene) {
@@ -202,6 +236,50 @@ void hyperrig_pairs_turn(uint32_t now)
     else if (!L01c26890[S_LAYOUT] && two.layout && current(G_PRESET) >= 0)
         L01c26890[S_BANK] = current(G_PRESET) / 3;
     two.layout = L01c26890[S_LAYOUT];
+}
+
+/* --- kept and said --- */
+
+/* The actions of the pairs as HyperRig's record keeps them (own.c). */
+unsigned hyperrig_pairs_put(uint8_t *to, unsigned room)
+{
+    const uint8_t *p = chosen();
+    unsigned i;
+    if (room < PAIR_BYTES)
+        return 0;
+    for (i = 0; i < PAIR_BYTES; ++i)
+        to[i] = p[i];
+    return PAIR_BYTES;
+}
+
+static int hex(unsigned c)
+{
+    return c - '0' < 10 ? (int)(c - '0') : c - 'a' < 6 ? (int)(c - 'a' + 10) : -1;
+}
+
+/* PAIRS: the actions of A+B and B+C in Custom; PAIRS =<24 hex digits>: all of them (A+B tap, A+B hold, B+C tap, B+C hold, three bytes
+ * each: the kind of action and its two bytes). The answer is always PAIRS <24 hex digits>. Kept by GSAVE. */
+int hyperrig_pairs_console(const char *rest)
+{
+    uint8_t bytes[PAIR_BYTES];
+    char text[2 * PAIR_BYTES + 1];
+    unsigned n;
+    chosen();
+    if (*rest == '=') {
+        int high, low;
+        for (n = 0; n < PAIR_BYTES && (high = hex(rest[1 + 2 * n])) >= 0 && (low = hex(rest[2 + 2 * n])) >= 0; ++n)
+            bytes[n] = high << 4 | low;
+        if (n == PAIR_BYTES && !rest[1 + 2 * n])
+            for (n = 0; n < PAIR_BYTES; ++n)
+                two.actions[n] = bytes[n];
+    }
+    for (n = 0; n < 2 * PAIR_BYTES; ++n) {
+        unsigned digit = n & 1 ? two.actions[n >> 1] & 15 : two.actions[n >> 1] >> 4;
+        text[n] = digit + (digit < 10 ? '0' : 'a' - 10);
+    }
+    text[n] = 0;
+    bond_records_and_prints_print_b("PAIRS %s\n", text);
+    return 1;
 }
 
 /* The scene that a tap of the set Scenes chooses; gesture 0 is the tap. */

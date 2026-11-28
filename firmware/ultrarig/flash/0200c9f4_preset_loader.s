@@ -73,6 +73,11 @@ preset_loader_load:
     [--sp] = {rets, r11-r4}
     sp += -84
     r4 = r0
+; HyperRig MINI, product option: presets 31 and 32 are HyperRig's own settings, no presets (mini/product/own.c).
+.if MINI_PRODUCT
+    r0 = -1
+    if (r4 > 29) goto L0200cb38
+.endif
     call storage_platform_clock  ; @call.xl
     r5 = r0
     r1 = sp + 8

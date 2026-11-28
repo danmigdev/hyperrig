@@ -41,13 +41,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 BASE = ROOT / 'build/hyperrig-mini-installer-v4-fast-01/editor'
-KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-41'
+KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-48'
 PAGE_FILE = 'tank-mini.html'      # of the v4 package: tankmini.html, a pinned input
+FS_ARGS_PAD = 169                  # spaces behind the condition of the block picker in fsArgs of that page
 FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'SNAP']    # of mini-v4-usb-01
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
          'SNAPNAME', 'SNAPDEL', 'FSA', 'FSMODE', 'FSPRESS', 'FSLED', 'LEDCFG', 'FSDO', 'GSAVE']    # of app/mini/mini-dev-rules.js
 PRODUCT_ADDED = ['KNOB', 'IRBEGIN', 'IRB', 'IREND', 'ISAVE', 'ILOAD', 'IDEL', 'IREAD', 'FXIR',
-                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP']
+                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC']
 CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB']      # of a product build: not over Bluetooth, the firmware keeps them to the cable
 RULES = ROOT / 'app/mini/mini-dev-rules.js'
 PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the sizes of the controls, and the size of everything;
@@ -55,6 +56,11 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-parametric.js', 'product-amp-knobs.js',    # NAM captures that keep knobs: their conversion, and the amp's panel
                  'product-midi.js',      # MIDI, in the settings
                  'product-ramp.js',      # a ramp while a switch is held, in Footswitches
+                 'product-pairs.js',     # two switches together in Custom, in Footswitches
+                 'product-typed.js',     # a knob's value typed
+                 'product-versions.js',  # copies of the presets on this computer, and their earlier versions
+                 'product-undo.js',      # undo and redo of the changes to a preset
+                 'product-stage.css', 'product-stage.js',      # the stage view for two metres, and Quick EQ
                  'product-scenecap.js',      # a capture for each scene
                  'product-backup.js',      # everything the pedal keeps in one file, and back
                  'product-tone3000.css', 'product-tone3000.js',      # TONE3000 in the desktop program, with its official logos
@@ -154,8 +160,8 @@ PRODUCT_PAGE = [
     ('"mini-source-build"', '"mini-product"'),
     ('"source build"', '"__VERSION__"'),
     ('MINI source build', '__VERSION__'),
-    ('</head>', '<link rel="stylesheet" href="product-ui.css">\n<link rel="stylesheet" href="product-try.css">\n<link rel="stylesheet" href="product-tone3000.css">\n</head>'),
-    ('<script src="mini-ui.js"></script>', '<script src="mini-ui.js"></script>\n<script src="product-parametric.js"></script>\n<script src="product-amp-knobs.js"></script>\n<script src="product-ui.js"></script>\n<script src="product-midi.js"></script>\n<script src="product-ramp.js"></script>\n<script src="product-presetfile.js"></script>\n<script src="product-try.js"></script>\n<script src="product-share.js"></script>\n<script src="product-tone3000.js"></script>'),
+    ('</head>', '<link rel="stylesheet" href="product-ui.css">\n<link rel="stylesheet" href="product-stage.css">\n<link rel="stylesheet" href="product-try.css">\n<link rel="stylesheet" href="product-tone3000.css">\n</head>'),
+    ('<script src="mini-ui.js"></script>', '<script src="mini-ui.js"></script>\n<script src="product-parametric.js"></script>\n<script src="product-amp-knobs.js"></script>\n<script src="product-ui.js"></script>\n<script src="product-midi.js"></script>\n<script src="product-ramp.js"></script>\n<script src="product-pairs.js"></script>\n<script src="product-typed.js"></script>\n<script src="product-stage.js"></script>\n<script src="product-versions.js"></script>\n<script src="product-undo.js"></script>\n<script src="product-presetfile.js"></script>\n<script src="product-try.js"></script>\n<script src="product-share.js"></script>\n<script src="product-tone3000.js"></script>'),
     ('<span class="alpha">MINI</span>', '<span class="alpha">TANK-MINI</span>'),
     # The acoustic block (mini/product/acoustic.c): its name and picture, a group of its own, 6 and 12 strings as two buttons, its tips.
     ('  doubler:   { name: "Doubler",', '  acoustic:  { name: "Acoustic",   c: "#c98f4e", ico: \'<path d="m14.6 9.4 5.2-5.2M18.300 2.700l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
@@ -459,23 +465,58 @@ PRODUCT_PAGE += [
     ('    if (!gate.allowed) { toast("Chain edit unavailable: " + gate.reason, "err"); return false; }',
      '    if (!gate.allowed) { hrNoRoom(gate.command, gate.reason); return false; }'),
 ]
+# Ten banks of three: presets 31 and 32 (11A and 11B) are HyperRig's own settings (firmware mini/product/own.c). The pedal's list names them;
+# the editor passes over them, and offers the thirty presets alone.
+PRODUCT_PAGE += [
+    ('const PRESET_N = 32,', 'const PRESET_N = 30,'),
+    ('    if (s >= PRESET_N || s <= last ||', '    if (s >= PRESET_N && s < 32 && s > last) { last = s; continue; }\n    if (s >= PRESET_N || s <= last ||'),
+    ('sel([...Array(32).keys()].map(n =>', 'sel([...Array(PRESET_N).keys()].map(n =>'),
+]
+# The scene names and the state, as the editor keeps them (first written for the Android editor of pull request 1): the names of a preset
+# are those of an answer that came to its end, also when it has none (an empty preset clears the old ones; no answer keeps them); and while
+# the level comes by notifications, the whole state is still read every two seconds, so a scene changed elsewhere is seen.
+PRODUCT_PAGE += [
+    ("""  let any = false;\n  for (const l of lines) { const mm = l.match(/^SNAPNAME ([0-7]) '(.*)'$/); if (mm) { nn[+mm[1]] = mm[2]; any = true; } }\n  if (any) { S.snapNameOk = true; S.snapNames = nn; }""",
+     """  for (const l of lines) { const mm = l.match(/^SNAPNAME ([0-7]) '(.*)'$/); if (mm) nn[+mm[1]] = mm[2]; }\n  if (lines.some(l => /^SNAPNAME (?:end|fin)\\b/.test(l))) { S.snapNameOk = true; S.snapNames = nn; }"""),
+    ('    if (S.lvlSub && Date.now() - (S.lvlPushT || 0) < LVL_PUSH_STALE) return;',
+     '    if (S.lvlSub && Date.now() - (S.lvlPushT || 0) < LVL_PUSH_STALE && Date.now() - (S.lvlFullT || 0) < 2000) return;'),
+    ('    if (S.lvlSub && Date.now() - (S.lvlArmT || 0) > LVL_REARM_MS) {',
+     '    if (S.lvlSub && Date.now() - (S.lvlPushT || 0) >= LVL_PUSH_STALE && Date.now() - (S.lvlArmT || 0) > LVL_REARM_MS) {'),
+]
+# A knob's value typed (app/mini/product-typed.js): a click on the value under a knob; with Shift, the arrow keys and the wheel take the finest step.
+PRODUCT_PAGE += [
+    ('svg.ondblclick = () => set(def);',
+     'svg.ondblclick = () => set(def);\n  vt.title = "Click to type a value"; vt.style.cursor = "text"; vt.onclick = e => { e.stopPropagation(); if (typeof hrKnobType === "function") hrKnobType(vt, set, min, max, unit); };'),
+    ('svg.onwheel = e => { e.preventDefault(); set(v + (e.deltaY < 0 ? step : -step)); };',
+     'svg.onwheel = e => { e.preventDefault(); const by = e.shiftKey ? 1 : step; set(v + (e.deltaY < 0 ? by : -by)); };'),
+    ('const d = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: big, PageDown: -big }[e.key];',
+     'const by = e.shiftKey ? 1 : step, d = { ArrowUp: by, ArrowRight: by, ArrowDown: -by, ArrowLeft: -by, PageUp: big, PageDown: -big }[e.key];'),
+]
 # MIDI is a setting of the pedal as the others are (app/mini/product-midi.js): read with them, changed at once, kept by Save to pedal, put back when it is not.
 PRODUCT_PAGE += [
-    ('const GD_LIVE = /^(GEQ \\d|', 'const GD_LIVE = /^(MIDI =|RAMP =|GEQ \\d|'),
-    ('function gdLinesG() {\n  const L = [];', 'function gdLinesG() {\n  const L = [...(typeof hrMidiLines === "function" ? hrMidiLines() : []), ...(typeof hrRampLines === "function" ? hrRampLines() : [])];'),
+    ('const GD_LIVE = /^(GEQ \\d|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|'),
+    ('function gdLinesG() {\n  const L = [];', 'function gdLinesG() {\n  const L = [...(typeof hrMidiLines === "function" ? hrMidiLines() : []), ...(typeof hrRampLines === "function" ? hrRampLines() : []), ...(typeof hrPairsLines === "function" ? hrPairsLines() : []), ...(typeof hrMapLines === "function" ? hrMapLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();',
      '  if (typeof hrMidiSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrMidiSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
 # A ramp of a switch (app/mini/product-ramp.js, firmware mini/product/ramp.c): action 11 while it is held, for the long press only; 12 on and off, for the tap
-# only; both with the switch's own pickers.
+# only; both with the switch's own pickers. Action 13, for the long press only: a block on while the switch is held, chosen as Toggle block chooses it.
 PRODUCT_PAGE += [
-    ('["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10]];', '["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10], ["Ramp while held…", 11], ["Ramp on/off…", 12]];'),
+    ('["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10]];', '["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10], ["Ramp while held…", 11], ["Ramp on/off…", 12], ["On while held…", 13]];'),
     ('    for (const [lab, v] of FS_ACT) { const o = document.createElement("option"); o.value = v; o.textContent = lab; x.appendChild(o); }\n    x.value = fsTab[f][g][0];',
-     '    for (const [lab, v] of FS_ACT) { if (v >= 11 && (g !== (v === 11 ? 1 : 0) || typeof hrRampArgs !== "function")) continue; const o = document.createElement("option"); o.value = v; o.textContent = lab; x.appendChild(o); }\n    x.value = fsTab[f][g][0];'),
+     '    for (const [lab, v] of FS_ACT) { if (v >= 11 && (g !== (v === 12 ? 0 : 1) || v < 13 && typeof hrRampArgs !== "function")) continue; const o = document.createElement("option"); o.value = v; o.textContent = lab; x.appendChild(o); }\n    x.value = fsTab[f][g][0];'),
+    ('if (t !== 8) return null;', 'if (t !== 8 && t !== 13) return null;'),
+    ('const fsBlockGone = x => T(x[0] === 8 &&', 'const fsBlockGone = x => T((x[0] === 8 || x[0] === 13) &&'),
+    ('  if (t === 8) {' + ' ' * FS_ARGS_PAD + '\n    const blks = fsBlks(), cur = fsBlock(fsTab[f][g])',
+     '  if (t === 8 || t === 13) {\n    const blks = fsBlks(), cur = fsBlock(fsTab[f][g])'),
+    ('  fsTab[f][g] = id ? [8, id[0], id[1]] : [8, 0, 0];', '  const t = fsTab[f][g][0] === 13 ? 13 : 8;\n  fsTab[f][g] = id ? [t, id[0], id[1]] : [t, 0, 0];'),
+    ('  if (t === 8) { const b = fsBlock(x); return { big:',
+     '  if (t === 13) { const b = fsBlock(x); return { big: b ? fsBlockName(b) : fsBlockGone(x), sub: b ? "While held" : "Not in this preset" }; }\n'
+     '  if (t === 8) { const b = fsBlock(x); return { big:'),
     ('  box.querySelectorAll("select.arg").forEach(x => x.remove());\n',
      '  box.querySelectorAll("select.arg").forEach(x => x.remove());\n  box.querySelectorAll(".hrramp, .hrrampv").forEach(x => x.remove());\n  if ((t === 11 || t === 12) && typeof hrRampArgs === "function") { hrRampArgs(box, f, g); return; }\n'),
     ('  if (t === 8) return fsBlockLabel(x);\n  return (FS_ACT.find(',
-     '  if (t === 8) return fsBlockLabel(x);\n  if ((t === 11 || t === 12) && typeof hrRampName === "function") return hrRampName(fsTab ? fsTab.findIndex(r => r && r.includes(x)) : -1, t === 12);\n  return (FS_ACT.find('),
+     '  if (t === 8) return fsBlockLabel(x);\n  if (t === 13) return "While held: " + fsBlockLabel(x);\n  if ((t === 11 || t === 12) && typeof hrRampName === "function") return hrRampName(fsTab ? fsTab.findIndex(r => r && r.includes(x)) : -1, t === 12);\n  return (FS_ACT.find('),
 ]
 # A chain without a capture uses both sections of the firmware, ten blocks each and sixteen in all: where they meet (hrView, hrArrange and the others, in
 # app/mini/product-ui.js) is found for each change, and not shown.

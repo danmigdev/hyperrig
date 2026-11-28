@@ -210,6 +210,7 @@ async function hrRestore(text) {
     if (want.presets) {
       libs = await hrBookLibs();
       for (const { n, pre } of r.presets) {
+        if (n >= PRESET_N) { notes.push(`${slotTxt(n)} "${pre.meta && pre.meta.name || ""}" is not restored: 11A and 11B keep HyperRig's own settings now. Load it from the file into another slot.`); step++; continue; }
         const say = `Restoring preset ${slotTxt(n)}…`, ctx = pioCtxOf(libs.capture, libs.ir);
         ctx.att = { ...here };
         busy(true, say, step / steps);

@@ -100,7 +100,7 @@ async function hrMidiMap() {
     build: box => {
       box.classList.add("hrmmap");
       const list = mk("div", "hrmrows");
-      list.append(mk("b", "", "Presets 1A to 11B"), mk("span", "hrmfix", "Program change"), mk("small", "", "0 to 31, shown as 1 to 32 by many programs"));
+      list.append(mk("b", "", "Presets 1A to 10C"), mk("span", "hrmfix", "Program change"), mk("small", "", "0 to 29, shown as 1 to 30 by many programs"));
       for (const [k, [name, what]] of Object.entries(HR_CC)) {
         cc[k] = number(is[k], HR_LAST[k] || 119, `Controller for ${name}`);
         const field = mk("span", "hrmfld"); field.append(mk("span", "", "Controller"), cc[k]);
@@ -140,6 +140,127 @@ async function hrMidiMap() {
   toast("Save to pedal keeps it.", "ok", { title: "What the messages do is changed" });
 }
 
+/* The player's own map (firmware: mini/product/map.c): up to 24 messages, each to an action; learnt from the controller by pressing it. Entries
+ * come before the fixed numbers above. Each entry is eight bytes: the kind of message (1 program change, 2 controller, 3 note), the channel (0 as
+ * MIDI's settings take them), the number, the value it needs (255 any), and the action: its kind and three bytes. */
+const HR_MAP_ENTRIES = 24;
+const HR_MAP_KINDS = [["Program change", 1], ["Controller", 2], ["Note", 3]];
+const HR_MAP_ACTS = [["Nothing", 0], ["Scene…", 1], ["Preset…", 2], ["Next preset", 3], ["Preset before", 4], ["Next scene", 5], ["Scene before", 6],
+  ["Tap tempo", 7], ["Block on and off…", 8], ["Tuner", 9], ["Amp on and off", 10], ["Block on while held (from 64)…", 20], ["Knob of a block…", 21],
+  ["Next bank", 22], ["Bank before", 23], ["Volume", 24]];
+const hrMap = { list: null };
+
+async function hrMapRead() {
+  const lines = await Pedal.cmd("MAP", "MAP end", 3000), list = Array.from({ length: HR_MAP_ENTRIES }, () => [0, 0, 0, 255, 0, 0, 0, 0]);
+  if (!Array.isArray(lines) || !lines.some(l => l === "MAP end")) return null;
+  for (const l of lines) { const m = /^MAP (\d+) ([0-9a-f]{16})$/.exec(l); if (m && +m[1] < HR_MAP_ENTRIES) list[+m[1]] = m[2].match(/../g).map(x => parseInt(x, 16)); }
+  return (hrMap.list = list);
+}
+const hrMapHex = e => e.map(v => v.toString(16).padStart(2, "0")).join("");
+/* The entries as lines, to put them back when they are not to be saved. */
+const hrMapLines = () => hrMap.list ? hrMap.list.map((e, k) => `MAP ${k} =${hrMapHex(e)}`) : [];
+
+/* The last message that came, and how many have come: for learning one. */
+async function hrMapLast() {
+  const lines = await Pedal.cmd("MAP last", "MAP last", 1500), m = Array.isArray(lines) && lines.map(l => /^MAP last ([0-9a-f]{2}) ([0-9a-f]{2}) ([0-9a-f]{2}) (\d+)$/.exec(l)).find(Boolean);
+  return m ? { status: parseInt(m[1], 16), a: parseInt(m[2], 16), b: parseInt(m[3], 16), n: +m[4] } : null;
+}
+
+async function hrMidiOwn() {
+  if (hrMidi.busy || !S.connected) return;
+  const list = await hrMapRead().catch(() => null);
+  if (!list) { toast("The pedal did not say its map.", "err"); return; }
+  const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const select = (opts, value, label) => { const e = mk("select"); for (const [t, v] of opts) { const o = mk("option", "", t); o.value = String(v); e.append(o); } e.value = String(value); e.setAttribute("aria-label", label); return e; };
+  const kinds = () => (typeof hrRampKinds === "function" ? hrRampKinds() : []);
+  const work = list.map(e => e.slice()), rows = [];
+  const note = mk("p", "hrnote");
+  let learning = null;
+  const draw = (box, k) => {
+    const e = work[k], at = `Message ${k + 1}: `, row = rows[k] || mk("div", "hrmown");
+    row.replaceChildren();
+    const kind = select([["None", 0], ...HR_MAP_KINDS], e[0], at + "kind"), channel = select([["MIDI's channel", 0], ...Array.from({ length: 16 }, (_, c) => [`Channel ${c + 1}`, c + 1])], e[1], at + "channel");
+    const number = mk("input"); number.type = "number"; number.min = "0"; number.max = "127"; number.value = String(e[2]); number.setAttribute("aria-label", at + "number");
+    const value = mk("input"); value.type = "number"; value.min = "0"; value.max = "127"; value.placeholder = "any"; value.value = e[3] === 255 ? "" : String(e[3]); value.setAttribute("aria-label", at + "value");
+    const learn = mk("button", "btn mini", learning === k ? "Press it…" : "Learn"); learn.type = "button";
+    const act = select(HR_MAP_ACTS, e[4], at + "action");
+    kind.onchange = () => { e[0] = +kind.value; draw(box, k); };
+    channel.onchange = () => { e[1] = +channel.value; };
+    number.onchange = () => { e[2] = Math.max(0, Math.min(127, Math.round(+number.value || 0))); };
+    value.onchange = () => { e[3] = value.value === "" ? 255 : Math.max(0, Math.min(127, Math.round(+value.value))); };
+    act.onchange = () => { e[4] = +act.value; e[5] = e[6] = e[7] = 0; if (e[4] === 2) e[6] = 255; draw(box, k); };
+    learn.onclick = async () => {
+      if (learning != null) return;
+      learning = k; draw(box, k);
+      const before = await hrMapLast().catch(() => null), until = Date.now() + 10000;
+      let got = null;
+      while (before && Date.now() < until && !got) { await new Promise(r => setTimeout(r, 300)); const now = await hrMapLast().catch(() => null); if (now && now.n !== before.n) got = now; }
+      learning = null;
+      if (got) {
+        const s = got.status >> 4;
+        e[0] = s === 0xc ? 1 : s === 0xb ? 2 : s === 0x9 || s === 0x8 ? 3 : e[0];
+        e[1] = (got.status & 15) + 1; e[2] = got.a; e[3] = 255;
+      } else note.textContent = "Nothing came in ten seconds. Is MIDI over USB on, and the controller connected?";
+      draw(box, k);
+    };
+    row.append(kind, channel, number);
+    if (e[0] === 2) row.append(value);
+    row.append(learn, act);
+    // what the action acts on
+    if (e[4] === 1) row.append(Object.assign(select(Array.from({ length: 8 }, (_, n) => [`Scene ${n + 1}`, n]), e[5], at + "scene"), { onchange(ev) { e[5] = +ev.target.value; } }));
+    if (e[4] === 2) {
+      row.append(Object.assign(select([...Array(PRESET_N).keys()].map(n => { const q = plist.find(z => z[0] === n); return [`${Math.floor(n / PRESETS_PER_BANK) + 1}${SLOT(n)} ${q ? q[1] : "(empty)"}`, n]; }), e[5], at + "preset"), { onchange(ev) { e[5] = +ev.target.value; } }));
+      row.append(Object.assign(select([["no scene", 255], ...Array.from({ length: 8 }, (_, n) => [`then scene ${n + 1}`, n])], e[6], at + "then scene"), { onchange(ev) { e[6] = +ev.target.value; } }));
+    }
+    if ((e[4] === 8 || e[4] === 20) && typeof fsBlks === "function") {
+      const blks = fsBlks(), cur = fsBlock([8, e[5], e[6]]);
+      const b = select([...(cur ? [] : [[blks.length ? fsBlockGone([8, e[5], e[6]]) : "No blocks in the chain", "-"]]), ...blks.map(q => [fsBlockName(q), q.id])], cur ? cur.id : "-", at + "block");
+      b.onchange = () => { const q = blks.find(z => String(z.id) === b.value), id = q && fsIdent(q); if (id) { e[5] = id[0]; e[6] = id[1]; } };
+      row.append(b);
+    }
+    if (e[4] === 21) {
+      const list = kinds(), kindNow = list.find(x => x.id === e[5]);
+      const b = select([...(kindNow ? [] : [["Choose a block", 0]]), ...list.map(x => [x.label, x.id])], kindNow ? e[5] : 0, at + "block");
+      b.onchange = () => { e[5] = +b.value; e[6] = 0; draw(box, k); };
+      row.append(b);
+      if (kindNow) row.append(Object.assign(select(kindNow.params.map(p => [plabel(p.name).lab, p.idx]), e[6], at + "knob"), { onchange(ev) { e[6] = +ev.target.value; } }));
+    }
+    const drop = mk("button", "btn mini", "Remove"); drop.type = "button";
+    drop.onclick = () => { work[k] = [0, 0, 0, 255, 0, 0, 0, 0]; draw(box, k); };
+    if (e[0]) row.append(drop);
+    if (!rows[k]) { rows[k] = row; box.querySelector(".hrmownl").append(row); }
+    row.hidden = !e[0];
+  };
+  const made = await uiForm({
+    title: "Your own messages", okLabel: "Use them",
+    body: "A message from your controller to an action of the pedal. They come before the numbers of \"What the messages do\". Learn waits ten seconds for the controller. What an entry acts on is sent back when it changes on the pedal.",
+    build: box => {
+      box.classList.add("hrmmap");
+      box.append(mk("div", "hrmownl"), note);
+      const redraw = () => work.forEach((_, k) => draw(box, k));
+      redraw();
+      const add = mk("button", "btn mini", "Another message"); add.type = "button";
+      add.onclick = () => { const k = work.findIndex(x => !x[0]); if (k < 0) { note.textContent = `There is room for ${HR_MAP_ENTRIES}.`; return; } work[k][0] = 2; redraw(); };
+      box.append(add);
+      return { first: box.querySelector("select") };
+    },
+    submit: async () => work,
+  });
+  if (!made) return;
+  Log.act("midi_own", {});
+  hrMidi.busy = true; hrMidiShow();
+  try {
+    for (let k = 0; k < HR_MAP_ENTRIES; k++) {
+      if (hrMapHex(made[k]) === hrMapHex(list[k])) continue;
+      const lines = await Pedal.cmd(`MAP ${k} =${hrMapHex(made[k])}`, `MAP ${k}`, 2000);
+      if (!Array.isArray(lines) || !lines.includes(`MAP ${k} ${hrMapHex(made[k])}`)) { toast("The pedal did not take a message of the map.", "err"); break; }
+    }
+    await hrMapRead().catch(() => null);
+  } finally { hrMidi.busy = false; hrMidiShow(); }
+  gdDirty = true; gdSeq++; if (typeof gdRender === "function") gdRender();
+  toast("Save to pedal keeps them.", "ok", { title: "Your own messages are changed" });
+}
+
 (function () {
   "use strict";
   const drawer = document.getElementById("settings");
@@ -153,7 +274,7 @@ async function hrMidiMap() {
     `<label class="spill"><span>Receive on</span> <select id="hrMidiIn">${options([["all", "All channels"], ...channels.slice(1).map(c => [c, "Channel " + c]), ["off", "Off"]])}</select></label>` +
     `<label class="spill"><span>Send on</span> <select id="hrMidiOut">${options([...channels.slice(1).map(c => [c, "Channel " + c]), ["off", "Off"]])}</select></label>` +
     '<label class="spill"><input type="checkbox" id="hrMidiClock"> Take the tempo from MIDI clock</label>' +
-    '<div class="row wrap"><button type="button" class="btn mini" id="hrMidiMap">What the messages do…</button></div>';
+    '<div class="row wrap"><button type="button" class="btn mini" id="hrMidiMap">What the messages do…</button><button type="button" class="btn mini" id="hrMidiOwn">Your own messages…</button></div>';
   const help = [...drawer.querySelectorAll(".dbox > section")].find(s => /^Help/.test((s.querySelector("h3") || {}).textContent || ""));
   if (help) help.before(section); else drawer.querySelector(".dbox").append(section);
   for (const b of section.querySelectorAll("[data-hrport]")) b.onclick = () => { if (b.getAttribute("aria-pressed") !== "true") void hrMidiPort(b.dataset.hrport === "on"); };
@@ -161,13 +282,14 @@ async function hrMidiMap() {
   section.querySelector("#hrMidiOut").onchange = e => void hrMidiSet({ out: e.target.value });
   section.querySelector("#hrMidiClock").onchange = e => void hrMidiSet({ clock: e.target.checked ? "on" : "off" });
   section.querySelector("#hrMidiMap").onclick = () => void hrMidiMap();
+  section.querySelector("#hrMidiOwn").onclick = () => void hrMidiOwn();
   hrMidiShow();
   // Read when the settings open, and shown as it changes: the port comes and goes with the cable.
   let reading = false;
   const read = async () => {
     if (reading || hrMidi.busy || !S.connected || hrOther.kind || pioBusy) return;
     reading = true;
-    try { await hrMidiSay(""); } catch (e) { /* the next time */ } finally { reading = false; }
+    try { await hrMidiSay(""); await hrMapRead(); } catch (e) { /* the next time */ } finally { reading = false; }
   };
   new MutationObserver(() => { if (drawer.classList.contains("on")) void read(); }).observe(drawer, { attributes: true, attributeFilter: ["class"] });
   setInterval(() => {

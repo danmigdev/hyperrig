@@ -73,6 +73,44 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
   pedal.midi = {wanted: 0, port: 0, takes: 2, set: "010001141516171807" + "66" + "ff00000064".repeat(4),
     get(i) { return parseInt(this.set.slice(2 * i, 2 * i + 2), 16); }, knob(k) { return [0, 1, 2, 3, 4].map(i => this.get(10 + 5 * k + i)).join(); }};
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
+  pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
+  pedal.map = Array(24).fill("00".repeat(8)); pedal.mapLast = ["00", "00", "00", 0];      // MIDI's map (mini/product/map.c)
+  /* MIDI's map as the firmware answers it. */
+  function mapAnswer(a) {
+    if (a[0] === "last") return [`MAP last ${pedal.mapLast.join(" ")}`];
+    if (a.length === 2 && /^\d+$/.test(a[0]) && +a[0] < 24 && /^=[0-9a-f]{16}$/.test(a[1])) { pedal.map[+a[0]] = a[1].slice(1); return [`MAP ${a[0]} ${pedal.map[+a[0]]}`]; }
+    return [...pedal.map.map((e, k) => [k, e]).filter(([, e]) => e.slice(0, 2) !== "00").map(([k, e]) => `MAP ${k} ${e}`), "MAP end"];
+  }
+  /* A stored preset read and written whole (mini/product/records.c): here the record's payload is the preset as this pedal keeps it, as JSON. */
+  const crc32 = bytes => { let c = ~0; for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (0xedb88320 & -(c & 1)); } return (~c >>> 0); };
+  const hex8 = n => n.toString(16).padStart(8, "0");
+  function recordOf(n) {
+    const s = pedal.store[n]; if (!s) return null;
+    const payload = [...new TextEncoder().encode(JSON.stringify({name: pedal.presets[n], store: s}))], head = Array(40).fill(0), put = (at, v) => { for (let k = 0; k < 4; k++) head[at + k] = v >>> 8 * k & 255; };
+    put(0, 0x51474b54); put(4, payload.length); put(8, crc32(payload));
+    [...new TextEncoder().encode(String(pedal.presets[n]).slice(0, 23))].forEach((b, k) => { head[16 + k] = b; });
+    return [...head, ...payload];
+  }
+  function recordAnswer(a) {
+    const n = +a[0];
+    if (!/^\d+$/.test(a[0] || "") || n >= 30) return ["PREC bad"];
+    if (a.length <= 2 && (!a[1] || a[1] === "head")) {
+      const r = recordOf(n), len = r ? r.length - 40 : 0, sum = r ? r[8] | r[9] << 8 | r[10] << 16 | r[11] << 24 : 0, first = `PREC ${n} ${len} ${hex8(sum >>> 0)}`;
+      if (a[1] === "head") return [first];
+      const lines = [first];
+      for (let k = 0; r && k < r.length; k += 64) lines.push(`PREC ${n} +` + r.slice(k, k + 64).map(b => b.toString(16).padStart(2, "0")).join(""));
+      return [...lines, "PREC end"];
+    }
+    if (a[1] === "begin") { pedal.rec = {n, len: +a[2], sum: a[3], bytes: []}; return [`PREC ${n} begin`]; }
+    if (/^\+/.test(a[1] || "") && pedal.rec && pedal.rec.n === n) { pedal.rec.bytes.push(...a[1].slice(1).match(/../g).map(x => parseInt(x, 16))); return [`PREC ${n} ${pedal.rec.bytes.length}`]; }
+    if (a[1] === "end" && pedal.rec && pedal.rec.n === n) {
+      const r = pedal.rec, payload = r.bytes.slice(40); pedal.rec = null;
+      if (payload.length !== r.len || hex8(crc32(payload)) !== r.sum) return [`PREC ${n} bad`];
+      const kept = JSON.parse(new TextDecoder().decode(new Uint8Array(payload))); pedal.store[n] = kept.store; pedal.presets[n] = kept.name; pedal.recWrites = (pedal.recWrites || 0) + 1;
+      return [`PREC ${n} ok`];
+    }
+    pedal.rec = null; return [`PREC ${n} bad`];
+  }
   /* MIDI as the firmware answers it (mini/product/midi.c); takes: what becomes of the port when it is turned on. */
   function midiAnswer(a) {
     const m = pedal.midi, word = a[0] || "";
@@ -289,6 +327,9 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       at[2].p[i] = +a[1]; pedal.changes++; return [`FXOS ok ${a[0]} ${at[2].type} os=${a[1]}`]; }
     if (word === "MIDI") return midiAnswer(a);
     if (word === "RAMP") { if (/^=[0-9a-f]{36}$/.test(a[0] || "")) pedal.ramps = a[0].slice(1); return [`RAMP ${pedal.ramps} 0`]; }
+    if (word === "PAIRS") { if (/^=[0-9a-f]{24}$/.test(a[0] || "")) pedal.pairs = a[0].slice(1); return [`PAIRS ${pedal.pairs}`]; }
+    if (word === "MAP") return mapAnswer(a);
+    if (word === "PREC") return recordAnswer(a);
     if (word === "STW") { if (a.length) pedal.stereo = +a[0]; return [`STW w=${pedal.stereo} cur=${pedal.stereo} live=0 cpu=0/21391 deg=0`]; }
     if (word === "SNAPNAME" && a.length) { pedal.names[+a[0]] = a.slice(1).join(" "); if (pedal.current >= 0 && pedal.store[pedal.current]) pedal.store[pedal.current].names = pedal.names.slice(); return [`SNAPNAME ok ${a[0]} '${pedal.names[+a[0]]}' preset=${pedal.current}`]; }
     if (word === "SNAPNAME") return [...pedal.names.map((x, k) => `SNAPNAME ${k} '${x}'`), "SNAPNAME end"];
@@ -755,8 +796,8 @@ def one_chain(page, output, types):
         require(sent == [f'FXA Q 99 {name}'] and said is None, f'a chain of ten: {sent}, {said}')
     require(order() == list(range(10)) and sizes() == [0, 10], f'a chain of ten: {order()}, {sizes()}')
     edit('loadPresets()')
-    edit('Pedal.cmd("PSAVE 30 Ten", "PSAVE", 4000)')
-    out['ten'] = cdp.evaluate('__pedal.store[30]')
+    edit('Pedal.cmd("PSAVE 28 Ten", "PSAVE", 4000)')
+    out['ten'] = cdp.evaluate('__pedal.store[28]')
     want = [{'id': i, 'type': n, 'on': 1, 'p': types[n]} for i, n in enumerate(names[:10])]
     require(out['ten']['chain'] == {'P': [], 'Q': want} and out['ten']['ampx'] == 0 and out['ten']['mix'] == out['ten']['xo'] == {b: [[0, 0]] * 3 for b in 'PQ'}, f"a chain of ten is stored as {out['ten']}")
     out['ten'] = [f'{len(want)} blocks after', out['ten']['ampx']]
@@ -770,8 +811,8 @@ def one_chain(page, output, types):
     require(edit('addFx("boost")', True)[1] == ['This preset is full', '16 blocks are the most the pedal can hold. Remove one to add another.'], 'a seventeenth')
     require([room, cdp.evaluate('document.getElementById("cpuFree").textContent')] == ['~6 more', 'full'], f'the places that are left: {room}')
     cdp.screenshot(output / 'one-chain.png')
-    edit('Pedal.cmd("PSAVE 31 Sixteen", "PSAVE", 4000)')
-    kept = cdp.evaluate('JSON.stringify(__pedal.store[31].chain)')
+    edit('Pedal.cmd("PSAVE 29 Sixteen", "PSAVE", 4000)')
+    kept = cdp.evaluate('JSON.stringify(__pedal.store[29].chain)')
     # moved: the order is the one that is asked for, whatever section a block is in
     now = list(range(16))
     for what, change in (('moveBlock(15, {t: "serial", si: 1})', lambda x: [15, *x[:15]]), (f'moveBlock(15, {end})', lambda x: [*x[1:], 15]), ('moveBlock(3, {t: "serial", si: 12})', lambda x: [*x[:3], *x[4:11], 3, *x[11:]]),
@@ -821,7 +862,7 @@ def one_chain(page, output, types):
         now.insert(min(si - 1, len(now)), new)
         require(order() == now and sizes() == [max(0, len(now) - 10), min(10, len(now))], f'{name} at {si}: {order()}, {now}, {sizes()}')
     # loaded again, the stored ones are what they were
-    for n, size in ((30, [0, 10]), (31, [6, 10])):
+    for n, size in ((28, [0, 10]), (29, [6, 10])):
         edit(f'(edClear(), loadPreset({n}))')
         require(sizes() == size and order() == list(range(sum(size))) and cdp.evaluate('S.ampPresent') == 0, f'preset {n}: {sizes()}, {order()}')
     require(cdp.evaluate('JSON.stringify(__pedal.chain)') == kept, 'a preset of sixteen comes back changed')
@@ -884,7 +925,7 @@ def one_chain(page, output, types):
     require('Mono here: without a capture, the last ten blocks of a chain are in stereo.' in cdp.evaluate('document.getElementById("edStHint")?.textContent || ""'), 'the block does not say that it is mono')
     edit('(S.stw = {...S.stw, w: 0}, S.sel = null, render(true), 0)')
     # to a file and back, with scenes; and files that say nothing of sections
-    edit('(edClear(), loadPreset(31))')
+    edit('(edClear(), loadPreset(29))')
     cdp.evaluate('window.__files = []; window.__save = pioSaveFile; pioSaveFile = async (name, text) => { __files.push([name, text]); return "file"; };')
     cdp.evaluate('void pioExport(false)')
     deadline = time.monotonic() + 40
@@ -1003,7 +1044,7 @@ def replace(page, output):
     """A block in the place of another, from its menu: by mouse and by keys, in series, on a branch, first, last, off, in a full section; what does not fit, with the words that
     say why; a footswitch, a scene and a disconnection in the middle; then moved, saved, and given back by Discard."""
     cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !hrSaving && !Pedal.busy'
-    start, (one, two) = cdp.evaluate('curPreset'), [k for k in range(31, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]')][:2]
+    start, (one, two) = cdp.evaluate('curPreset'), [k for k in range(29, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]')][:2]      # 11A and 11B are HyperRig's settings
     count = lambda: cdp.evaluate('__pedal.sent.length')
     sent = lambda since: [c for c in cdp.evaluate(f'__pedal.sent.slice({since})') if ' ' in c and re.match(r'FX|PNEW|PLOAD|PSAVE|SNAP|AMPX', c)]
     pedal, shown = (lambda: cdp.evaluate('__view(__pedal.chain)')), (lambda: cdp.evaluate('__view(S.chain)'))
@@ -1215,7 +1256,7 @@ def replace(page, output):
     cdp.click('#saveGo')
     page.wait(f'edCount() === 0 && __pedal.store[{one}].chain.P[1].type === "muff" && ' + quiet, 'saved', 15)
     # a chain that has no preset yet
-    free = next(k for k in range(31, 0, -1) if k not in (one, two) and not cdp.evaluate(f'!!__pedal.store[{k}]'))
+    free = next(k for k in range(29, 0, -1) if k not in (one, two) and not cdp.evaluate(f'!!__pedal.store[{k}]'))
     cdp.evaluate(f'void (async () => {{ const p = newPedalboard({free}); await new Promise(r => setTimeout(r, 400)); '
                  'const b = [...document.querySelectorAll("button")].find(e => e.offsetParent && e.innerText.trim() === "Start new"); if (b) b.click(); await p; await addFx("boost"); })()')
     page.wait('curPreset === -1 && [...__pedal.chain.P, ...__pedal.chain.Q].length === 1 && ' + quiet, 'a new preset', 20)
@@ -1369,7 +1410,8 @@ def names(page, output):
 
 
 def setups(page, output):
-    """What A, B and C do: Presets, Stomp and Scenes chosen in their window, what the pedal is told, and what is kept; own actions; live mode."""
+    """What A, B and C do: Presets, Stomp and Scenes chosen in their window, what the pedal is told, and what is kept; own actions, and Custom
+    always there: from what the switches do, and bringing own actions back after Stomp or Scenes replaced them; live mode."""
     cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !fsQuickBusy && !Pedal.busy'
     none = '[[0,0,255],[0,0,255],[0,0,255]]'
     first = cdp.evaluate('[0, 1, 2].map(f => { const b = fsBlks()[f]; return b ? JSON.stringify([8, ...fsIdent(b)]) : "[8,0,0]"; })')        # the first three blocks, by their kind
@@ -1398,15 +1440,22 @@ def setups(page, output):
         page.wait(f'/{title}/i.test(document.querySelector(".mdlg")?.innerText || "")', title, 10)
         cdp.evaluate(f'[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === {json.dumps(yes)}).click()')
 
-    three = ['Presets', 'Stomp', 'Scenes']
+    three = ['Presets', 'Stomp', 'Scenes', 'Custom']          # Custom is always there
     seen('as it comes', three, 'Presets', '')
     text = cdp.evaluate('document.getElementById("fsm").innerText').upper()
     require(all(x in text for x in ('WHAT DO A, B AND C DO?', 'A+B AND B+C: THE BANK')) and not any(x in text for x in ('QUICK SETUP', 'STOMPBOX', 'FACTORY', 'LIVE MODE', '1-4', 'UNASSIGNED')), f'the window: {text}')
     cdp.screenshot(output / 'setup-presets.png')
+    # Custom with no own actions kept: what the switches do now, to change from there; it stays Custom
+    choose('Custom')
+    page.wait('__pedal.layout === "custom"', 'Custom on the pedal', 15)
+    seen('custom from what the switches do', three, 'Custom', '')
+    choose('Presets')
+    page.wait('__pedal.layout === "factory"', 'Presets on the pedal again', 15)
+    seen('as it comes, again', three, 'Presets', '')
     n = len(cdp.evaluate('__pedal.sent'))
     choose('Stomp')
     page.wait(f'__pedal.layout === "custom" && JSON.stringify(__pedal.fsa) === "{stomp()}"', 'Stomp on the pedal', 15)
-    seen('stomp', three, 'Stomp', 'Stomp')
+    seen('stomp', three, 'Stomp', '')
     require(not cdp.evaluate('!!document.querySelector(".mdlg")') and 'A+B and B+C: the preset before and the next' in cdp.evaluate('document.getElementById("fsQuick").innerText'), 'what Stomp says')
     require(not [c for c in cdp.evaluate('__pedal.sent')[n:] if c.split(' ')[0] in ('GSAVE', 'PSAVE', 'SNAPSAVE')], 'a choice was kept without being asked')
     tall = cdp.evaluate('[...document.querySelectorAll("#fsCols select")].map(e => Math.round(e.getBoundingClientRect().height))')
@@ -1416,13 +1465,13 @@ def setups(page, output):
     other = cdp.evaluate('(() => { const b = fsBlks()[1], s = document.getElementById("fsA00x1"); s.value = String(b.id); s.onchange(); return JSON.stringify([8, ...fsIdent(b)]); })()')
     require(other != first[0], 'another block for A')
     page.wait(f'JSON.stringify(__pedal.fsa) === "{stomp(other)}"', 'a block chosen for A', 10)
-    seen('stomp with a block', three, 'Stomp', 'Stomp')
+    seen('stomp with a block', three, 'Stomp', '')
     choose('Scenes')
     page.wait(f'JSON.stringify(__pedal.fsa) === "{scenes}"', 'Scenes on the pedal', 15)
-    seen('scenes', three, 'Scenes', 'Scenes')
+    seen('scenes', three, 'Scenes', '')
     choose('Stomp')
     page.wait(f'JSON.stringify(__pedal.fsa) === "{stomp(other)}"', 'the chosen block is back', 15)
-    seen('stomp again', three, 'Stomp', 'Stomp')
+    seen('stomp again', three, 'Stomp', '')
     # a switch without a block, in a preset with fewer of them, takes the block of its place when there is one
     empty = [f for f in range(3) if cdp.evaluate(f'String(__pedal.fsa[{f}][0])') == '8,0,0']
     if empty:
@@ -1432,7 +1481,7 @@ def setups(page, output):
             page.wait(f'fsBlks().length > {count} && ' + quiet, 'a block more', 15)
             count += 1
         choose('Scenes')
-        seen('scenes, before a third block', three, 'Scenes', 'Scenes')
+        seen('scenes, before a third block', three, 'Scenes', '')
         choose('Stomp')
         third = cdp.evaluate(f'JSON.stringify([8, ...fsIdent(fsBlks()[{empty[0]}])])')
         page.wait(f'JSON.stringify(__pedal.fsa[{empty[0]}][0]) === "{third}"', 'the block of its place', 15)
@@ -1444,20 +1493,27 @@ def setups(page, output):
     seen('presets', three, 'Presets', '')
     # an action of one's own: Custom; it is asked before it is replaced, and it comes back from Presets
     choose('Scenes')
-    seen('scenes again', three, 'Scenes', 'Scenes')
+    seen('scenes again', three, 'Scenes', '')
     cdp.evaluate('fsSetAct(2, 0, 7)')
-    seen('custom', three + ['Custom'], 'Custom', 'Custom')
+    seen('custom', three, 'Custom', '')
     choose('Stomp')
     answer('Use Stomp', 'Cancel')
-    seen('custom, kept', three + ['Custom'], 'Custom', 'Custom')
+    seen('custom, kept', three, 'Custom', '')
     choose('Presets')
-    seen('presets with own actions left', three + ['Custom'], 'Presets', '')
+    seen('presets with own actions left', three, 'Presets', '')
     choose('Custom')
     page.wait('__pedal.layout === "custom" && __pedal.fsa[2][0][0] === 7', 'the own actions are back', 15)
-    seen('custom again', three + ['Custom'], 'Custom', 'Custom')
+    seen('custom again', three, 'Custom', '')
     choose('Scenes')
     answer('Use Scenes', 'Use it')
-    seen('scenes, own actions replaced', three, 'Scenes', 'Scenes')
+    seen('scenes, own actions replaced', three, 'Scenes', '')
+    # this computer kept them: Custom brings them back after Scenes replaced them
+    choose('Custom')
+    page.wait('__pedal.layout === "custom" && __pedal.fsa[2][0][0] === 7', 'the own actions back after Scenes', 15)
+    seen('custom after scenes', three, 'Custom', '')
+    choose('Scenes')
+    answer('Use Scenes', 'Use it')
+    seen('scenes, own actions replaced again', three, 'Scenes', '')
     choose('Presets')
     seen('presets again', three, 'Presets', '')
     # a pedal that is in live mode: the window says so, and Presets leaves it
@@ -1468,11 +1524,13 @@ def setups(page, output):
     page.wait('__pedal.mode === "preset"', 'live mode left', 15)
     seen('live left', three, 'Presets', '')
     cdp.evaluate('fsClose()')
-    # the mark says the setup after the page connects again, without the window
+    # a pedal that comes with Scenes: no mark beside the scenes (Footswitches says it); Footswitches opens on it
     cdp.evaluate('__pedal.layout = "custom"; stFsReady = false; void Pedal.cmd("FSMODE", "FSMODE").then(r => fmApply(parseFsMode(r[0])))')
-    page.wait('!document.getElementById("fmChip").hidden && document.getElementById("fmChip").textContent === "Scenes"', 'the mark of a pedal that comes with Scenes', 15)
-    cdp.evaluate('document.getElementById("fmChip").click()')
-    page.wait('document.getElementById("fsm").classList.contains("on")', 'the mark opens the window', 15)
+    page.wait('typeof hrSetup === "function" && hrSetup() === "snaps"', 'a pedal that comes with Scenes', 15)
+    require(cdp.evaluate('document.getElementById("fmChip").hidden'), 'a mark beside the scenes for Scenes')
+    cdp.evaluate('document.getElementById("fswBtn").click()')
+    page.wait('document.getElementById("fsm").classList.contains("on")', 'Footswitches opens', 15)
+    page.wait('document.querySelector("#fsQuick .fseg button.on")?.innerText === "Scenes"', 'Footswitches says Scenes', 15)
     choose('Presets')
     seen('the end', three, 'Presets', '')
     cdp.evaluate('fsClose()')
@@ -1533,10 +1591,131 @@ def ramps(page, output):
     return {'offered': offered, 'kind': kind, 'summary': summary, 'on_off': on_off, 'blocked': blocked}
 
 
+def setup_0_7(page, output):
+    """0.7.0's controls in the page: the pairs A+B and B+C in Custom (product-pairs.js), your own MIDI messages and Learn (product-midi.js), a knob's
+    value typed (product-typed.js), undo and redo of it (product-undo.js), and the copies of the presets put back (product-versions.js); blocks
+    undone and a save with scenes copied are in undo_blocks, at the end."""
+    cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !fsQuickBusy && !Pedal.busy'
+    out = {}
+    # the pairs, in Custom
+    cdp.evaluate('void fsOpen()')
+    page.wait('document.getElementById("fsm").classList.contains("on") && !!document.querySelector("#fsQuick .fseg button")', "the footswitches' window", 15)
+    cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Stomp"); if (b && !b.classList.contains("on")) b.click(); })()')
+    page.wait('__pedal.layout === "custom" && !!document.getElementById("fsA00") && ' + quiet, 'Stomp', 20)
+    require(not cdp.evaluate('!!document.getElementById("hrPairs")'), 'pairs are offered in Stomp')
+    cdp.evaluate('(() => { const s = document.getElementById("fsA00"); s.value = "3"; s.onchange(); })()')
+    page.wait('String(__pedal.fsa[0][0]).startsWith("3,") && !!document.getElementById("hrPair0") && ' + quiet, 'Custom, with its pairs', 20)
+    cdp.evaluate('(() => { const s = document.getElementById("hrPair0"); s.value = "4"; s.onchange(); })()')
+    page.wait('__pedal.pairs === "0400ff" + "00".repeat(9) && ' + quiet, 'A+B: the preset before', 20)
+    cdp.evaluate('(() => { const s = document.getElementById("hrPair3"); s.value = "9"; s.onchange(); })()')
+    page.wait('__pedal.pairs === "0400ff" + "000000000000" + "0900ff" && ' + quiet, 'B+C held: the tuner', 20)
+    require('PAIRS =0400ff0000000000000900ff' in cdp.evaluate('gdLinesG()'), 'a backup of the settings has no pairs')
+    cdp.screenshot(output / 'setup-pairs.png')
+    out['pairs'] = cdp.evaluate('__pedal.pairs')
+    cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Stomp"); if (b) b.click(); })()')
+    page.wait('/Use Stomp/i.test(document.querySelector(".mdlg")?.innerText || "")', 'own actions are replaced: asked', 10)
+    cdp.evaluate('[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === "Use it").click()')
+    page.wait('!document.getElementById("hrPairs") && ' + quiet, 'Stomp again, without pairs shown', 20)
+    cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Presets"); if (b) b.click(); })()')
+    page.wait('__pedal.layout !== "custom" && ' + quiet, 'Presets again', 20)
+    cdp.evaluate('fsClose()')
+    # your own MIDI messages, and Learn
+    cdp.evaluate('void hrMidiOwn()')
+    page.wait('/your own messages/i.test(document.querySelector(".mdlg")?.innerText || "")', 'your own messages', 15)
+    cdp.evaluate('[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === "Another message").click()')
+    page.wait('!!document.querySelector(".mdlg .hrmown:not([hidden]) input[type=number]")', 'a message', 10)
+    cdp.evaluate('(() => { const row = document.querySelector(".mdlg .hrmown:not([hidden])"), n = row.querySelector("input[type=number]"); n.value = "30"; n.onchange(); '
+                 'const act = [...row.querySelectorAll("select")].find(s => [...s.options].some(o => o.textContent === "Tuner")); act.value = "9"; act.onchange(); })()')
+    cdp.evaluate('[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === "Use them").click()')
+    page.wait('__pedal.map[0] === "02001eff09000000" && ' + quiet, 'controller 30: the tuner', 20)
+    cdp.evaluate('void hrMidiOwn()')
+    page.wait('!!document.querySelector(".mdlg .hrmown:not([hidden])")', 'your own messages again', 15)
+    asked = cdp.evaluate('__pedal.sent.filter(c => c === "MAP last").length')
+    cdp.evaluate('[...document.querySelector(".mdlg .hrmown:not([hidden])").querySelectorAll("button")].find(b => b.textContent === "Learn").click()')
+    page.wait('/Press it/.test(document.querySelector(".mdlg .hrmown:not([hidden])")?.innerText || "")', 'learning', 10)
+    page.wait(f'__pedal.sent.filter(c => c === "MAP last").length >= {asked + 2}', 'the editor listens', 15)      # what came last before, and a look since
+    cdp.evaluate('__pedal.mapLast = ["b5", "46", "09", 1]')
+    page.wait('/Learn/.test(document.querySelector(".mdlg .hrmown:not([hidden])")?.innerText || "")', 'learnt', 15)
+    cdp.evaluate('[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === "Use them").click()')
+    page.wait('__pedal.map[0] === "020646ff09000000" && ' + quiet, 'learnt: controller 70 on channel 6, the tuner still', 20)
+    out['map'] = cdp.evaluate('__pedal.map[0]')
+    cdp.evaluate('__pedal.map[0] = "0000000000000000"; void hrMapRead()')
+    # a knob's value typed, then undone and done again
+    cdp.evaluate('(() => { const b = [...S.chain.P, ...S.chain.Q][0]; if (b) { S.sel = b.id; render(true); } })()')
+    page.wait('!!document.querySelector("#edKnobs .knob .v") && ' + quiet, 'a block with knobs', 15)
+    page.wait('hrUndo.ready && ' + quiet, 'the reading that undo goes back to', 30)
+    before = cdp.evaluate('document.querySelector("#edKnobs .knob .v").textContent')
+    was = cdp.evaluate('hrValueNumber(document.querySelector("#edKnobs .knob .v").textContent)')
+    top = cdp.evaluate('hrValueNumber(fmtVal(+document.querySelector("#edKnobs .knob").getAttribute("aria-valuemax"), ""))')
+    want = was - 10 if top is not None and was is not None and was + 10 > top else (was or 0) + 10
+    cdp.evaluate('document.querySelector("#edKnobs .knob .v").click()')
+    page.wait('!!document.querySelector("#edKnobs .knob .v input")', 'the field of the value', 10)
+    cdp.evaluate(f'(() => {{ const f = document.querySelector("#edKnobs .knob .v input"); f.value = "{want}"; '
+                 'f.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true})); })()')
+    page.wait(f'Math.abs(hrValueNumber(document.querySelector("#edKnobs .knob .v").textContent) - {want}) < 1.01 && ' + quiet, 'the value typed', 15)
+    typed = cdp.evaluate('document.querySelector("#edKnobs .knob .v").textContent')
+    page.wait('hrUndo.steps.back >= 1 && hrUndo.ready && ' + quiet, 'a step to undo', 30)
+    cdp.evaluate('document.getElementById("hrUndo").click()')
+    page.wait(f'document.querySelector("#edKnobs .knob .v").textContent === {json.dumps(before)} && hrUndo.steps.ahead >= 1 && hrUndo.ready && ' + quiet, 'undone', 30)
+    cdp.evaluate('document.getElementById("hrRedo").click()')
+    page.wait(f'document.querySelector("#edKnobs .knob .v").textContent === {json.dumps(typed)} && ' + quiet, 'done again', 30)
+    out['typed'] = [before, typed]
+    cdp.screenshot(output / 'undo.png')
+    # copies of the presets, and one put back into a free slot
+    page.wait('Object.keys(hrVersionsAll()).length >= 1 && !hrCopies.busy && !hrCopies.queue.length', 'copies of the presets', 90)
+    copies = cdp.evaluate('Object.fromEntries(Object.entries(hrVersionsAll()).map(([n, l]) => [n, l.length]))')
+    n = int(sorted(copies, key=int)[0])
+    free = next(k for k in range(29, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
+    ok = cdp.evaluate(f'hrRecordWrite({free}, hrVersionsOf({n})[0])')
+    copied = (f'(() => {{ const v = hrVersionsOf({n})[0], b = v.hex.match(/../g).slice(40).map(x => parseInt(x, 16)); '
+              'return JSON.stringify(JSON.parse(new TextDecoder().decode(new Uint8Array(b))).store); })()')
+    require(ok is True and cdp.evaluate(f'JSON.stringify(__pedal.store[{free}]) === {copied}'), f'a copy put back: {ok}')
+    cdp.evaluate(f'(delete __pedal.store[{free}], delete __pedal.presets[{free}], loadPresets())')
+    page.wait(quiet, 'a quiet page', 20)
+    out['copies'] = copies
+    return out
+
+
+def undo_blocks(page, output):
+    """At the end, as it leaves the pedal with another preset: a block added to a stored preset, undone and done again, on the same preset
+    (product-undo.js, product-try.js); and a save of a preset with scenes (SNAPSAVE) copied as another version (product-versions.js)."""
+    cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !fsQuickBusy && !Pedal.busy'
+    out = {}
+    # a block added to a stored preset, undone and done again: the block taken away and added again, on the same preset (product-try.js)
+    slot = next(k for k in range(29, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
+    cdp.evaluate('(async () => { await Pedal.cmd("PNEW", "PNEW", 4000); await loadChain(); for (const t of ["delay", "chorus"]) await addFx(t, null); '
+                 f'await Pedal.cmd("PSAVE {slot} Undo", "PSAVE", 6000); await loadPresets(); await loadPreset({slot}); }})()')
+    blocks = 'JSON.stringify(["P", "Q"].map(b => __pedal.chain[b].map(x => x.type)))'
+    for _ in range(2):
+        page.wait(f'curPreset === {slot} && hrUndo.ready && ' + quiet, 'a stored preset to undo in', 60)
+        time.sleep(1)
+    kept = cdp.evaluate(blocks)
+    cdp.evaluate('window.__undoSaid = []; if (!window.__undoToast) { window.__undoToast = toast; toast = (m, k, o) => { __undoSaid.push(String(m)); return __undoToast(m, k, o); }; }')
+    cdp.evaluate('void addFx("phaser", null)')
+    page.wait(f'{blocks} !== {json.dumps(kept)} && hrUndo.steps.back >= 1 && hrUndo.ready && ' + quiet, 'a block added', 60)
+    added = cdp.evaluate(blocks)
+    cdp.evaluate('document.getElementById("hrUndo").click()')
+    page.wait(f'{blocks} === {json.dumps(kept)} && hrUndo.steps.ahead >= 1 && hrUndo.ready && ' + quiet, 'the added block taken away by undo', 60)
+    stayed = cdp.evaluate(f'__pedal.current === {slot} && curPreset === {slot}')
+    cdp.evaluate('document.getElementById("hrRedo").click()')
+    page.wait(f'{blocks} === {json.dumps(added)} && hrUndo.ready && ' + quiet, 'the block added again by redo', 60)
+    said = cdp.evaluate('__undoSaid')
+    require(stayed and cdp.evaluate(f'__pedal.current === {slot}') and not any('Not all of it' in x or 'Couldn' in x for x in said), f'undo of a block added: {[stayed, said]}')
+    out['block'] = [kept, added]
+    # a save of a preset with scenes (SNAPSAVE) copies it again: two versions of it
+    cdp.evaluate('(async () => { const b = [...S.chain.P, ...S.chain.Q][0]; await Pedal.cmd(`FXE ${b.id} ${b.on ? 0 : 1}`, "FXE", 3000); await Pedal.cmd("SNAPSAVE 0", "SNAPSAVE"); })()')
+    page.wait(f'hrVersionsOf({slot}).length >= 2 && !hrCopies.busy && !hrCopies.queue.length', 'a copy after a save of a preset with scenes', 60)
+    out['versions_after_scene_save'] = cdp.evaluate(f'hrVersionsOf({slot}).length')
+    # the preset is left before it is taken away, as a player would
+    cdp.evaluate(f'(async () => {{ await Pedal.cmd("PNEW", "PNEW", 4000); delete __pedal.store[{slot}]; delete __pedal.presets[{slot}]; await loadPresets(); await loadChain(); }})()')
+    page.wait(f'!__pedal.store[{slot}] && curPreset !== {slot} && ' + quiet, 'a quiet page', 30)
+    return out
+
+
 def save_line(page, output):
     """The line of the saving, in each state: what it says, its buttons, and what each of them writes."""
     cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !hrSaving && !Pedal.busy'
-    line = ('(() => { const t = document.getElementById("saveTxt").innerText.replace(/\\s+/g, " "), b = [...document.querySelectorAll("#saveBar .btn")].filter(e => e.offsetParent).map(e => e.innerText.trim()); '
+    line = ('(() => { const t = document.getElementById("saveTxt").innerText.replace(/\\s+/g, " "), b = [...document.querySelectorAll("#saveBar .btn")].filter(e => e.offsetParent && !e.closest("#hrUndoBox")).map(e => e.innerText.trim()); '
             'return [document.getElementById("saveBar").hidden ? "" : t, b]; })()')
     out = {'states': {}}
 
@@ -1656,7 +1835,7 @@ def save_line(page, output):
     require(cdp.evaluate(f'__pedal.presets[{second}]') == f'Preset {slot(second)}', f"the name of a preset without one: {cdp.evaluate(f'__pedal.presets[{second}]')}")
     state('new, saved', f'Saved in {slot(second)}', ['Save as…'])
     # a new preset for a slot: its row shows it, Save writes there
-    third = next(k for k in range(31, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
+    third = next(k for k in range(29, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
     cdp.evaluate(f'bank = {third // 3}; void newPedalboard({third})')
     dialog('Start a new preset')
     button('Start new')
@@ -1691,7 +1870,7 @@ def eight_scenes(page, output):
     the switches, and a preset without room for another."""
     cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !hrSaving && !Pedal.busy'
     tabs = '[...document.querySelectorAll("#snaps .snap")].map(e => [e.dataset.snap, e.classList.contains("vacio") ? "add" : "scene", Math.round(e.getBoundingClientRect().width)])'
-    free = next(k for k in range(31, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
+    free = next(k for k in range(29, 0, -1) if not cdp.evaluate(f'!!__pedal.store[{k}]'))
     home = next(int(k) for k in cdp.evaluate('Object.keys(__pedal.store)') if cdp.evaluate(f'__pedal.store[{k}].scenes') == '10000000')
     cdp.evaluate(TOASTS + '.forEach(e => e.remove())')
     cdp.evaluate(f'void loadPreset({home})')
@@ -1869,7 +2048,7 @@ def backup(page, output):
     cdp.evaluate('window.__files = []; pioSaveFile = async (name, text) => { __files.push([name, text]); return "file"; };')
     slots = sorted(int(k) for k in cdp.evaluate('Object.keys(__pedal.store)'))
     require(len(slots) >= 2, f'the presets: {slots}')
-    free = next(n for n in range(32) if n not in slots)
+    free = next(n for n in range(30) if n not in slots)
     cdp.evaluate(f'void loadPreset({slots[0]})')
     page.wait(f'curPreset === {slots[0]} && ' + quiet, 'a preset', 20)
     # two captures at the ends, one that is not whole, two cabs, and settings that are not the first ones
@@ -2643,7 +2822,7 @@ def long_delay(page):
       return r; })()""")
     answer, held, sent, said = out['first']
     require(1220 <= int(answer.split()[-1]) <= 1230 and held == int(answer.split()[-1]), f'the longest delay: {out["first"]}')
-    sent = [c for c in sent if c.split()[0] not in ('LVL', 'EVT', 'HRST')]           # what the page asks by itself meanwhile
+    sent = [c for c in sent if c.split()[0] not in ('LVL', 'EVT', 'HRST', 'PREC')]   # what the page asks by itself meanwhile (copies of presets too)
     require(all(c.startswith('FXP 7 0 ') for c in sent) and len(sent) <= 9, f'the search: {sent}')
     require(len(said) == 1 and 'longest delay that fits here is 1.2' in said[0], f'what is said: {said}')
     require(out['again'][0] == answer and out['again'][1] == [] and out['again'][2] == [], f'asked again at once: {out["again"]}')
@@ -2715,7 +2894,7 @@ def midi(page, quiet, output):
     dialog('What the messages do')
     out['map'] = cdp.evaluate('document.querySelector(".mdlg").innerText')
     first = cdp.evaluate('lookOf([...S.chain.P, ...S.chain.Q][0].type).name')
-    require(all(x in out['map'].upper() for x in ('PRESETS 1A TO 11B', 'SCENE', 'BYPASS', 'TAP TEMPO', 'VOLUME', 'BLOCKS', 'KNOBS OF BLOCKS')), f"the map: {out['map'][:600]}")
+    require(all(x in out['map'].upper() for x in ('PRESETS 1A TO 10C', 'SCENE', 'BYPASS', 'TAP TEMPO', 'VOLUME', 'BLOCKS', 'KNOBS OF BLOCKS')), f"the map: {out['map'][:600]}")
     names = cdp.evaluate('[...document.querySelector(".mdlg .hrmknobs select").options].map(o => o.text)')
     require(len(names) == 16 and names[0] == f'1 · {first}', f'the blocks of the chain by name: {names}')
     fields = '[...document.querySelectorAll(".mdlg .hrmrows input")]'
@@ -3077,6 +3256,92 @@ def calibration(page, quiet, output):
     return out
 
 
+def stage_far(page, output):
+    """The stage view for two metres (app/mini/product-stage.js), at the sizes of a tablet across and upright: two rows of large tiles, names that
+    fit and are never cut, lock and close large and above the tiles; the bank's steps and a preset of it; Quick EQ, live, and closed by Escape
+    with the stage view still open; the tuner over the whole screen."""
+    cdp, out = page.cdp, {}
+    look = '''(() => { const vis = e => !!e.offsetParent, r = e => e.getBoundingClientRect();
+      const tiles = [...document.querySelectorAll("#stage .hrsttile, #stage .sttile, #stage .hrsthalf")].filter(vis);
+      const names = [...document.querySelectorAll("#stage .hrfit, #stFs .sttile .big")].filter(vis);
+      const top = Math.min(...tiles.map(t => r(t).top)), head = ["stLock", "stClose"].map(id => r(document.getElementById(id)));
+      return JSON.stringify({tiles: tiles.length, rows: new Set(tiles.map(t => Math.round(r(t).top))).size, smallest: Math.round(Math.min(...tiles.map(t => r(t).height))),
+        font: Math.min(...names.map(n => parseFloat(getComputedStyle(n).fontSize))),
+        cut: names.filter(n => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1).map(n => n.textContent),
+        targets: head.map(b => [Math.round(b.width), Math.round(b.height)]), above: head.every(b => b.bottom + 8 <= top),
+        lay: document.getElementById("stage").dataset.hrlay, bank: typeof hrStBank === "function" ? hrStBank() : null,
+        upper: !document.getElementById("hrStTop").hidden || !document.getElementById("stFs").hidden}); })()'''
+    try:
+        for w, h in ((1180, 820), (820, 1180)):
+            cdp.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': False})
+            time.sleep(0.8)
+            cdp.evaluate('stSig = ""; stRender()')
+            time.sleep(0.8)
+            seen = out[f'{w}x{h}'] = json.loads(cdp.evaluate(look))
+            cdp.screenshot(output / f'stage-{w}x{h}.png')
+            # in Presets the upper row is the preset's scenes: none when it has fewer than two, and the bank alone fills the view
+            require(seen['tiles'] >= 3 and seen['rows'] >= (2 if seen['upper'] else 1) and seen['smallest'] >= 150 and seen['font'] >= 28 and not seen['cut']
+                    and all(x >= 56 and y >= 56 for x, y in seen['targets']) and seen['above'], f'the stage view at {w}x{h}: {seen}')
+        cdp.call('Emulation.setDeviceMetricsOverride', {'width': 1180, 'height': 820, 'deviceScaleFactor': 1, 'mobile': False})
+        time.sleep(0.5)
+        # the banks: the next and back, ten of them
+        first = cdp.evaluate('hrStBank()')
+        cdp.click('#hrStBank [data-hr="bank:1"]')
+        time.sleep(0.4)
+        nxt = cdp.evaluate('hrStBank()')
+        cdp.click('#hrStBank [data-hr="bank:-1"]')
+        cdp.click('#hrStBank [data-hr="bank:-1"]')
+        time.sleep(0.4)
+        before = cdp.evaluate('hrStBank()')
+        out['banks'] = [first, nxt, before, cdp.evaluate('document.querySelector("#hrStBank .hrstbankn b").textContent')]
+        require(nxt == (first + 1) % 10 and before == (first + 9) % 10 and out['banks'][3] == str(before + 1), f"the stage view's banks: {out['banks']}")
+        cdp.click('#hrStBank [data-hr="bank:1"]')
+        time.sleep(0.4)
+        # a preset of the bank, that is there and does not play
+        pick = cdp.evaluate('(() => { const t = document.querySelector("#hrStBank .hrsttile:not(.empty):not(.act)"); return t ? t.dataset.hr : null; })()')
+        if pick:
+            cdp.evaluate('__pedal.sent.length = 0')
+            cdp.click(f'#hrStBank [data-hr="{pick}"]')
+            page.wait(f'__pedal.sent.includes("PLOAD {pick.split(":")[1]}")', 'the preset of a tile of the stage view')
+            page.wait(f'curPreset === {pick.split(":")[1]} && !!document.querySelector(\'#hrStBank [data-hr="{pick}"]\')?.classList.contains("act")', 'the tile that plays')
+        out['preset'] = pick
+        # Quick EQ: open, a band and the high-pass sent as they move, Escape closes it and not the stage view
+        cdp.click('#hrStEqBtn')
+        page.wait('!document.getElementById("hrStEq").hidden', 'Quick EQ')
+        cdp.evaluate('(() => { const o = document.getElementById("hrStEqOff"); if (!o.hidden) document.getElementById("hrStEqOn").click(); })()')
+        time.sleep(0.5)
+        was = cdp.evaluate('[S.geq[1], S.hpf]')
+        cdp.evaluate('__pedal.sent.length = 0')
+        cdp.evaluate('(() => { const s = document.getElementById("hrStEq1"); s.value = "3"; s.dispatchEvent(new Event("input", {bubbles: true})); '
+                     'const h = document.getElementById("hrStHpf"); h.value = String(HR_ST_HPF.indexOf(80)); h.dispatchEvent(new Event("input", {bubbles: true})); })()')
+        page.wait('__pedal.sent.includes("GEQ 1 3") && __pedal.sent.includes("HPF 80") && S.geq[1] === 3 && S.hpf === 80', 'Quick EQ sent as it moves')
+        cdp.screenshot(output / 'stage-quick-eq.png')
+        out['quick_eq'] = cdp.evaluate('[S.geq[1], S.hpf, document.getElementById("hrStEqV1").textContent, document.getElementById("hrStHpfV").textContent]')
+        cdp.evaluate(f'(() => {{ const s = document.getElementById("hrStEq1"); s.value = "{was[0] or 0}"; s.dispatchEvent(new Event("input", {{bubbles: true}})); '
+                     f'const h = document.getElementById("hrStHpf"); h.value = String(Math.max(0, HR_ST_HPF.indexOf({was[1] if was[1] is not None else 55}))); '
+                     'h.dispatchEvent(new Event("input", {bubbles: true})); })()')
+        page.wait(f'S.geq[1] === {was[0] or 0}', 'the band put back')
+        time.sleep(0.4)
+        cdp.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))')
+        time.sleep(0.4)
+        out['escape'] = cdp.evaluate('[document.getElementById("hrStEq").hidden, document.body.classList.contains("staging")]')
+        require(out['escape'] == [True, True], f'Escape closes Quick EQ and leaves the stage view open: {out["escape"]}')
+        # the tuner over the whole screen
+        cdp.evaluate('void tunerOpen()')
+        page.wait('tuOpen', 'the tuner in the stage view')
+        time.sleep(0.6)
+        out['tuner'] = cdp.evaluate('(() => { const n = document.getElementById("tuNote"), b = document.querySelector("#tuner .box").getBoundingClientRect(); '
+                                    'return [parseFloat(getComputedStyle(n).fontSize), Math.round(b.width), Math.round(b.height), innerWidth, innerHeight]; })()')
+        cdp.screenshot(output / 'stage-tuner.png')
+        cdp.evaluate('void tunerClose()')
+        page.wait('!tuOpen', 'the tuner closed')
+        require(out['tuner'][0] >= 180 and out['tuner'][1] >= out['tuner'][3] - 80 and out['tuner'][2] >= out['tuner'][4] - 80, f'the tuner: {out["tuner"]}')
+    finally:
+        cdp.call('Emulation.clearDeviceMetricsOverride')
+        time.sleep(0.5)
+    return out
+
+
 def run(bundle, output, page_class=Page):
     editor.check(bundle)
     output = Path(output).resolve()
@@ -3223,6 +3488,7 @@ def run(bundle, output, page_class=Page):
         if product:
             steps['setups'] = setups(page, output)
             steps['ramps'] = ramps(page, output)
+            steps["setup_0_7"] = setup_0_7(page, output)
         else:
             page.wait('!document.getElementById("fmChip").hidden', 'the mode tab')
             for wanted in ('live', 'preset'):
@@ -3276,12 +3542,13 @@ def run(bundle, output, page_class=Page):
         cdp.screenshot(output / 'stage.png')
         if product:
             # A bank above nine, and the presets of a bank of three.
-            cdp.evaluate('__pedal.bank = 11; Pedal.cmd("FSMODE", "FSMODE").then(r => fmApply(parseFsMode(r[0])))')
-            page.wait('S.fm && S.fm.bank === 11', 'bank 11 of the FSMODE answer')
-            steps['banks'] = cdp.evaluate('({slots: [fmSlot(1, 0), fmSlot(1, 2), fmSlot(2, 0), fmSlot(11, 1)], '
+            cdp.evaluate('__pedal.bank = 10; Pedal.cmd("FSMODE", "FSMODE").then(r => fmApply(parseFsMode(r[0])))')
+            page.wait('S.fm && S.fm.bank === 10', 'bank 10 of the FSMODE answer')
+            steps['banks'] = cdp.evaluate('({slots: [fmSlot(1, 0), fmSlot(1, 2), fmSlot(2, 0), fmSlot(10, 2)], '
                                           'level: parseLvlFm("LVL x fm=0,1,10,0 y"), chip: document.getElementById("fmChip").textContent})')
-            require(steps['banks']['slots'] == [0, 2, 3, 31] and steps['banks']['level']['bank'] == 10, f"banks: {steps['banks']}")
+            require(steps['banks']['slots'] == [0, 2, 3, 29] and steps['banks']['level']['bank'] == 10, f"banks: {steps['banks']}")
             cdp.evaluate('__pedal.bank = 1')
+            steps['stage_far'] = stage_far(page, output)
         cdp.evaluate('typeof stageClose === "function" ? void stageClose() : document.body.classList.remove("staging")')
         time.sleep(0.5)
         # What stays blocked never reaches the wire. The editor of a product build asks the pedal for its Bluetooth key over USB
@@ -3310,6 +3577,7 @@ def run(bundle, output, page_class=Page):
             steps['scene_captures'] = scene_captures(page, output)
             steps['long_delay'] = long_delay(page)
             steps['same_volume'] = same_volume(page, output)
+            steps['undo_blocks'] = undo_blocks(page, output)
         steps['page_errors'] = cdp.evaluate('__errors')
         require(not steps['page_errors'], f"page errors: {steps['page_errors']}")
         steps['picture'] = cdp.screenshot(output / 'page.png')['path']

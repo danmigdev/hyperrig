@@ -47,7 +47,8 @@
     [/^PNEW$/, () => true],
     [form("PNAME ID (.+)"), (m, s) => !!s.presets && Object.hasOwn(s.presets, m[1]) && name(m[2])],
     [form("PDEL ID"), (m, s) => !!s.presets && Object.hasOwn(s.presets, m[1])],
-    [/^PCOLOR (?:[0-9a-f]{6}|none)$/, () => true],
+    // A preset's light; "save" keeps it in the preset that is loaded, which must be one of the thirty (11A and 11B are HyperRig's settings).
+    [/^PCOLOR (?:[0-9a-f]{6}|none)( save)?$/, (m, s) => !m[1] || !!s.presets && integer(s.current, 0, 29) && Object.hasOwn(s.presets, s.current)],
     [/^SNAPCAP ([0-7]) (?:-1|[0-9]|1[0-4])$/, (m, s, p) => !!p && !!s.snaps && s.snaps.present[+m[1]] === "1"],
     [/^SNAPNAME ([0-7])(?: (.*))?$/, (m, s) => !!s.snaps && s.snaps.present[+m[1]] === "1" && (!m[2] || name(m[2]))],
     [/^SNAPDEL ([0-7])$/, (m, s) => !!s.snaps && s.snaps.present[+m[1]] === "1"],
@@ -56,10 +57,16 @@
     [/^SNAPSAVE [0-7]$/, (m, s) => !!s.snaps && (s.current === -1 || !!s.presets && integer(s.current, 0, 31) && Object.hasOwn(s.presets, s.current))],
     // Footswitch actions and lights, kept by GSAVE in the firmware's own settings record.
     // 11 is a ramp while the switch is held, 12 the same ramp on and off (mini/product/ramp.c): a product build's, for the long press and for the tap only.
-    [/^FSA [0-3] ([0-2]) (\d{1,2}) (\d{1,3}) (\d{1,3})$/, (m, s, p) => (+m[2] <= 10 || (+m[2] === 11 && m[1] === "1" || +m[2] === 12 && m[1] === "0") && !!p)
+    [/^FSA [0-3] ([0-2]) (\d{1,2}) (\d{1,3}) (\d{1,3})$/, (m, s, p) => (+m[2] <= 10 || (+m[2] === 11 && m[1] === "1" || +m[2] === 12 && m[1] === "0" || +m[2] === 13 && m[1] === "1") && !!p)
       && integer(+m[3], 0, 255) && integer(+m[4], 0, 255)],
     // The ramps of the three switches: kind, knob, target, rise and fall, six bytes each.
     [/^RAMP =([0-9a-f]{36})$/, (m, s, p) => !!p],
+    // The pairs A+B and B+C in Custom (mini/product/pairs.c): tap and hold each, an action of the kinds 0 to 10 and its two bytes.
+    // MIDI's map of the player's own (mini/product/map.c): the entries, one entry of eight bytes, the last message that came.
+    [/^MAP(?: last| ([0-9]|1[0-9]|2[0-3]) =[0-9a-f]{16})?$/, (m, s, p) => !!p],
+    // A stored preset read and written whole (mini/product/records.c), one of the thirty: copies on the computer and their earlier versions.
+    [/^PREC (?:[0-9]|1[0-9]|2[0-9])(?: head| begin \d{1,4} [0-9a-f]{8}| \+[0-9a-f]{2,128}| end)?$/, (m, s, p) => !!p],
+    [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => parseInt(x.slice(0, 2), 16) <= 10)],
     [/^FSMODE (?:layout=(?:factory|scenes|custom)|mode=[a-z]{2,12}|bank=[0-9]|bypass=[01])$/, () => true],
     [/^KNOB (?:on|off)$/, (m, s, p) => !!p],
     [/^FSPRESS [0-3] [01]$/, () => true],
@@ -116,9 +123,9 @@
   const families = Object.freeze(["BPM", "TUNER", "AMP", "AMPX", "AMPEQ", "STW", "FXM", "FXL", "FXOS", "FXMIX", "FXXO", "PNEW", "PNAME",
     "PDEL", "PCOLOR", "SNAPNAME", "SNAPDEL", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "FSDO", "GSAVE"]);
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
-    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP"]);
+    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
-  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP"]);
+  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB"]);
 

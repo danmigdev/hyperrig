@@ -1,0 +1,105 @@
+/* HyperRig for TANK-MINI, product builds: the stage view for two metres (product-stage.js). On a tablet of some 132 points an inch a centimetre is
+ * some 52 points: names are 60 to 128 px tall where their tile allows, never less than 18 px when a long one has to fit; buttons and chips are
+ * at least 52 px. */
+body.staging .stage { gap: 14px; }
+.stage .sthead { min-height: 64px; gap: 14px; margin-bottom: 6px; }
+.stage .stbadge { font-size: clamp(30px, 5vh, 46px); padding: 8px 12px 6px; }
+.stage .stname { font-size: clamp(40px, 7.5vh, 88px); }
+.stage .stname small { font-size: clamp(24px, 3.6vh, 40px); margin-left: 14px; }
+.stage .stbpm b { font-size: clamp(30px, 4.6vh, 44px); }
+.stage .stbtn { height: 56px; min-width: 56px; font-size: 18px; }
+.stage .stbtn svg { width: 22px; height: 22px; }
+.stage #stLock, .stage #stClose { min-width: 72px; height: 64px; }
+.stage #stLock { margin-left: 18px; }
+.stage .hrnearbtn { color: var(--sdim); }
+.stage .hrnearbtn[aria-pressed="true"] { color: var(--stx); }
+
+/* the two rows */
+.stage .hrstrows { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.stage .hrstrow { flex: 1 1 0; min-height: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--hrn, 4), minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+.stage .hrstrow[hidden] { display: none; }
+.stage #stFs.hrstrow { grid-template-columns: repeat(var(--hrn, 3), minmax(0, 1fr)); }
+.stage #hrStTop { --hrn: 4; }
+@media (orientation: portrait) {
+  /* the name alone on the first line; the tempo and the buttons on the second, lock and close at its end */
+  .stage .sthead > * { order: 3; }
+  .stage .stbadge { order: 0; }
+  .stage .stname { order: 1; flex: 1 1 calc(100% - 120px); font-size: clamp(36px, 5vh, 64px); }
+  .stage .stbpm { order: 2; margin-right: auto; }
+  .stage #stLock { order: 5; }
+  .stage #stClose { order: 6; }
+  .stage .hrnearbtn .tx, .stage #hrStEqBtn .tx { display: inline; }
+  .stage .hrstrow, .stage #stFs.hrstrow { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+}
+
+/* the tiles: the page's (the switches) and HyperRig's (scenes, presets, the bank, the pairs) */
+.stage .sttile, .stage .hrsttile, .stage .hrsthalf { border-radius: 12px; padding: 14px 16px; min-height: 0; overflow: hidden; }
+.stage .hrsttile, .stage .hrsthalf { position: relative; display: flex; flex-direction: column; gap: 6px; background: var(--stile); color: var(--stx); border: 0;
+  text-align: left; font: inherit; cursor: pointer; touch-action: manipulation; }
+body.st-amoled .stage .hrsttile, body.st-mono .stage .hrsttile, body.st-amoled .stage .hrsthalf, body.st-mono .stage .hrsthalf { box-shadow: inset 0 0 0 1.5px var(--sedge); }
+/* a name breaks between words only: a word that is too long makes the font smaller (product-stage.js, hrStFit), never a cut */
+.stage .hrfit, .stage .sttile .big { display: block; flex: 1 1 auto; min-height: 0; font: 900 64px/1 var(--fd); text-transform: uppercase; letter-spacing: .005em;
+  overflow: hidden; overflow-wrap: normal; word-break: keep-all; white-space: normal; hyphens: none; }
+.stage .hrsub { flex: none; font: 800 clamp(18px, 2.6vh, 26px)/1.1 var(--fd); color: var(--sdim); text-transform: uppercase; letter-spacing: .04em; }
+.stage .sttile .sub { font-size: clamp(18px, 2.4vh, 24px); }
+.stage .hrsttile.empty .hrfit { color: var(--sdim); }
+.stage .sttile .num { font-size: 26px; }
+.stage .sttile .play { font-size: 18px; }
+/* what plays: filled bright, dark letters */
+.stage .hrsttile.act, .stage .sttile.act { background: var(--rig, #63e0f5); color: #031415; }
+.stage .sttile.act { background: var(--tc, var(--rig)); }
+.stage .hrsttile.act .hrsub, .stage .sttile.act .sub, .stage .sttile.act .num, .stage .sttile.act .play { color: #031415; opacity: .8; }
+body.st-mono .stage .hrsttile.act, body.st-mono .stage .sttile.act { background: #fff; color: #000; }
+.stage .hrsttile.step { background: var(--sbtn); }
+.stage .hrsttile:focus-visible, .stage .hrsthalf:focus-visible, .stage .hrstbk:focus-visible { outline: 3px solid var(--rig); outline-offset: 2px; }
+/* the near view: the double press and the hold of each switch */
+.stage:not(.hrnear) .sttile .row, .stage:not(.hrnear) .sttile .gap { display: none; }
+.stage.hrnear .sttile .row { font-size: 18px; }
+
+/* the bank: its number and the two steps, large */
+.stage .hrstbank { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-height: 0; }
+.stage .hrstbankn { grid-column: 1 / -1; font: 800 clamp(22px, 3.4vh, 34px)/1 var(--fd); text-transform: uppercase; color: var(--sdim); text-align: center; padding-top: 4px; }
+.stage .hrstbankn b { color: var(--stx); font-size: 1.4em; }
+.stage .hrstbk { border: 0; border-radius: 12px; background: var(--sbtn); color: var(--stx); font: 900 clamp(34px, 7vh, 72px)/1 var(--fd); min-height: 56px; cursor: pointer; touch-action: manipulation; }
+body.st-amoled .stage .hrstbk, body.st-mono .stage .hrstbk { box-shadow: inset 0 0 0 1.5px var(--sedge); }
+/* the pairs of Custom: two halves */
+.stage .hrstpair { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; min-height: 0; }
+.stage .hrsthalf.empty .hrfit { color: var(--sdim); }
+
+/* the chips of the chain: at least 0.8 cm */
+.stage .stchips { gap: 10px; flex-wrap: wrap; }
+.stage .stchips .lbl { font-size: 20px; }
+.stage .stchip { font-size: clamp(20px, 2.8vh, 28px); padding: 12px 16px; min-height: 52px; display: inline-flex; align-items: center; }
+
+/* Quick EQ: over the stage view, large sliders */
+.stage .hrsteq { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 16px; background: var(--sbg); color: var(--stx);
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+.stage .hrsteq[hidden] { display: none; }
+.stage .hrsteqh { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.stage .hrsteqh b { font: 900 clamp(34px, 6vh, 64px)/1 var(--fd); text-transform: uppercase; }
+.stage .hrsteqh .grow { flex: 1 1 auto; }
+.stage .hrsteqn { font: 700 20px/1.2 var(--ft); color: var(--gold, #e3b862); }
+.stage .hrsteqoff { font: 700 22px/1.3 var(--ft); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0; }
+.stage .hrsteq.off .hrsteqbands { opacity: .4; pointer-events: none; }
+.stage .hrsteqbands { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.stage .hrsteqb { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; background: var(--stile); border-radius: 12px; padding: 12px 6px; }
+.stage .hrsteqb output { font: 900 clamp(26px, 4.4vh, 44px)/1 var(--fd); font-variant-numeric: tabular-nums; }
+.stage .hrsteqb span { font: 800 clamp(20px, 3vh, 30px)/1 var(--fd); color: var(--sdim); text-transform: uppercase; }
+.stage .hrsteqb input[type=range] { flex: 1 1 auto; min-height: 120px; width: 64px; writing-mode: vertical-lr; direction: rtl; accent-color: var(--rig); cursor: pointer; touch-action: none; }
+.stage .hrsthpf { display: flex; align-items: center; gap: 18px; background: var(--stile); border-radius: 12px; padding: 14px 18px; }
+.stage .hrsthpf span { font: 800 clamp(22px, 3.2vh, 32px)/1 var(--fd); text-transform: uppercase; color: var(--sdim); }
+.stage .hrsthpf input[type=range] { flex: 1 1 auto; height: 56px; accent-color: var(--rig); touch-action: none; }
+.stage .hrsthpf output { font: 900 clamp(26px, 4vh, 40px)/1 var(--fd); min-width: 5ch; text-align: right; }
+@media (orientation: portrait) {
+  .stage .hrsteqbands { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+.stage .hrsteqoff[hidden], .stage .hrsteq [hidden] { display: none; }
+/* a block that is on, in Stomp and in the pedal's live mode: its tile filled with its light's colour */
+.stage[data-hrlay="stomp"] .sttile.lit, .stage[data-hrlay="live"] .sttile.lit { background: var(--tc, var(--rig)); color: #031415; }
+.stage[data-hrlay="stomp"] .sttile.lit :is(.sub, .num, .play, .row), .stage[data-hrlay="live"] .sttile.lit :is(.sub, .num, .play, .row) { color: #031415; opacity: .8; }
+body.st-mono .stage[data-hrlay="stomp"] .sttile.lit, body.st-mono .stage[data-hrlay="live"] .sttile.lit { background: #fff; color: #000; }
+/* the tuner over the whole stage view: the note as large as the screen allows, a large target to close it */
+body.staging .tuner .note { font-size: clamp(180px, 42vh, 400px) !important; }
+body.staging .tuner .note sub { font-size: clamp(40px, 7vh, 72px) !important; }
+body.staging .tuner .turead { font-size: clamp(22px, 3.4vh, 34px); }
+body.staging #tuClose { min-height: 64px; min-width: 180px; font-size: 22px; }

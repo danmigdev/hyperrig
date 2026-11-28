@@ -81,10 +81,10 @@ L0200d6e0:
     [sp] = r0
     call L0200b7c2
     r3 = [sp+160]
-; HyperRig MINI, product option: action 11 is a ramp while the switch is held, for the hold, and 12 the same ramp on and off, for
-; the tap (mini/product/ramp.c).
+; HyperRig MINI, product option: action 11 is a ramp while the switch is held, for the hold, 12 the same ramp on and off, for
+; the tap, and 13 a block on while the switch is held, for the hold (mini/product/ramp.c).
 .if MINI_PRODUCT
-    if (r3 > 12) goto L0200db46
+    if (r3 > 13) goto L0200db46
 .else
     if (r3 > 10) goto L0200db46
 .endif

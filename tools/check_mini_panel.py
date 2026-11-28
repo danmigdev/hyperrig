@@ -8,7 +8,7 @@ that watches two switches held for Bluetooth, and, in a product build, the turn 
 with the converter's answers given.
 
 Two descriptions are checked, the one the build manifest names:
-- a product build (tools/build_hyperrig_mini_image.py --product): banks of three, A+B the bank before and B+C the next, as
+- a product build (tools/build_hyperrig_mini_image.py --product): ten banks of three, A+B the bank before and B+C the next, as
   printed on the TANK-MINI, A+B held Bluetooth (2.5 s on and pairing, 6 s off), B+C held the tuner, the wheel the volume,
   the battery, HRID, HRST and STAGE on the console, the last up to the restart into the loader;
 - the MINI v4 application: banks of four, A+B the bank before, B+C preset or live mode, B+C held the tuner and Bluetooth,
@@ -201,7 +201,7 @@ def check(panel, product, identity):
     def row(name, good, seen):
         rows.append({'check': name, 'held': bool(good), 'seen': seen})
 
-    per, banks = (3, 11) if product else (4, 8)
+    per, banks = (3, 10) if product else (4, 8)              # a product build: 11A and 11B are HyperRig's own settings
     # a tap loads the preset of the bank
     loads = {}
     for bank in range(banks):

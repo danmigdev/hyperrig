@@ -47,7 +47,9 @@ OTHERS = {'storage_platform_register': 0, 'L0203fb92': 0, 'L02040614': 0, 'L0204
           'preset_loader_load': 0, 'scene_application_select': 0, 'scene_application_flush': 0, 'slot_commands_enable_command': 0, 'slot_commands_requested': 0,
           'preset_band_controls_request_reserve': 0, 'footswitch_events_reload_preset': 0, 'preset_application_effect_type': 0,
           'preset_application_effect_enabled': 0, 'tap_tempo_tap_tempo': 0, 'tempo_slot_services_tempo_command': 0, 'storage_coordination_notify': 0,
-          'panel_inputs_event_queue': 0, 'bond_records_and_prints_print_b': 0}
+          'panel_inputs_event_queue': 0, 'bond_records_and_prints_print_b': 0,
+          # HyperRig's own record (mini/product/own.c), read once for the map of MIDI: none here, so an empty map
+          'preset_storage_address': 0, 'storage_control_read': -1}
 
 
 class Memory(sim.Memory):
@@ -257,7 +259,7 @@ class Wire:
             answer = 0
         elif name == 'bond_records_and_prints_print_b':
             self.printed, answer = (a[1], a[2], self.mem.read(a[3], 61)), 0
-        if name not in ('selection_effect_flatten', 'slot_commands_requested', 'L0203fb92', 'L02040614', 'L0204074c'):
+        if name not in ('selection_effect_flatten', 'slot_commands_requested', 'L0203fb92', 'L02040614', 'L0204074c', 'preset_storage_address', 'storage_control_read'):
             self.calls.append((name, *a[:3]))
         cpu.R[0] = (answer or 0) & sim.M
         cpu.pc = cpu.rets
