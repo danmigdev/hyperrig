@@ -185,9 +185,9 @@ jobs:
           TONE3000_PUBLISHABLE_KEY: ${{ secrets.TONE3000_PUBLISHABLE_KEY }}
           HYPERRIG_CHECK_SLOW: '2'          # a runner is slower than a desk: the page check's waits are longer, its results the same
         run: |
-          if [ -n "$TONE3000_PUBLISHABLE_KEY" ]; then printf '%s
-' "$TONE3000_PUBLISHABLE_KEY" > build/tone3000-key.txt; fi
-          python -B tools/run_checks.py --fresh --no-trace --firmware build/release-parts/firmware --editor build/release-parts/editor             --loader build/release-parts/loader --tone3000-key build/tone3000-key.txt --editor-jobs 3 --only dev_editor desktop_editor desktop_installer
+          if [ -n "$TONE3000_PUBLISHABLE_KEY" ]; then printf '%s\n' "$TONE3000_PUBLISHABLE_KEY" > build/tone3000-key.txt; fi
+          python -B tools/run_checks.py --fresh --no-trace --firmware build/release-parts/firmware --editor build/release-parts/editor \
+            --loader build/release-parts/loader --tone3000-key build/tone3000-key.txt --editor-jobs 3 --only dev_editor desktop_editor desktop_installer
       - name: The program that was checked is the one in the archive
         shell: bash
         run: |
