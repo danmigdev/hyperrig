@@ -20,6 +20,8 @@ body.staging .stage { gap: 14px; }
 .stage .hrstrow[hidden] { display: none; }
 .stage #stFs.hrstrow { grid-template-columns: repeat(var(--hrn, 3), minmax(0, 1fr)); }
 .stage #hrStTop { --hrn: 4; }
+/* the player's own rows: up to eight tiles; more than five across, or four upright, on two lines, and the row as tall as two */
+.stage .hrstrow.hrstx { grid-template-columns: repeat(var(--hrcl, 4), minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); flex-grow: var(--hrgl, 1); }
 @media (orientation: portrait) {
   /* the name alone on the first line; the tempo and the buttons on the second, lock and close at its end */
   .stage .sthead > * { order: 3; }
@@ -30,6 +32,7 @@ body.staging .stage { gap: 14px; }
   .stage #stClose { order: 6; }
   .stage .hrnearbtn .tx, .stage #hrStEqBtn .tx { display: inline; }
   .stage .hrstrow, .stage #stFs.hrstrow { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+  .stage .hrstrow.hrstx { grid-template-columns: repeat(var(--hrcp, 2), minmax(0, 1fr)); flex-grow: 1; }
 }
 
 /* the tiles: the page's (the switches) and HyperRig's (scenes, presets, the bank, the pairs) */
@@ -55,6 +58,8 @@ body.st-mono .stage .hrsttile.act, body.st-mono .stage .sttile.act { background:
 /* the near view: the double press and the hold of each switch */
 .stage:not(.hrnear) .sttile .row, .stage:not(.hrnear) .sttile .gap { display: none; }
 .stage.hrnear .sttile .row { font-size: 18px; }
+/* Rows is for setting up as well: in the near view only, so that the far view's header keeps its room for the name */
+.stage:not(.hrnear) #hrStRowsBtn { display: none; }
 
 /* the bank: its number and the two steps, large */
 .stage .hrstbank { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-height: 0; }
@@ -103,3 +108,23 @@ body.staging .tuner .note { font-size: clamp(180px, 42vh, 400px) !important; }
 body.staging .tuner .note sub { font-size: clamp(40px, 7vh, 72px) !important; }
 body.staging .tuner .turead { font-size: clamp(22px, 3.4vh, 34px); }
 body.staging #tuClose { min-height: 64px; min-width: 180px; font-size: 22px; }
+
+/* Rows: what fills each row, over the stage view as Quick EQ is */
+.stage .hrstsetbox { overflow-y: auto; }
+.stage .hrstsetp { font: 600 20px/1.35 var(--ft); color: var(--sdim); margin: 0; }
+.stage .hrstsetrows { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (orientation: portrait) { .stage .hrstsetrows { grid-template-columns: 1fr; } }
+.stage .hrstset { background: var(--stile); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.stage .hrstseth { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.stage .hrstset h3 { margin: 0; font: 900 clamp(24px, 3.6vh, 34px)/1 var(--fd); text-transform: uppercase; flex: 1 1 auto; }
+.stage .hrstset select { min-height: 52px; font: 700 20px/1.2 var(--ft); background: var(--sbtn); color: var(--stx); border: 0; border-radius: 10px; padding: 0 12px;
+  max-width: 100%; min-width: 0; }
+.stage .hrstsetl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; counter-reset: hrst; }
+.stage .hrstsetl li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; counter-increment: hrst; }
+.stage .hrstsetl li::before { content: counter(hrst); font: 900 24px/1 var(--fd); color: var(--sdim); min-width: 1.4em; }
+.stage .hrstsetn { flex: 1 1 10em; font: 700 22px/1.2 var(--ft); overflow-wrap: anywhere; }
+.stage .hrstsetb { display: flex; gap: 8px; margin-left: auto; }
+.stage .hrstsetl .stbtn { height: 52px; min-width: 52px; }
+.stage .hrstsetl .stbtn:disabled { opacity: .35; cursor: default; }
+.stage .hrstsetm { margin: 0; font: 600 18px/1.3 var(--ft); color: var(--sdim); }
+

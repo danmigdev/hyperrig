@@ -20,6 +20,7 @@ import make_effect_tables as tables  # noqa: E402
 import harmonizer_model as model  # noqa: E402
 
 CHUNK, GLIDE, LIMIT = 32, 256, (1 << 27) - 1
+TEMPO = 1200                                # the tap tempo as the application keeps it, in tenths of a beat a minute
 DRY, WET, OWN, SETTINGS = 0, 1, 2, 10
 UNITY = 65536
 
@@ -345,6 +346,66 @@ class Vintage(Thirds):
         return self.darker
 
 
+class Dual(Thirds):
+    """Two repeats of one line, the first at a part of the time of the second, as a dotted eighth and a quarter; while the guitar
+    plays the repeats are held down, and they come up when it rests. With Sync the time is a note of the tap tempo."""
+    NAME = 'dual'
+    ROWS = [(40, 1000, 500, 'tiempo_ms'), (25, 100, 75, 'ratio_pct'), (0, 100, 30, 'realim_pct'), (0, 100, 50, 'duck_pct'), (0, 100, 35, 'mezcla_pct'),
+            (-12, 12, 0, 'nivel_db'), (0, 9, 0, 'sync')]
+    TIME, RATIO, FEED, DUCK, BEATS, PER = range(OWN, OWN + 6)
+    GLIDED = (1 << FEED) | (1 << DUCK)
+    KNEE, SLOWLY, ATTACK, RELEASE, LOUD = 3 << 21, 10, 4, 11, 1 << 21
+    A_QUARTER, SHORTEST, LONGEST = 9615600, 641, 16026
+    NOTES = [(0, 1), (1, 1), (3, 4), (1, 2), (1, 3), (1, 4), (2, 1), (3, 2), (2, 3), (1, 6)]   # free, 1/4, 1/8 dotted, 1/8, 1/8 T, 1/16, 1/2, 1/4 dotted, 1/4 T, 1/16 T
+
+    def start(self):
+        super().start()
+        self.time = self.first = self.size = self.way = self.part = 0
+
+    def set(self, p):
+        s, level = [0] * SETTINGS, decibels(p[5])
+        s[DRY] = level if p[4] <= 50 else level * (100 - p[4]) // 50
+        s[WET] = level if p[4] >= 50 else level * p[4] // 50
+        s[self.TIME] = p[0] * 16026 // 1000
+        s[self.RATIO] = p[1]
+        s[self.FEED] = p[2] * 58982 // 100     # 0.9 at 100
+        s[self.DUCK] = p[3] * 61440 // 100     # 24 dB down at 100, while the guitar is at a quarter of the full level or louder
+        s[self.BEATS], s[self.PER] = self.NOTES[p[6]]
+        return s
+
+    def run(self, s, x):
+        time = s[self.TIME]
+        if s[self.BEATS]:
+            tenths = held(TEMPO, 400, 3000)
+            time = held(self.A_QUARTER * s[self.BEATS] // (tenths * s[self.PER]), self.SHORTEST, self.LONGEST)
+        self.way, self.part = time, time * s[self.RATIO] // 100
+        super().run(s, x)
+
+    def read(self, place):
+        """Between two kept samples, place being in 1/65536 of one."""
+        whole = place >> 16
+        a = self.line[(self.written - 1 - whole) & (self.LINE - 1)] if whole < self.known else 0
+        b = self.line[(self.written - 2 - whole) & (self.LINE - 1)] if whole + 1 < self.known else 0
+        return (a << 9) + (((b - a) * ((place >> 9) & 127)) << 2)
+
+    def kept(self, v, s):
+        """One kept sample in, one out."""
+        way, part = self.way << 16, self.part << 16
+        self.time = self.time + ((way - self.time) >> self.SLOWLY) if self.time else way
+        self.first = self.first + ((part - self.first) >> self.SLOWLY) if self.first else part
+        a, b = self.read(self.first), self.read(self.time)
+        size = abs(v)
+        self.size += (size - self.size) >> (self.ATTACK if size > self.size else self.RELEASE)
+        down = UNITY - (((min(self.size, self.LOUD) >> 5) * s[self.DUCK]) >> 16)
+        w = v + ((b * s[self.FEED]) >> 16)
+        m = abs(w)
+        if m > self.KNEE:
+            m = self.KNEE + ((m - self.KNEE) >> 2)
+            w = -m if w < 0 else m
+        self.keep(w)
+        return (((a + b) >> 1) * down) >> 16
+
+
 class Glide:
     """One voice whose interval goes where its bend is turned, on the harmonizer's engine (harmonizer.c, hyperrig_glide_run), which
     tools/harmonizer_model.py is: the listening, the line and a voice that steps by whole periods. The voice never jumps to a new
@@ -415,7 +476,81 @@ class Glide:
                 self.chunk(s)
 
 
-EFFECTS = {e.NAME: e for e in (Octaver, Swell, Reverse, Ensemble, Vintage, Glide)}
+class Ambience:
+    """A small room: at a quarter of the rate, an all-pass that smears what comes in, and four lines that feed each other through a
+    low-pass and keep what goes round them as the decay says, as sixteen bits towards zero. After a pause the lines are emptied, a
+    place of each at a time, before the room listens again."""
+    NAME = 'ambience'
+    ROWS = [(0, 100, 40, 'decay_pct'), (0, 100, 50, 'tono_pct'), (0, 100, 30, 'mezcla_pct'), (-12, 12, 0, 'nivel_db')]
+    KEEPS, DAMP = OWN, OWN + 4                 # how much each line keeps, in 1/2048; the low-pass
+    GLIDED = 0b11111 << OWN
+    LINE, PASS, PASS_GAIN, LOUDEST = 512, 64, 1280, (1 << 19) - 1
+    LONGEST = max(tables.AMBIENCE_LINES)
+    INTO, OUT = 2, 7
+
+    def __init__(self):
+        self.lines = [[0] * self.LINE for _ in range(4)]
+        self.passes = [0] * self.PASS
+        self.start()
+
+    def start(self):
+        """After a pause: the lines are as they were, and are emptied before the room listens again."""
+        self.at = self.known = self.turn = self.sum = self.now = self.step = self.out = self.into = 0
+        self.f = [0] * 4
+
+    def set(self, p):
+        s, level = [0] * SETTINGS, decibels(p[3])
+        s[DRY], s[WET] = level * min(100 - p[2], 50) // 50, level * min(p[2], 50) // 50
+        for i in range(4):
+            s[self.KEEPS + i] = knob(tables.AMBIENCE_DECAY[i], p[0]) >> 5
+        s[self.DAMP] = knob(tables.AMBIENCE_TONE, p[1]) >> 5
+        return s
+
+    @staticmethod
+    def store(v):
+        """As sixteen bits, towards zero: what goes round a line ends."""
+        return held((v + 3 if v < 0 else v) >> 2, -32768, 32767)
+
+    def room(self, v, s):
+        """One sample of a quarter of the rate, of 2 ^ 17 for the full level."""
+        at = self.at
+        if self.known < self.LONGEST:          # emptied, one place of each line, and nothing heard
+            self.passes[at & (self.PASS - 1)] = 0
+            for line in self.lines:
+                line[at & (self.LINE - 1)] = 0
+            self.at, self.known = (at + 1) & 0xFFFFFFFF, self.known + 1
+            return 0
+        self.into = v = self.into + (((v - self.into) * s[self.DAMP]) >> 11)     # the tone, before the room as in it
+        w = self.passes[(at - tables.AMBIENCE_PASSES[0]) & (self.PASS - 1)] << 2
+        into = v + ((w * self.PASS_GAIN) >> 11)
+        v = w - ((into * self.PASS_GAIN) >> 11)
+        self.passes[at & (self.PASS - 1)] = self.store(into)
+        r = [self.lines[i][(at - n) & (self.LINE - 1)] << 2 for i, n in enumerate(tables.AMBIENCE_LINES)]
+        f = self.f
+        for i in range(4):
+            f[i] += ((r[i] - f[i]) * s[self.DAMP]) >> 11
+        half, into = (f[0] + f[1] + f[2] + f[3]) >> 1, v >> self.INTO
+        for i in range(4):
+            self.lines[i][at & (self.LINE - 1)] = self.store((((f[i] - half) * s[self.KEEPS + i]) >> 11) + into)
+        self.at = (at + 1) & 0xFFFFFFFF
+        return r[0] - r[1] + r[2] - r[3]
+
+    def run(self, s, x):
+        """Four samples in are one of the room, by their mean; the room's come out on straight lines between them, four later."""
+        for i, a in enumerate(x):
+            self.sum += a
+            if self.turn < 3:
+                self.out += self.step
+                x[i] = self.out
+                self.turn += 1
+                continue
+            x[i] = self.out = before = self.now
+            self.now = self.room(held(self.sum >> 8, -self.LOUDEST, self.LOUDEST), s) << self.OUT
+            self.step = (self.now - before) >> 2
+            self.sum = self.turn = 0
+
+
+EFFECTS = {e.NAME: e for e in (Octaver, Swell, Reverse, Ensemble, Vintage, Glide, Ambience, Dual)}
 
 
 class Block:

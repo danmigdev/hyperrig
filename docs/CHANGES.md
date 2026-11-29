@@ -4,6 +4,24 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 0.8.0
+
+- **Ambience**, a new block (Reverb): a small room that takes about half of what the lightest of the other reverbs takes, so
+  it fits beside a drive, a delay and a modulation ([manual](MANUAL.md#ambience)).
+- **Dual Delay**, a new block (Delay): two repeats, the first at a part of the time of the second, as a dotted eighth and a
+  quarter; while you play they go down, and they come up when you rest; with Sync the time follows the tap tempo
+  ([manual](MANUAL.md#dual-delay)).
+- **MIDI over Bluetooth:** the pedal is a Bluetooth MIDI device too. A wireless controller, or a MIDI app on a phone, a
+  tablet or a computer, pairs with it in the minute after A and B were held, and plays it with the same messages as
+  the cable, both ways. A controller that asks to pair each time it connects is let in again by itself, to play the
+  pedal only ([manual](MANUAL.md#midi-over-bluetooth)).
+- **The stage view's rows are yours:** each row shows the switches, the bank, a setlist of up to eight presets, every
+  scene of the preset, up to eight tiles of your own (a scene, a preset, tap tempo, a block, the tuner, the amp…), or
+  nothing. **Rows** sets them up, and Save to pedal keeps them on the pedal ([manual](MANUAL.md#stage-view)).
+- **The editor by itself:** each release has `HyperRig-<version>-editor.zip`, the editor's checked bundle, byte for byte
+  the one in the program, which the builder of the Android editor takes
+  ([issue #2](https://github.com/danmigdev/hyperrig/issues/2)).
+
 ## 0.7.0
 
 - **Stage view for two metres:** large tiles in two rows that follow the layout of the switches, the bank's presets
@@ -38,6 +56,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
   With the builder of the Android editor, for the apps to come. Thanks to Yuri Rangel
   ([pull request #1](https://github.com/danmigdev/hyperrig/pull/1)).
 
+||||||| parent of ffa4b41 (Ambience, a light room: four lines that feed each other at a quarter of the rate)
 ## 0.6.0
 
 - **Ramp while held.** The hold of a footswitch can move a knob of a block while it is held, and

@@ -5,9 +5,16 @@ from __future__ import annotations
 import http.server
 import json
 import threading
+from tools import browser_ports
 from urllib.parse import parse_qs, urlsplit
 
 PLATFORM = 9001
+
+
+class Server(http.server.ThreadingHTTPServer):
+    """A page asks for many things at once; Windows refuses a connection beyond the waiting ones (five by default). More may wait."""
+    request_queue_size = 128
+    daemon_threads = True
 
 
 class Service:
@@ -73,8 +80,7 @@ class Service:
                     return self.reply(200, outer.files[801][1].encode(), 'application/octet-stream')
                 return self.reply(404, {'code': 'rest_no_route'})
 
-        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        self.server.daemon_threads = True
+        self.server = browser_ports.server(Server, Handler)
         self.address = f'http://127.0.0.1:{self.server.server_port}'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

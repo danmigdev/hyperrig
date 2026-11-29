@@ -54,7 +54,7 @@ def make(bundle, output):
     page = check.Page(bundle, output, identity)
     cdp = page.cdp
     try:
-        page.wait('window.__urOk === true && !!document.getElementById("miniPortStatus")', 'the page')
+        page.opened('!!document.getElementById("miniPortStatus")')
         # The presets are put into the simulated pedal before the page connects, as a pedal that has them: the editor changes only what
         # the pedal reported, and reads all of it when it connects. Each block with the defaults the pedal lists for its type.
         cdp.evaluate('''(() => {

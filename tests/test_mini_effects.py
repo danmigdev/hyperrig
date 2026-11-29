@@ -48,7 +48,8 @@ class Descriptions(unittest.TestCase):
         self.assertEqual(check.NAMES, NAMES)
 
     def test_the_descriptions(self):
-        groups = re.findall(r'    \.long (\w+)  ; "(\w+)"|    (\.byte 0x00,0x00,0x00,0x00)', MIXED[MIXED.index('L0203b3e0:'):MIXED.index('effect_stage_capabilities:')])
+        table = re.sub(r'(?s)\n\.else\n.*?\n\.endif', '', MIXED[MIXED.index('L0203b3e0:'):MIXED.index('effect_stage_capabilities:')])   # as a product builds it
+        groups = re.findall(r'    \.long (\w+)  ; "(\w+)"|    (\.byte 0x00,0x00,0x00,0x00)', table)
         for name, code in CODE.items():
             text = code[code.index(f'EFFECT hyperrig_fx_{name} = {{'):]
             self.assertIn(f'.name = "{name}"', text)
@@ -211,6 +212,54 @@ class Sounds(unittest.TestCase):
         out = reference.Block('glide', bend_pct=100).run(chord)[9600:]
         self.assertGreater(min(level(out, 220), level(out, 330)), 0.15)
         self.assertLess(max(level(out, 110), level(out, 165)), 0.01)
+
+    def test_the_ambience_rings_as_its_decay_says_and_ends(self):
+        """A burst of noise rings on longer as the decay is turned up, darker as the tone is turned down, and ends in silence; the loudest
+        burst is kept within its lines; at a mix of 0 the guitar comes through as it was."""
+        state = 7
+        burst = []
+        for _ in range(FS // 10):                       # noise of a quarter of the full level, the same at every run
+            state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+            burst.append((state >> 7) % 4194304 - 2097152)
+        ends = {}
+        for decay in (0, 40, 100):
+            out = reference.Block('ambience', decay_pct=decay, mezcla_pct=100).run(burst + [0] * (4 * FS))
+            ring = out[len(burst):]
+            ends[decay] = max(i for i, v in enumerate(ring) if v) / FS
+            first = max(abs(v) for v in ring[:FS // 20])
+            later = max(abs(v) for v in ring[int(0.25 * FS):int(0.3 * FS)])
+            self.assertGreater(first, 2 ** 20, decay)
+            if decay == 100:
+                self.assertGreater(later, first / 10)
+        self.assertLess(ends[0], 0.5)
+        self.assertLess(ends[0], ends[40])
+        self.assertLess(ends[40], ends[100])
+        self.assertLess(ends[100], 3.5)                 # the lines are kept towards zero: what goes round ends
+        dark, bright = (reference.Block('ambience', tono_pct=t, mezcla_pct=100).run(burst + [0] * (FS // 2))[len(burst):] for t in (0, 100))
+        self.assertLess(level(dark, 4000) / level(dark, 300), level(bright, 4000) / level(bright, 300) / 2)
+        loud = reference.Block('ambience', decay_pct=100, tono_pct=100, mezcla_pct=100).run([2 ** 27 if i // 40 % 2 else -2 ** 27 for i in range(FS)])
+        self.assertLess(max(abs(v) for v in loud), 2 ** 27)
+        x = sine(330, 4800)
+        self.assertEqual(reference.Block('ambience', mezcla_pct=0).run(list(x)), x)
+
+    def test_the_dual_delay_repeats_twice_and_ducks(self):
+        """A click comes back at the part of the time and at the time, the second again as the feedback says; while the guitar plays the
+        repeats are held down, and they come up when it rests; at a mix of 0 the guitar comes through as it was."""
+        click = [0] * 9600
+        click[0] = 4194304
+        out = reference.Block('dual', tiempo_ms=500, ratio_pct=75, realim_pct=80, duck_pct=0, mezcla_pct=100).run(click + [0] * 48077)
+        peaks = sorted(range(len(out)), key=lambda i: -abs(out[i]))
+        found = sorted({round(i / 48.077) for i in peaks[:400] if abs(out[i]) > 2 ** 17})
+        for ms in (375, 500, 875, 1000):
+            self.assertTrue(any(abs(f - ms) <= 2 for f in found), (ms, found[:20]))
+        loud = sine(220, 48077 * 2, 0.5)
+        free = reference.Block('dual', tiempo_ms=200, duck_pct=0, mezcla_pct=100).run(list(loud))
+        held = reference.Block('dual', tiempo_ms=200, duck_pct=100, mezcla_pct=100).run(list(loud))
+        self.assertLess(level(held[48077:], 220), level(free[48077:], 220) / 8)
+        after = reference.Block('dual', tiempo_ms=400, realim_pct=80, duck_pct=100, mezcla_pct=100).run(sine(220, 9600, 0.5) + [0] * 48077)
+        self.assertGreater(max(abs(v) for v in after[9600 + 24000:]), 2 ** 19)
+        x = sine(330, 4800)
+        self.assertEqual(reference.Block('dual', mezcla_pct=0).run(list(x)), x)
 
     def test_silence_stays_silence_and_the_loudest_stays_within(self):
         for name in NAMES:

@@ -29,6 +29,7 @@ int hyperrig_replace(const char *rest);
 int hyperrig_level(const char *rest);
 int hyperrig_scene_captures(const char *rest);
 void hyperrig_air_turn(uint32_t now);
+void hyperrig_ble_midi_turn(void);
 void hyperrig_air_bye(void);
 void hyperrig_level_turn(void);
 extern uint8_t hyperrig_tuner_asked;
@@ -39,6 +40,7 @@ int hyperrig_ramp_console(const char *rest);
 int hyperrig_own_console(const char *rest);
 int hyperrig_pairs_console(const char *rest);
 int hyperrig_map_console(const char *rest);
+int hyperrig_tiles_console(const char *rest);                   /* own.c */
 int hyperrig_records_console(const char *rest);
 void hyperrig_parametric_turn(void);
 void hyperrig_amp_knobs(void);
@@ -94,6 +96,8 @@ int hyperrig_console(const char *word, const char *rest)
         return hyperrig_pairs_console(rest);
     if (same(word, "MAP"))
         return hyperrig_map_console(rest);
+    if (same(word, "TILES"))
+        return hyperrig_tiles_console(rest);
     if (same(word, "PREC"))
         return hyperrig_records_console(rest);
     if (same(word, "HRLV"))
@@ -188,6 +192,7 @@ void hyperrig_panel_turn(uint32_t now)
     hyperrig_pairs_turn(now);
     hyperrig_ramp_turn(now);
     hyperrig_air_turn(now);
+    hyperrig_ble_midi_turn();
     hyperrig_parametric_turn();
     hyperrig_midi_turn(now);
     hyperrig_level_turn();

@@ -11,6 +11,7 @@ import random
 import secrets
 import struct
 import threading
+from tools import browser_ports
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 PAGE = '''<!doctype html><meta charset="utf-8"><title>Simulated TONE3000</title><h1>Sign in and choose</h1>
@@ -25,6 +26,12 @@ def wav():
 
 
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFUlEQVR4nGNkYPjPwMDAxMDAwMDAAAAMHgEDsFAmvgAAAABJRU5ErkJggg==')
+
+
+class Server(http.server.ThreadingHTTPServer):
+    """A page asks for many things at once; Windows refuses a connection beyond the waiting ones (five by default). More may wait."""
+    request_queue_size = 128
+    daemon_threads = True
 
 
 class Service:
@@ -104,8 +111,7 @@ class Service:
                     return self.reply(200, wav(), 'audio/wav')
                 return self.reply(404, {})
 
-        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        self.server.daemon_threads = True
+        self.server = browser_ports.server(Server, Handler)
         self.address = f'http://127.0.0.1:{self.server.server_port}'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

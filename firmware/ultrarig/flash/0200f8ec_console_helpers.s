@@ -115,7 +115,13 @@ console_helpers_ble_advertise:
     r7 = 7
     b[r5+4] = r7
     r0 = r5 + 5
+; HyperRig MINI, product option: the advertisement has the UUID of the MIDI service, where a controller looks for it, in place of the
+; editor's; the editor finds the pedal by its name (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    r1 = hyperrig_ble_midi_service
+.else
     r1 = L0203a254
+.endif
     rep 16 {
     r2 = b[r1++=1] (u)
     b[r0++=1] = r2
@@ -179,6 +185,13 @@ L0200fa70:
 .type console_helpers_key_window,@function
 console_helpers_key_window:
     [--sp] = rets
+; HyperRig MINI, product option: a link that was let in again as a Bluetooth MIDI controller takes no changes (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    call hyperrig_ble_midi_only
+    r1 = r0
+    r0 = 0
+    if (r1 != 0) goto L0200fa7e
+.endif
     call console_helpers_key_ready
     r1 = r0
     r0 = 1

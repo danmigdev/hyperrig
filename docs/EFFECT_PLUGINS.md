@@ -18,6 +18,8 @@ played on a pedal.
 | 43 | `ensemble` | Three voices, each a little late and a little out of tune | 6,000 | 4.6 KB |
 | 44 | `vintage` | A delay whose repeats grow darker and softer, with a slow waver | 7,200 | 33.4 KB |
 | 45 | `glide` | One voice whose pitch slides to an interval and back as its bend moves | 12,000 | 12.9 KB |
+| 46 | `ambience` | A small room that takes about half of what the lightest of the other reverbs takes | 3,600 | 4.6 KB |
+| 47 | `dual` | Two repeats of one line, the first at a part of the time of the second, held down while the guitar plays | 7,400 | 33.4 KB |
 
 Ticks are of the 154,950 of a block of 128 samples, as the firmware counts them; beside the A2 amp
 some 22,700 are left. The compiled code takes 21,242, 10,926 and 17,209 instructions at most, some
@@ -61,6 +63,25 @@ With the dry sound beside it, the voice comes in over the first semitone of the 
 Its code is in `harmonizer.c` beside what it shares, and nothing of the sound is in the flash twice: 886 bytes of flash and 544
 of RAM in all. On computed tones, at every interval from two octaves down to two up, the pitch was right to 0.1 Hz with no step
 larger than the tone's own; a power chord moved as a whole.
+
+**Ambience.** A small room at a quarter of the rate: four samples are made one by their mean, and the room's samples come back on
+straight lines between them, so what it plays reaches some 5 kHz. What comes in passes the one-pole low-pass of the tone (1.2 to
+5 kHz) and an all-pass (4.9 ms, 0.625); four lines of 21 to 42 ms feed each other through a reflection that keeps the sum of their
+squares (each less half the sum of the four), and each keeps of what goes round it, behind the same low-pass, so that the room falls
+by 60 dB in 0.3 to 3 s. The lines are sixteen bits rounded towards zero, and what comes out is what they hold: the room ends in
+silence, not in a faint tone that goes on. After a pause the lines are emptied, a place of each for each sample of the room, before it
+listens again: some 42 ms. On noise the room is some 8 dB under what comes in at the defaults; it is silent 0.3 s after a burst at a
+decay of 0, and some 2 s after at 100, the end of the fall being cut by the rounding. Four samples at a time while the frame gives
+them so. 1,144 bytes of flash and 896 of RAM in all.
+
+**Dual delay.** What is kept is as in the reverse delay (`thirds.c`). The line is read at two places, between two samples, each
+following a new time over some 60 ms; the first is at 25 to 100 % of the second. The second goes in again as the feedback says, 0.9
+at most, behind a knee over three quarters of the full level. How loud the guitar is follows it up within a millisecond and down over
+128 ms; from a quarter of the full level on, the repeats are down by the duck, 24 dB at most, and they come up as the guitar rests.
+The two repeats are added at half each. With Sync the time is a note of the tap tempo, which the application keeps in the RAM in tenths
+of a beat a minute: read once for each part of a block, the notes as those of the application's own delay, held within the line (one
+second); the check's pedal and the model have the same tempo, and the check plays it at six tempos and notes. 720 bytes of flash and
+528 of RAM in all.
 
 All of them are written here from published methods and own derivation. No code, table or recording of
 others is in them, so they add nothing to [the notice](../release/NOTICE.md).

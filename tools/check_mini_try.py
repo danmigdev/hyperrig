@@ -774,7 +774,7 @@ def run(bundle, output, page_class, steps=None):
     page = page_class(bundle, output, f"HRID 1 {product['version']} {product['build_id']} banks=3")
     s, out = Steps(page, output), {}
     try:
-        page.wait('window.__urOk === true && typeof hrTry === "object"', 'the page', 40)
+        page.opened('typeof hrTry === "object"', 'the page', 40)
         s.ev('document.querySelector(".ccall .tskip")?.click()')
         s.ev(MORE)
         s.ev('window.__said = []; { const f = toast; toast = (m, ...more) => { __said.push(String(m)); return f(m, ...more); }; }')

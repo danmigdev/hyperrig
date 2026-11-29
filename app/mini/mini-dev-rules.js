@@ -66,6 +66,7 @@
     [/^MAP(?: last| ([0-9]|1[0-9]|2[0-3]) =[0-9a-f]{16})?$/, (m, s, p) => !!p],
     // A stored preset read and written whole (mini/product/records.c), one of the thirty: copies on the computer and their earlier versions.
     [/^PREC (?:[0-9]|1[0-9]|2[0-9])(?: head| begin \d{1,4} [0-9a-f]{8}| \+[0-9a-f]{2,128}| end)?$/, (m, s, p) => !!p],
+    [/^TILES =(?:[0-9a-f]{2}){0,64}$/, (m, s, p) => !!p],
     [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => parseInt(x.slice(0, 2), 16) <= 10)],
     [/^FSMODE (?:layout=(?:factory|scenes|custom)|mode=[a-z]{2,12}|bank=[0-9]|bypass=[01])$/, () => true],
     [/^KNOB (?:on|off)$/, (m, s, p) => !!p],
@@ -123,9 +124,9 @@
   const families = Object.freeze(["BPM", "TUNER", "AMP", "AMPX", "AMPEQ", "STW", "FXM", "FXL", "FXOS", "FXMIX", "FXXO", "PNEW", "PNAME",
     "PDEL", "PCOLOR", "SNAPNAME", "SNAPDEL", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "FSDO", "GSAVE"]);
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
-    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC"]);
+    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
-  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP"]);
+  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB"]);
 

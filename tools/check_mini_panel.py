@@ -53,7 +53,9 @@ RECORDED = {'preset_storage_available': None, 'storage_coordination_notify': 0, 
             'storage_coordination_irq_enter': 0, 'storage_coordination_irq_leave': 0, 'console_helpers_key_open': 0,
             'console_helpers_now_ms': None, 'L0204c744': 0, 'footswitch_events_adc_read': None, 'phase3_p5_gpio_set_die': 0,
             'L02004ad6': 0, 'phase3_p5_gpio_set_pull_up': 0, 'phase3_p5_gpio_set_pull_down': 0,
-            'phase3_p8_norflash_read': None, 'L0203feb8': 0}
+            'phase3_p8_norflash_read': None, 'L0203feb8': 0,
+            # HyperRig's record in the store, which the turn reads once for the Bluetooth MIDI controllers (ble_midi.c): none here
+            'preset_storage_preparation_prepare': 0, 'preset_storage_address': 0}
 HOLD, HOLD_END = 'L02015b6c', 'L02015cba'    # in the control scan: two switches held, for Bluetooth
 TURN = 'hyperrig_panel_turn'
 S_TUNER, S_LAYOUT, S_MODE, S_BANK, S_BYPASS, S_LINK, S_SCAN_ON, S_LEVEL = 52, 74, 75, 76, 77, 82, 280, 1567
@@ -410,12 +412,15 @@ def wheel_and_battery(panel, row):
 
     panel.reset()
     panel.turns(1)
-    pins = [c for c in panel.calls if c[0] != 'footswitch_events_adc_read']
+    store = [c[:2] for c in panel.calls if c[0].startswith('preset_storage_')]
+    pins = [c for c in panel.calls if c[0] != 'footswitch_events_adc_read' and not c[0].startswith('preset_storage_')]
     wanted = [(f, pin) for pin in (41, 32) for f in ('phase3_p5_gpio_set_die', 'L02004ad6', 'phase3_p5_gpio_set_pull_up',
                                                      'phase3_p5_gpio_set_pull_down')]
     row('the first turn makes PC9 and PC0 analog inputs and reads nothing',
         [c[:2] for c in pins] == wanted and all(c[2] == 0 for c in pins if c[0] != 'L02004ad6') and
         not panel.took('footswitch_events_adc_read'), pins)
+    row('and looks once for HyperRig\'s record (11A), for the Bluetooth MIDI controllers',
+        store == [('preset_storage_preparation_prepare', 0), ('preset_storage_address', 30)], store)
     panel.turns(50)
     row('no answer of the converter leaves full volume', volume() == 0x10000, volume())
     # the whole travel, up and down: the stock level 124 - value / 8, squared; the first value counts at once

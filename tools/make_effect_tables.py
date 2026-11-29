@@ -80,6 +80,13 @@ for phase in range(KEEP):
 DAMPING = [onepole(hz) for hz in between(700.0, 7000.0)]
 FADE = 128                                  # kept samples, 8 ms
 
+# The ambience: two all-passes and four lines that feed each other, at a quarter of the rate. How much a line keeps of what goes round
+# it, for a decay (to a thousandth, 60 dB) of 0.3 to 3 s; and the low-pass in the loop, from 1.2 to 5 kHz.
+QUARTER = FS / 4
+AMBIENCE_LINES, AMBIENCE_PASSES = (251, 317, 397, 503), (59, 41)
+AMBIENCE_DECAY = [[min(65535, round(65536 * 10 ** (-3 * n / (t * QUARTER)))) for t in between(0.3, 3.0)] for n in AMBIENCE_LINES]
+AMBIENCE_TONE = [round(65536 * (1 - math.exp(-2 * math.pi * hz / QUARTER))) for hz in between(1200.0, 5000.0)]
+
 
 def rows(values, per=12):
     return ',\n'.join('    ' + ', '.join(str(v) for v in values[i:i + per]) for i in range(0, len(values), per))
@@ -93,6 +100,10 @@ def text():
     out.append(f'enum {{ KEEP = {KEEP}, TAPS = {TAPS}, FADE = {FADE} }};')
     out.append('#define FIR_VALUES \\\n' + rows(FIR[:TAPS // 2]))
     out.append('#define BACK_VALUES \\\n' + ', \\\n'.join('    { ' + ', '.join(str(v) for v in row) + ' }' for row in BACK))
+    out.append('enum { ' + ', '.join(f'AMBIENCE_L{i} = {n}' for i, n in enumerate(AMBIENCE_LINES)) + ', '
+               + ', '.join(f'AMBIENCE_P{i} = {n}' for i, n in enumerate(AMBIENCE_PASSES)) + ' };')
+    out.append('#define AMBIENCE_DECAY_VALUES \\\n' + ', \\\n'.join('    { ' + ', '.join(str(v) for v in row) + ' }' for row in AMBIENCE_DECAY))
+    out.append('#define AMBIENCE_TONE_VALUES \\\n' + rows(AMBIENCE_TONE).replace('\n', ' \\\n'))
     return '\n'.join(out) + '\n'
 
 

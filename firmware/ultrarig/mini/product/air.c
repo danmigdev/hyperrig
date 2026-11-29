@@ -10,7 +10,8 @@
  * A link that nobody ends. A computer may keep the link after its program has disconnected and closed (a Windows computer
  * did). The pedal then does not advertise, and nothing can connect to it, that computer included. So the pedal
  * ends a link on which no line has come for SILENT milliseconds (an editor asks all the time, and says PING when it has
- * nothing to ask), and at once when the editor says HRBYE, which it does before it disconnects.
+ * nothing to ask), and at once when the editor says HRBYE, which it does before it disconnects. A link that has subscribed to MIDI
+ * over Bluetooth stays: a controller says nothing to the editor's service (ble_midi.c).
  *
  * The minute for letting a device in. After A and B were held, the pedal gives its key or pairs for one minute, and its lights
  * pulse blue for as long. The application ends the minute when it has given a key; a computer that had the key already, or a
@@ -25,6 +26,7 @@ extern uint8_t L01c26890[];                               /* the application's s
                                                           /* and at MINUTE whether the minute for letting a device in is running */
 void console_helpers_ble_drop(unsigned handle);           /* ends the link, as the application does when Bluetooth is turned off */
 int console_helpers_key_window(void);                     /* whether the pedal takes changes from the link: it showed the key, or is paired */
+int hyperrig_ble_midi_kept(void);                        /* ble_midi.c: the link has subscribed to MIDI */
 
 static struct {
     uint32_t heard;                                       /* when the last line came, or when the link was first seen */
@@ -96,7 +98,7 @@ void hyperrig_air_turn(uint32_t now)
         air.heard = now;
         air.fresh = 0;
     }
-    if (air.bye || now - air.heard >= SILENT) {
+    if (air.bye || (now - air.heard >= SILENT && !hyperrig_ble_midi_kept())) {
         air.bye = 0;
         air.heard = now;                                  /* and again after as long, should the link not end */
         console_helpers_ble_drop(link);

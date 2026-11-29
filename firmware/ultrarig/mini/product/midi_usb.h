@@ -82,7 +82,8 @@ static void (*const volatile interrupts_off)(void) = storage_coordination_irq_en
 static void (*const volatile interrupts_back)(void) = storage_coordination_irq_leave;
 static uint32_t (*const volatile clock_now)(void) = storage_platform_clock;
 
-static __attribute__((noinline)) void enter(void)
+/* The row and the controller are the interrupt's as well: the interrupts off and the lock of the two cores. */
+static __attribute__((noinline)) void lock(void)
 {
     uint32_t core;
     interrupts_off();
@@ -90,6 +91,11 @@ static __attribute__((noinline)) void enter(void)
     if (!L01c1fc4c[core]++)
         __asm__ volatile("lockset" ::: "memory");
     __asm__ volatile("csync" ::: "memory");
+}
+
+static __attribute__((noinline)) void enter(void)
+{
+    lock();
     L02005cb8(ENDPOINT);
 }
 
@@ -121,6 +127,27 @@ static void take(void)
         L02005d1c(USB, ENDPOINT, (csr & KEEP_RX) | FLUSH_RX);
     }
     leave();
+}
+
+/* Events of USB-MIDI 1.0 that came another way: the pedal as the host of a controller (usb_host_midi.c), Bluetooth (ble_midi.c).
+ * In the main task, into the same row as the cable's, so midi.c does them as it does the cable's. 1 when there was room; else the
+ * caller keeps them for a later turn. */
+int hyperrig_midi_events(const uint8_t *events, unsigned bytes)
+{
+    int room;
+    unsigned i;
+    lock();
+    room = row.in - row.out < ROW;
+    if (room) {
+        uint8_t *to = row.packet[row.in % ROW].events;
+        for (i = 0; i < PACKET; ++i)
+            to[i] = i < bytes ? events[i] : 0;
+        row.packet[row.in % ROW].clock = clock_now();
+        __asm__ volatile("csync" ::: "memory");
+        ++row.in;
+    }
+    leave();
+    return room;
 }
 
 /* A reset of the bus: in the interrupt. */

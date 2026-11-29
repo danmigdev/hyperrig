@@ -167,7 +167,7 @@ or switches one off by itself, and the editor says which. **Turn it on** in that
 ## Stage view
 
 **Stage**, at the bottom of the chain, fills the screen with what you need while you play, large enough to read from
-two metres on a tablet on a stand. Above: what the switches do now: the blocks in Stomp (a block that is on is a
+two metres on a tablet on a stand. At first, above: what the switches do now: the blocks in Stomp (a block that is on is a
 filled tile), the three scenes in Scenes, your own actions in Custom with A+B and B+C beside them, and in Presets
 the scenes of the preset. Below: the bank, its three presets and a tile with the bank before and the next, ten
 banks. What plays is filled bright. Tap a tile as you would press the switch; a preset of the bank loads at once.
@@ -176,7 +176,23 @@ Upright, the tiles stand two by two.
 **Far view** and **Near view**: the near view adds the double press and the hold of each switch, for setting up.
 **Quick EQ** opens the global EQ and the input's high-pass of Settings as large sliders: they act as you move
 them, and **Save to pedal** keeps them. **Tuner** covers the whole screen. The lock, at the right, keeps hands off
-the screen: hold it for a second to unlock. Esc closes Quick EQ first, then the stage view.
+the screen: hold it for a second to unlock. Esc closes Quick EQ or Rows first, then the stage view.
+
+**Rows**, in the near view, chooses what fills each row:
+
+| Row | What it shows |
+|---|---|
+| Switches | What the switches do now, as above |
+| Bank | The bank's three presets and the tile with the bank before and the next |
+| Setlist | Up to eight presets, in the order you choose; a tap loads one |
+| Scenes | Every scene of the preset that plays |
+| My tiles | Up to eight tiles, each with an action chosen as for a switch: a scene, a preset (and its scene), the next or the preset before, the next or the scene before, tap tempo, a block on and off, the tuner, the amp. They need not be on the footswitches |
+| Nothing | The other row takes the whole screen |
+
+Switches, Bank and Scenes are in one row at most: choosing one for a row that the other row has swaps the two. In a setlist
+and in your tiles, the arrows move one, and the cross takes it out. Six or more tiles in a row stand on two lines; upright,
+three or more do. Changes show at once; **Save to pedal** keeps them on the pedal, so they are the same on every computer and
+phone. **As at first** brings back the switches above and the bank below.
 
 ## Scenes
 
@@ -252,6 +268,26 @@ before, the volume. **Learn** waits ten seconds for the controller: press what y
 or a controller can ask for one value only (controller 20 at 3, for example). Your messages come before the
 numbers above. What one acts on is sent back when it changes on the pedal, so the controller's lights follow.
 **Save to pedal** keeps them.
+
+### MIDI over Bluetooth
+
+The pedal is a Bluetooth MIDI device too: a wireless MIDI controller, or a MIDI app on a phone, a tablet or a
+computer, plays it with the same messages as over the cable, and the pedal sends its changes back the same way.
+
+1. Turn Bluetooth on at the pedal: hold A and B for three seconds. Its lights pulse blue for one minute.
+2. Within that minute, connect from the controller or the app, where the pedal shows as **HyperRig** and four
+   characters, and let it pair.
+3. From then on it connects by itself whenever Bluetooth is on at the pedal, and gets the whole state of the
+   pedal when it does.
+
+Many controllers ask to pair each time they connect. The pedal remembers the last four controllers that paired
+within the minute, and lets them pair again by themselves; it keeps this with HyperRig's settings (on a pedal where
+those were never saved, **Save to pedal** keeps it). Such a controller only plays the pedal: it cannot change its
+settings as the editor does. The pedal keeps a controller's link for as long as the controller keeps it.
+
+Only a device that has paired is heard and told anything. The settings of **MIDI** in the editor, and your own
+messages, are the same for the cable and for Bluetooth. **Forget phones and computers…** forgets the
+controllers too.
 
 ## Level volumes
 
@@ -370,13 +406,48 @@ It hears the note you play, as the harmonizer does, and is cleanest on single no
 chords; full chords move as well, less cleanly. Its sound comes 0.7 ms after your guitar. It uses a
 little more of the pedal than the harmonizer with one voice.
 
+## Ambience
+
+A small room (in Reverb) that takes about half of what the lightest of the other reverbs takes, so that it fits beside a
+drive, a delay and a modulation. Put it at the end of the chain, after the amp and the cab.
+
+| Control | |
+|---|---|
+| Decay | How long the room rings on: a small room at 0, some two seconds at 100 |
+| Tone | How bright it is. Lower, it grows darker as it rings |
+| Mix | Up to 50 the room comes in beside your sound, from there your sound goes out |
+| Level | Loudness |
+
+Its sound is darker than the other reverbs': the room works at a quarter of the rate of the rest, up to some 5 kHz. After it
+is switched on, the room starts to ring some 42 ms later.
+
+## Dual Delay
+
+Two repeats of what you play (in Delay): the second at the time, the first at a part of it, as a dotted eighth and a quarter. While
+you play the repeats go down, and they come up when you rest, so they fill the gaps and not the notes.
+
+| Control | |
+|---|---|
+| Time | When the second repeat comes, with Sync free |
+| Ratio | When the first comes, as a part of the time: 75 is a dotted eighth against a quarter, 50 an eighth |
+| Feedback | More repeats of the second |
+| Duck | How far the repeats go down while you play: 24 dB at 100, none at 0 |
+| Mix | Up to 50 the repeats come in beside your sound, from there your sound goes out |
+| Level | Loudness |
+| Sync | The time as a note of the tap tempo (a quarter, a dotted eighth, an eighth, a triplet...), as the Delay has it; free is Time |
+
+With Sync the time follows the tempo that is tapped, typed in the editor or sent by MIDI clock, up to one second.
+
 ## Limits
 
 - Windows only. The program is not signed.
 - **No Bluetooth audio and no USB sound card.** Over Bluetooth only the program edits the pedal; there is no app
   for phones and tablets yet. Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
-- **MIDI is over the USB cable only**, to a computer or a USB MIDI host: not over Bluetooth, and a controller
-  plugged into the pedal itself is not heard. It was tried with one computer and a MIDI monitor.
+- **MIDI** goes over the USB cable, to a computer or a USB MIDI host, and over Bluetooth; a controller plugged into
+  the pedal itself is not heard. Over the cable it was tried with one computer and a MIDI monitor, over Bluetooth
+  with one wireless controller.
+- While a device is connected over Bluetooth the pedal has less time for the blocks: a heavy preset that fits
+  over the cable may have a block eased or switched off, and the editor says which.
 - The copies of your presets, and your own actions that Custom brings back, are kept on the computer that made
   them, not on the pedal.
 - Headphones, charging, very long sessions and a comparison with the original firmware by ear
@@ -391,7 +462,7 @@ little more of the pedal than the harmonizer with one voice.
   the wheel.
 - The acoustic block is one sound in stereo. A preset with it is for a HyperRig that has it:
   an older one, and UltraRig, make a room reverb of it.
-- Octaver, Swell, Reverse Delay, Vintage Delay, Ensemble and Pitch Glide are one sound in stereo too. An older HyperRig leaves
+- Octaver, Swell, Reverse Delay, Vintage Delay, Ensemble, Pitch Glide, Ambience and Dual Delay are one sound in stereo too. An older HyperRig leaves
   them out of a preset and keeps the rest.
 - The harmonizer is one sound in stereo. A preset with it is for a
   HyperRig that has it: an older one, and UltraRig, make a pitch shifter of it. In a preset of an

@@ -169,6 +169,10 @@ bond_records_and_prints_bond_reset:
     r6 = L01c26890
     r0 = b[r6+60] (u)
     if (r0 == 0) goto L0200feec
+; HyperRig MINI, product option: the Bluetooth MIDI controllers that are let in again are forgotten too (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    call hyperrig_ble_midi_forget
+.endif
     r0 = 1
     b[r6+61] = r0
     r1 = 1

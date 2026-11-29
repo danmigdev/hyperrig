@@ -33,10 +33,11 @@ import effects_reference as reference  # noqa: E402
 
 FIRST, PARAMETERS, MEMORY, STATE, SAMPLES, HEAP = 40, 70, 84, 288, block.SAMPLES, block.HEAP
 CLOCK = ('L01c1f7f0', 20)
+TEMPO = ('L01c1f7f0', 12)                   # the tap tempo, in tenths of a beat a minute
 NAMES = list(reference.EFFECTS)
-COSTS = {'octaver': 8000, 'swell': 4000, 'reverse': 6500, 'ensemble': 6000, 'vintage': 7200, 'glide': 12000}
-GROUPS = {'octaver': 'drive', 'swell': 'dynamics', 'reverse': 'delay', 'ensemble': 'mod', 'vintage': 'delay', 'glide': 'mod'}
-LIGHTS = {'octaver': 3, 'swell': 8, 'reverse': 5, 'ensemble': 11, 'vintage': 5, 'glide': 11}
+COSTS = {'octaver': 8000, 'swell': 4000, 'reverse': 6500, 'ensemble': 6000, 'vintage': 7200, 'glide': 12000, 'ambience': 3600, 'dual': 7400}
+GROUPS = {'octaver': 'drive', 'swell': 'dynamics', 'reverse': 'delay', 'ensemble': 'mod', 'vintage': 'delay', 'glide': 'mod', 'ambience': 'reverb', 'dual': 'delay'}
+LIGHTS = {'octaver': 3, 'swell': 8, 'reverse': 5, 'ensemble': 11, 'vintage': 5, 'glide': 11, 'ambience': 27, 'dual': 5}
 FULL, LOUDEST = 8388607, reference.LIMIT
 sim, codec = harness.sim, harness.codec
 
@@ -51,6 +52,7 @@ class Pedal(scenes.Pedal):
         self.wipe()
         self.heap = HEAP
         self.mem.write(CLOCK_AT(self), struct.pack('<I', 1000))
+        self.mem.write(self.where[TEMPO[0]] + TEMPO[1], struct.pack('<i', reference.TEMPO))
 
     def of(self, slot, offset, form):
         return struct.unpack('<' + form, self.mem.read(self.object(slot) + offset, struct.calcsize(form)))[0]
@@ -249,6 +251,25 @@ def life(build, ident, name, row):
             if out != own.run(x):
                 wrong.append([parameter, value])
     row(f'{name}: its samples are the reference\'s, with every parameter at its ends while it plays', not wrong, wrong)
+    names = [r[3] for r in rows_]
+    if 'sync' in names:                                   # the time from the tap tempo, as the application keeps it
+        k, wrong, kept = names.index('sync'), [], reference.TEMPO
+        for tempo, value in ((1500, 1), (900, 2), (2400, 5), (400, 6), (3000, 9), (0, 1)):
+            p.mem.write(p.where[TEMPO[0]] + TEMPO[1], struct.pack('<i', tempo))
+            reference.TEMPO = tempo
+            p.turn(1, k, value)
+            own.set(sync=value)
+            x = note(128 * 6, 98.0, 0.4, seed)
+            seed += 1
+            out, steps = p.play(1, x)
+            most = max(most, *steps)
+            if out != own.run(x):
+                wrong.append([tempo, value])
+        p.mem.write(p.where[TEMPO[0]] + TEMPO[1], struct.pack('<i', kept))
+        reference.TEMPO = kept
+        p.turn(1, k, rows_[k][2])
+        own.set(sync=rows_[k][2])
+        row(f'{name}: with Sync its time is a note of the tap tempo, as the reference\'s', not wrong, wrong)
     # all low, all high
     wrong = []
     for which in (0, 1):

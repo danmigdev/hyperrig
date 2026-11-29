@@ -461,12 +461,13 @@ assert.equal(hrKnobNearest('loud',0,10,v=>v+' %'),null);
         self.assertIn('hrKnobType(vt, set, min, max, unit)', self.page)
 
     def test_the_stage_view_for_two_metres(self):
-        """The stage view (app/mini/product-stage.js): in the page, the layout as Footswitches names it, and the bank it shows."""
+        """The stage view (app/mini/product-stage.js): in the page, the layout as Footswitches names it, the bank it shows, and the bytes of the
+        rows the player set up (TILES): made and read back, and refused when they are not right."""
         for text in ('<script src="product-stage.js"></script>', '<link rel="stylesheet" href="product-stage.css">'):
             self.assertIn(text, self.page)
         node(r"""
 const assert=require('assert/strict'), vm=require('vm'), src=JSON.parse(require('fs').readFileSync(0,'utf8')).src;
-const ctx={window:{addEventListener(){}}, PRESETS_PER_BANK:3, S:{fm:null}, curPreset:-1, fsLay:2};
+const ctx={window:{addEventListener(){}}, setInterval(){}, PRESETS_PER_BANK:3, PRESET_N:30, S:{fm:null}, curPreset:-1, fsLay:2};
 vm.createContext(ctx); vm.runInContext(src, ctx);
 const lay=k=>{ ctx.hrSetup=()=>k; return vm.runInContext('hrStLayout()', ctx); };
 assert.deepEqual(['factory','live','stomps','snaps','kept'].map(lay), ['presets','live','stomp','scenes','custom']);
@@ -477,19 +478,35 @@ assert.equal(bank('stomps',{bank:4},13,null),4,'otherwise the bank of the preset
 assert.equal(bank('stomps',null,-1,null),0);
 assert.equal(bank('stomps',null,29,null),9,'ten banks');
 assert.equal(bank('stomps',null,29,6),6,'the one chosen in the stage view');
+const run=c=>vm.runInContext(c, ctx), hex=rows=>run('hrStRowsHex('+JSON.stringify(rows)+')'), parse=h=>run('hrStRowsParse('+JSON.stringify(h)+')');
+const rows=[{kind:3,items:[0,5,29]},{kind:5,items:[[9,0,255],[1,2,255],[2,4,1],[8,3,1]]}];
+assert.equal(hex(rows),'010303'+'00051d'+'0504'+'0900ff'+'0102ff'+'020401'+'080301');
+assert.deepEqual(JSON.parse(JSON.stringify(parse(hex(rows)))),rows,'read back as made');
+assert.equal(run('hrStTilesHex(null)'),'','none kept: the rows of the start');
+assert.equal(run('hrStTilesHex(hrStDefault())'),'','the rows of the start are not kept');
+assert.equal(run('hrStTilesHex('+JSON.stringify(rows)+')'),hex(rows));
+assert.equal(hex([{kind:6,items:[]},{kind:5,items:Array(8).fill([7,0,255])}]).length,2*(1+2+2+24),'eight tiles: 29 bytes');
+for(const k of [1,2,4]) assert.equal(parse('01'+('0'+k)+'00'+('0'+k)+'00'),null,'kind '+k+' in both rows');
+for(const h of ['','0','02020001'+'00','0102000100ff','010200','0107000100','0103011e0100','010309'+'00'.repeat(9)+'0100','0105010000ff0100','01050109'+'0000','0102010000'+'0100','010200010001'])
+  assert.equal(parse(h),null,'not right: '+h);
+assert.equal(run('hrStTilesParse(["TILES none"])'),'');
+assert.equal(run('hrStTilesParse(["TILES 0102000100"])'),'0102000100');
+assert.equal(run('hrStTilesParse(["TILES 010"])'),null);
+assert.equal(run('hrStTilesParse(["ERR x"])'),null);
 """, {'src': (ROOT / 'app/mini/product-stage.js').read_text(encoding='utf-8')})
 
     def test_ramps_are_permitted_for_the_long_press_and_the_tap_of_this_build(self):
         node(HEAD + r'''
 HyperRigMini.acceptPong(input.pong,'usb-cdc');
 assert.equal(allowed('RAMP'),true);
-const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255','FSA 1 1 13 23 0','FSA 2 1 13 3 255','RAMP ='+'97'.repeat(18),'PAIRS ='+'0400ff0900ff0300ff080200','PAIRS ='+'00'.repeat(12),'MAP last','PREC 0 head','PREC 29','PREC 5 begin 1490 0a1b2c3d','PREC 5 +00ff','PREC 5 end','MAP 0 =02001eff14020000','MAP 23 ='+'00'.repeat(8)];
+const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255','FSA 1 1 13 23 0','FSA 2 1 13 3 255','RAMP ='+'97'.repeat(18),'PAIRS ='+'0400ff0900ff0300ff080200','PAIRS ='+'00'.repeat(12),'MAP last','PREC 0 head','PREC 29','PREC 5 begin 1490 0a1b2c3d','PREC 5 +00ff','PREC 5 end','MAP 0 =02001eff14020000','MAP 23 ='+'00'.repeat(8),'TILES =','TILES =0103030005','TILES ='+'ab'.repeat(64)];
 assert.equal(allowed('MAP'),true,'a read of the map, as other reads');
+assert.equal(allowed('TILES'),true,'a read of the rows of the stage view, as other reads');
 for(const c of right) assert.equal(allowed(c),false,'before HRID: '+c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
 for(const c of right) assert.equal(allowed(c),true,c);
 assert.equal(allowed('FSA 0 1 4 0 255'),true,'the other actions as before');
-for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 0 2 13 0 255','FSA 0 1 14 0 255','FSA 3 1 99 0 255','PAIRS ='+'0b'+'00'.repeat(11),'PAIRS =00','PAIRS x','MAP 24 ='+'00'.repeat(8),'MAP 0 =00','MAP 0 '+'00'.repeat(8),'MAP lastx','PREC 30 head','PREC 31','PREC 5 begin 1490 xyz','PREC 5 +0','PREC 5 +'+'00'.repeat(65),'RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x']) assert.equal(allowed(c),false,c);
+for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 0 2 13 0 255','FSA 0 1 14 0 255','FSA 3 1 99 0 255','PAIRS ='+'0b'+'00'.repeat(11),'PAIRS =00','PAIRS x','MAP 24 ='+'00'.repeat(8),'MAP 0 =00','MAP 0 '+'00'.repeat(8),'MAP lastx','PREC 30 head','PREC 31','PREC 5 begin 1490 xyz','PREC 5 +0','PREC 5 +'+'00'.repeat(65),'RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x','TILES =0','TILES ='+'ab'.repeat(65),'TILES =AB','TILES x','TILES = 01','TILES =01 ']) assert.equal(allowed(c),false,c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
 for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
 ''', self.payload())

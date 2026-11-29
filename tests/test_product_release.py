@@ -89,13 +89,26 @@ class Release(unittest.TestCase):
         with zipfile.ZipFile(self.out / 'one.zip') as z:
             self.assertEqual({n: z.read(n) for n in z.namelist()}, files)
 
-    def made(self, extra=None, image=b'image', carried=b'image'):
+    PAGES = {'tank-mini.html': b'<!doctype html>', 'product-backup.js': b'// code'}
+
+    def editor(self, pages=None, area=b'image', version='0.2.0', more=None, changed=None):
+        """An editor archive as finish makes it: the bundle under editor/, its record naming each file."""
+        files = {**{f'editor/web/{n}': v for n, v in (pages or self.PAGES).items()},
+                 **{f'editor/{n}': b'n' for n in ('NOTICE.md', 'LICENSE.md', 'THIRD_PARTY_LICENSES.md')}}
+        meta = {'kind': 'k', 'area': {'area_sha256': release.sha(area), 'product': {'version': version}},
+                'files': {n: release.sha(v) for n, v in files.items()}}
+        return {'README.txt': b'r', 'editor/bundle.json': json.dumps(meta).encode(),
+                **{f'editor/{n}': v for n, v in files.items()}, **(changed or {}), **(more or {})}
+
+    def made(self, extra=None, image=b'image', carried=b'image', editor=None):
         out = self.out / 'release'
         out.mkdir()
         inside = 'HyperRig/resources/app/installer/firmware/'
-        program = {inside + 'image.bin': carried, inside + 'stage-package.bin': b'loader', 'HyperRig/licenses/NOTICE.md': b'n', **(extra or {})}
+        program = {inside + 'image.bin': carried, inside + 'stage-package.bin': b'loader', 'HyperRig/licenses/NOTICE.md': b'n',
+                   **{f'HyperRig/resources/app/editor/web/{n}': v for n, v in self.PAGES.items()}, **(extra or {})}
         release.archive(out / 'HyperRig-0.2.0-Windows-x64.zip', program)
         release.archive(out / 'HyperRig-0.2.0-firmware.zip', {'firmware/hyperrig-mini.app-area.bin': image, 'loader/stage-package.bin': b'loader', 'licenses/NOTICE.md': b'n'})
+        release.archive(out / 'HyperRig-0.2.0-editor.zip', editor or self.editor())
         about = {'version': '0.2.0', 'commit': 'c' * 40, 'firmware': {}, 'area_sha256': release.sha(b'image'), 'loader_package_sha256': release.sha(b'loader'),
                  'artifacts': {p.name: {'sha256': release.sha(p.read_bytes()), 'bytes': p.stat().st_size} for p in out.glob('*.zip')}}
         (out / 'provenance.json').write_text(json.dumps(about), encoding='ascii')
@@ -130,7 +143,7 @@ class Release(unittest.TestCase):
     def test_the_checksums_name_what_is_attached(self):
         out = self.made()
         (out / 'NOTES.md').write_bytes(b'the text of the page')
-        self.assertEqual(release.attached(out), ['HyperRig-0.2.0-Windows-x64.zip', 'HyperRig-0.2.0-firmware.zip', 'provenance.json'])
+        self.assertEqual(release.attached(out), ['HyperRig-0.2.0-Windows-x64.zip', 'HyperRig-0.2.0-editor.zip', 'HyperRig-0.2.0-firmware.zip', 'provenance.json'])
         self.assertEqual(release.verify(out)['result'], 'pass')
         (out / 'more.txt').write_bytes(b'x')
         with self.assertRaisesRegex(ValueError, 'checksums'):
@@ -155,6 +168,28 @@ class Release(unittest.TestCase):
             self.assertTrue(release.shippable(name), name)
         for name in ('HyperRig/pedal-backup.json', 'HyperRig/backups/area.bin', 'HyperRig/Backup.BIN', 'HyperRig/logs/editor.jsonl', 'HyperRig/run.log', 'HyperRig/../x', 'HyperRig/a.pfx'):
             self.assertFalse(release.shippable(name), name)
+
+    def test_the_editor_archive_is_the_bundle_of_the_program(self):
+        def refused(message, editor=None, extra=None):
+            for p in self.out.glob('release/*'):
+                p.unlink()
+            if (self.out / 'release').exists():
+                (self.out / 'release').rmdir()
+            with self.assertRaisesRegex(ValueError, message):
+                release.verify(self.made(extra, editor=editor))
+        refused('not its bundle', self.editor(changed={'editor/editor/web/tank-mini.html': b'<!doctype html> changed'}))
+        refused('not its bundle', self.editor(more={'editor/editor/web/more.js': b'x'}))
+        refused('another firmware', self.editor(area=b'other'))
+        refused('another firmware', self.editor(version='0.2.1'))
+        refused('not the editor of the program', self.editor(pages={**self.PAGES, 'tank-mini.html': b'<!doctype html> other'}))
+        refused('not the editor of the program', extra={'HyperRig/resources/app/editor/web/more.js': b'x'})
+        refused('must not be shipped', self.editor(more={'editor/pedal-backup.json': b'x'}))
+        notices = self.editor()
+        del notices['editor/editor/NOTICE.md']
+        meta = json.loads(notices['editor/bundle.json'])
+        del meta['files']['editor/NOTICE.md']
+        notices['editor/bundle.json'] = json.dumps(meta).encode()
+        refused("notices are missing", notices)
 
     def test_the_notice_names_the_licences_of_the_firmware_archive(self):
         notice = (ROOT / 'release/NOTICE.md').read_text(encoding='utf-8')

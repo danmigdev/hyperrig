@@ -1,5 +1,5 @@
 {
-  "labels": { "down1": "Octave -1", "down2": "Octave -2", "up": "Octave +1", "bend": "Bend" },
+  "labels": { "down1": "Octave -1", "down2": "Octave -2", "up": "Octave +1", "bend": "Bend", "decay": "Decay", "ratio": "Ratio", "duck": "Duck" },
   "effects": {
     "octaver": {
       "name": "Octaver",
@@ -68,6 +68,29 @@
         "interval": "Interval: where the voice goes at full bend, up to two octaves up or down.",
         "bend_pct": "Bend: how far along the way the voice is, 0 being the note that is played. A footswitch's ramp or a MIDI controller moves it.",
         "mezcla_pct": "Mix: 100 is the voice alone, so the bend is all that is heard. Lower, the guitar plays beside it, and at rest only the guitar is heard."
+      }
+    },
+    "ambience": {
+      "name": "Ambience",
+      "colour": "#5fa3d9",
+      "icon": "<path d=\"M4 20V9.500L12 4l8 5.500V20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M9 15.500a3 3 0 0 1 6 0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.700\" opacity=\".75\"/><path d=\"M6.500 19a5.500 5.500 0 0 1 11 0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.500\" opacity=\".5\"/>",
+      "tips": {
+        "decay_pct": "Decay: how long the room rings on, from a small room at 0 to some two seconds at 100.",
+        "tono_pct": "Tone: how bright the room is. Lower, it grows darker as it rings.",
+        "mezcla_pct": "Mix: up to 50 the room comes in, from there the guitar goes out."
+      }
+    },
+    "dual": {
+      "name": "Dual Delay",
+      "colour": "#e0a84f",
+      "icon": "<path d=\"M4 17V7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\"/><path d=\"M11 15.500v-7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" opacity=\".75\"/><path d=\"M15 14.500v-5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" opacity=\".75\"/><path d=\"M20 13.500v-3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.800\" stroke-linecap=\"round\" opacity=\".5\"/>",
+      "tips": {
+        "tiempo_ms": "Time: when the second repeat comes, with Sync free.",
+        "ratio_pct": "Ratio: when the first repeat comes, as a part of the time. 75 is a dotted eighth against a quarter, 50 an eighth.",
+        "realim_pct": "Feedback: more repeats, of the second one.",
+        "duck_pct": "Duck: how far the repeats go down while you play. They come up when you rest.",
+        "mezcla_pct": "Mix: up to 50 the repeats come in, from there the guitar goes out.",
+        "sync": "Sync: the time as a note of the tap tempo, in place of Time. Free is the Time knob."
       }
     }
   }

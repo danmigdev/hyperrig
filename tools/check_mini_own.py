@@ -3,7 +3,7 @@ opened.
 
 The application's code runs from the bytes of a built firmware: the preset store's write (preset_storage_preparation_preset_write) with
 HyperRig's hook, the loader's start, the store's answer whether a preset is there, the bank step of the factory layout, GSAVE's keep,
-and the console word OWN. The flash under the store is the one record of tools/check_mini_scenes.py: what the store writes is what it
+the console words OWN and TILES (the stage view's rows, section T). The flash under the store is the one record of tools/check_mini_scenes.py: what the store writes is what it
 reads back. Nothing of this is a hardware test.
 
 Usage, from the repository root:
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import check_mini_scenes as scenes  # noqa: E402
 
-TAG, HEAD, OWN, ADDR = 0x51474B54, 40, 30, 0xBF000
+TAG, HEAD, OWN, ADDR, PUT = 0x51474B54, 40, 30, 0xBF000, 0x01C74800
 SECTIONS = b'HRS1\x01' + b'P\x0c\x00' + bytes(12) + b'M\xc0\x00' + bytes(192)      # the tag, the version, the pairs of Custom and MIDI's map (none)
 LENGTH = len(SECTIONS)
 A, B, C = 0, 1, 2
@@ -135,6 +135,84 @@ def check(build):
     result = p5.run('hyperrig_settings_keep')
     row('GSAVE keeps HyperRig\'s record as well', result == 0 and p5.written is not None and p5.written[HEAD:HEAD + 4] == b'HRS1',
         [result, (p5.written or b'')[:48].hex()])
+
+    # the stage view's rows: the editor's bytes, section T after the map; none, the record as before them
+    hx = '0103030005' + '1d' + '0502' + '0900ff' + '0102ff'   # a setlist of 1A, 2C, 10C above; a tuner and scene 3 below
+    t1 = scenes.Pedal(build)
+    t1.stored = None
+    first = t1.say('TILES')
+    row('TILES: none at first', first == ['TILES none'], first)
+    made = t1.say('TILES =' + hx)
+    row('TILES =: the bytes are taken as they are, and said back', made == ['TILES ' + hx], made)
+    wrong = {w: t1.say('TILES ' + w) for w in ('=' + hx[:-1], '=' + hx[:-2] + 'zz', '=' + hx.upper(), '=' + '00' * 65, '=' + hx + ' ')}
+    row('a wrong form changes nothing: an odd count, a digit that is not hex, capitals, more than 64 bytes, a space after',
+        all(v == ['TILES ' + hx] for v in wrong.values()), wrong)
+    most = t1.say('TILES =' + 'a5' * 64)
+    row('64 bytes are taken', most == ['TILES ' + 'a5' * 64], most)
+    t1.say('TILES =' + hx)
+    t1.written = None
+    kept = own_line(t1, 'OWN keep')
+    w = t1.written or b''
+    n = len(hx) // 2
+    row('OWN keep: the tiles after the map, as section T', kept == [1, LENGTH + 3 + n, 1, 0]
+        and w[HEAD:HEAD + LENGTH + 3 + n] == SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx), [kept, w[HEAD + LENGTH:HEAD + LENGTH + 40].hex()])
+    t2 = scenes.Pedal(build)
+    t2.stored = w
+    back = t2.say('TILES')
+    row('read again at the start of another run', back == ['TILES ' + hx], back)
+    cleared = t2.say('TILES =')
+    t2.written = None
+    kept = own_line(t2, 'OWN keep')
+    w2 = t2.written or b''
+    row('TILES = clears them; the record kept then has no section T, the same bytes as before the tiles',
+        cleared == ['TILES none'] and kept == [1, LENGTH, 1, 0] and len(w2) >= HEAD + LENGTH
+        and struct.unpack_from('<I', w2, 4)[0] == LENGTH and w2[HEAD:HEAD + LENGTH] == SECTIONS, [cleared, kept, w2[4:8].hex()])
+
+    # the Bluetooth MIDI controllers (ble_midi.c), section C: written by the pedal itself into the record as it was kept
+    two = bytes([0, 0xfc, 0xe3, 0x59, 0xa9, 0x68, 0xf0, 1, 0x11, 0x22, 0x33, 0x44, 0x55, 0xc6])
+    c1 = scenes.Pedal(build)
+    c1.stored = w                                         # the record with the tiles, as kept above
+    c1.say('TILES =' + 'ee' * 4)                          # changed and not saved: not written with the controllers
+    c1.mem.write(PUT, two)
+    c1.written = None
+    result = c1.run('hyperrig_own_section_keep', ord('C'), PUT, len(two))
+    w3 = c1.written or b''
+    length = struct.unpack_from('<I', w3, 4)[0] if len(w3) >= 8 else 0
+    with_c = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + b'C' + bytes([len(two), 0]) + two
+    row('the controllers go into the record as it was kept, as section C after the others; what was changed and not saved stays out',
+        result == 0 and length == len(with_c) and w3[HEAD:HEAD + length] == with_c and struct.unpack_from('<I', w3, 8)[0] == zlib.crc32(with_c),
+        [result, w3[HEAD + LENGTH:HEAD + length].hex()])
+    c1.written = None
+    same = c1.run('hyperrig_own_section_keep', ord('C'), PUT, len(two))
+    row('the same controllers again: nothing is written', same == 0 and c1.written is None, [same, c1.written])
+    c2 = scenes.Pedal(build)
+    c2.stored = w3
+    c2.mem.write(PUT, two[7:])
+    c2.written = None
+    c2.run('hyperrig_own_section_keep', ord('C'), PUT, 7)
+    w4 = c2.written or b''
+    one = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + b'C' + bytes([7, 0]) + two[7:]
+    row('read at the start of another run, and written anew in the place of the old section', w4[HEAD:HEAD + len(one)] == one
+        and struct.unpack_from('<I', w4, 4)[0] == len(one), w4[HEAD + LENGTH:HEAD + LENGTH + 40].hex())
+    c2.written = None
+    c2.run('hyperrig_own_section_keep', ord('C'), PUT, 0)
+    w5 = c2.written or b''
+    row('none: the record has no section C, the same bytes as before the controllers', w5[4:8] == w[4:8] and w5[HEAD:HEAD + len(with_c) - 17] ==
+        w[HEAD:HEAD + len(with_c) - 17], [w5[4:8].hex(), w[4:8].hex()])
+    c3 = scenes.Pedal(build)
+    c3.stored = None
+    c3.mem.write(PUT, two)
+    c3.written = None
+    none = c3.run('hyperrig_own_section_keep', ord('C'), PUT, len(two)) & 0xFFFFFFFF
+    row('without a record of HyperRig\'s in 11A nothing is written, and the next GSAVE takes them (-91)', none == (-91) & 0xFFFFFFFF and
+        c3.written is None, [none, c3.written])
+    c4 = scenes.Pedal(build)
+    c4.stored = w3
+    c4.say('TILES =' + 'ab' * 3)
+    c4.written = None
+    own_line(c4, 'OWN keep')
+    w6 = c4.written or b''
+    row('GSAVE keeps the controllers that were read, as section C', w6[HEAD:].find(b'C' + bytes([len(two), 0]) + two) > 0, w6[HEAD:HEAD + 260].hex())
 
     # presets of before in 11A and 11B: moved into free slots before the record is written
 

@@ -49,7 +49,8 @@ has 128 added switches its block on while it moves (`ramp.c`).
 
 11A, the store's preset 30 (counted from 0), is HyperRig's own record (`own.c`): the store's own head and checksum, a payload that starts with
 `HRS1` and a version, then sections of a letter, a length of two bytes and the bytes: `P` the pairs of Custom (12
-bytes), `M` your own MIDI messages (192). `GSAVE` writes it, only when it changed; the loader, the store's list and
+bytes), `M` your own MIDI messages (192), `T` the stage view's rows (`TILES`, the editor's bytes as they came, up to 64;
+the firmware does not read them, and a record without rows has no `T`). `GSAVE` writes it, only when it changed; the loader, the store's list and
 the switches leave 30 and 31 alone (`preset_loader_load` and `preset_storage_available` refuse them, the banks end
 at ten), and a write of either by anything else is refused. The first `GSAVE` moves a preset that was in 11A or 11B
 into the first free slot, with its name and scenes, and empties 11B; with no free slot nothing is written over, and

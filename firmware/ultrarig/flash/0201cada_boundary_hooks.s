@@ -15,11 +15,21 @@ boundary_hooks_sm_handler:
     r5 = L01c26890
     if (r0 == 223) goto L0201cb3c
     if (r0 != 208) goto L0201cb76
+; HyperRig MINI, product option: a Bluetooth MIDI controller that pairs at every connection and was let in before is let pair again
+; outside the minute, as when nobody is bonded; its link is for MIDI only (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    r6 = r3
+.endif
     r1 = 2
     r0 = r3
     call L0204cb74  ; @call.xl
     r4 = r0
     call L0204cb82  ; @call.xl
+.if MINI_PRODUCT
+    r1 = r0
+    r0 = r6
+    call hyperrig_ble_midi_pairing
+.endif
     r3 = r0
     call storage_coordination_irq_enter  ; @call.xl
     csync

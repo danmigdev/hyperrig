@@ -70,6 +70,9 @@ int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms);        
 void hyperrig_map_heard(const uint8_t *m);
 void hyperrig_map_tell(void);
 void hyperrig_map_forget(void);
+int hyperrig_ble_midi_listening(void);                                             /* ble_midi.c */
+int hyperrig_ble_midi_room(void);
+unsigned hyperrig_ble_midi_send(const uint8_t *events, unsigned bytes, uint32_t ms);
 
 static struct {
     uint8_t clock, in, out;                               /* in: 0 all channels, 1 to 16, OFF; out: 1 to 16, OFF */
@@ -100,6 +103,7 @@ static struct {
     int8_t whole;                                         /* the place of the next block of the whole state to tell, or -1 */
 } now;
 static uint32_t volume = UNITY;
+static uint8_t air;                                       /* a link over Bluetooth listens, in this turn (ble_midi.c) */
 
 static struct {
     uint32_t last, ms, ticks;
@@ -181,7 +185,7 @@ static void tell(void)
     const struct view *was = &now.seen;
     unsigned i, moved;
     look(&v);
-    now.free = is_free();
+    now.free = (state() != PORT_ON || is_free()) && (!air || hyperrig_ble_midi_room());
     now.build = 0;
     moved = v.preset != was->preset || v.scene != was->scene || v.bypass != was->bypass;
     if (moved)
@@ -226,7 +230,10 @@ static void tell(void)
         now.last = now.build;
         now.out += now.build;
         now.sent = now.ms;
-        transmit(4 * now.build);
+        if (state() == PORT_ON)
+            transmit(4 * now.build);
+        if (air)
+            hyperrig_ble_midi_send(sending, 4 * now.build, now.ms);
     }
 }
 
@@ -409,11 +416,15 @@ void hyperrig_midi_turn(uint32_t ms)
 {
     now.ms = ms;
     port_turn(ms);
-    if (state() != PORT_ON) {
+    air = hyperrig_ble_midi_listening();
+    if (air == 2)
+        now.looked = 0;                                   /* a link that has just subscribed: the whole state, as for a device that came */
+    if (state() != PORT_ON && !air) {
         now.looked = 0;                                   /* nobody to tell, and nothing to look for */
-        return;
-    }
-    tell();                                               /* before what came in is done: the player's own change of this turn is the player's */
+        if (row.in == row.out)
+            return;                                       /* nor anything that came another way */
+    } else
+        tell();                                           /* before what came in is done: the player's own change of this turn is the player's */
     if (!*(volatile uint32_t *)(L01c26890 + S_ENGINE))
         return;                                           /* the engine is off: it waits, as the switches do */
     now.budget = A_TURN;
@@ -428,7 +439,8 @@ void hyperrig_midi_turn(uint32_t ms)
             ++row.out;
     }
     load();
-    take();                                               /* one that waited for room */
+    if (state() == PORT_ON)
+        take();                                           /* one that waited for room */
 }
 
 /* The volume of MIDI's controller, from 0 to 127. */

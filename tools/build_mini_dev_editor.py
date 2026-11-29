@@ -48,7 +48,7 @@ FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'S
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
          'SNAPNAME', 'SNAPDEL', 'FSA', 'FSMODE', 'FSPRESS', 'FSLED', 'LEDCFG', 'FSDO', 'GSAVE']    # of app/mini/mini-dev-rules.js
 PRODUCT_ADDED = ['KNOB', 'IRBEGIN', 'IRB', 'IREND', 'ISAVE', 'ILOAD', 'IDEL', 'IREAD', 'FXIR',
-                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC']
+                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES']
 CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB']      # of a product build: not over Bluetooth, the firmware keeps them to the cable
 RULES = ROOT / 'app/mini/mini-dev-rules.js'
 PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the sizes of the controls, and the size of everything;
@@ -368,6 +368,11 @@ PRODUCT_PAGE += [
     ('`Scene ${k + 1} is ready, but there is no preset yet: save the preset to a slot in the list so it stays on the pedal.`, "warn");',
      '`Scene ${k + 1} added. Save the preset to keep it.`, "info");'),
     ('`Saved to scene ${k0 + 1} of preset ${slotTxt(curPreset)}.`', '`Saved to ${slotTxt(curPreset)}, scene ${k0 + 1}.`'),
+    # The preset that was saved, as it was when the save began: another may be the current one by the end (a controller over MIDI).
+    ('  toast(how === "all" ? `Saved to scenes ${list(valid)} of preset ${slotTxt(curPreset)}.` : how === "one" ? `Saved to ${slotTxt(curPreset)}, '
+     'scene ${k0 + 1}.` : `Saved preset ${slotTxt(curPreset)}.`, "ok");',
+     '  toast(how === "all" ? `Saved to scenes ${list(valid)} of preset ${slotTxt(pre0)}.` : how === "one" ? `Saved to ${slotTxt(pre0)}, '
+     'scene ${k0 + 1}.` : `Saved preset ${slotTxt(pre0)}.`, "ok");'),
     (': "No preset";', ': S.connected ? "New preset" : "No preset";'),
     ('${LANG === "es" ? "empty" : "empty"}', '+ add'),
     ('T("Empty. Click to save here.")', 'T("Click to add this scene, with the sound as it is now.")'),
@@ -494,10 +499,10 @@ PRODUCT_PAGE += [
 ]
 # MIDI is a setting of the pedal as the others are (app/mini/product-midi.js): read with them, changed at once, kept by Save to pedal, put back when it is not.
 PRODUCT_PAGE += [
-    ('const GD_LIVE = /^(GEQ \\d|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|'),
-    ('function gdLinesG() {\n  const L = [];', 'function gdLinesG() {\n  const L = [...(typeof hrMidiLines === "function" ? hrMidiLines() : []), ...(typeof hrRampLines === "function" ? hrRampLines() : []), ...(typeof hrPairsLines === "function" ? hrPairsLines() : []), ...(typeof hrMapLines === "function" ? hrMapLines() : [])];'),
+    ('const GD_LIVE = /^(GEQ \\d|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|'),
+    ('function gdLinesG() {\n  const L = [];', 'function gdLinesG() {\n  const L = [...(typeof hrMidiLines === "function" ? hrMidiLines() : []), ...(typeof hrRampLines === "function" ? hrRampLines() : []), ...(typeof hrPairsLines === "function" ? hrPairsLines() : []), ...(typeof hrMapLines === "function" ? hrMapLines() : []), ...(typeof hrTilesLines === "function" ? hrTilesLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();',
-     '  if (typeof hrMidiSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrMidiSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
+     '  if (typeof hrMidiSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrMidiSay("").catch(() => null);\n  if (typeof hrStRowsLoad === "function" && S.connected && !DEMO && !hrOther.kind) await hrStRowsLoad(true);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
 # A ramp of a switch (app/mini/product-ramp.js, firmware mini/product/ramp.c): action 11 while it is held, for the long press only; 12 on and off, for the tap
 # only; both with the switch's own pickers. Action 13, for the long press only: a block on while the switch is held, chosen as Toggle block chooses it.
@@ -667,6 +672,12 @@ PRODUCT_PAGE += [
     ('    this.closing = true; this.dev = null; this.rxc = null;\n',
      '    const hrRx = this.rxc; this.closing = true; this.dev = null; this.rxc = null;\n'
      '    if (!B && hrRx && typeof hrBye === "function") await hrBye(hrRx, this.q);\n'),
+    # The pedal advertises the MIDI service's UUID in place of the editor's (mini/product/ble_midi.c): the page finds it by its name, as
+    # the program then picks it (app/desktop/rules.js, isAirPedal), and an older HyperRig by the editor's service as before.
+    ('await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS.svc] }] });',
+     'await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: "HyperRig" }, { services: [NUS.svc] }], optionalServices: [NUS.svc] });'),
+    ('return plat === "ios" ? { services: [svc], optionalServices: [svc] } : { namePrefix: "HyperRig", optionalServices: [svc], scanMode: 2 };',
+     'return plat === "ios" ? { namePrefix: "HyperRig", optionalServices: [svc] } : { namePrefix: "HyperRig", optionalServices: [svc], scanMode: 2 };'),
     # The request to connect is one packet and may be lost: the browser then says at once that the link is gone. The page tries again
     # (product-ui.js, hrAirOpen), and when that does not help either it does not blame another program.
     ('      const s = await (await d.gatt.connect()).getPrimaryService(NUS.svc);\n',

@@ -83,12 +83,24 @@ L0205443e:
     r0 = L0205460a
     r1 = 4
     call L0204d6e8  ; @call.xl
+; HyperRig MINI, product option: the attribute server gets HyperRig's table (the application's fifteen attributes as they are, then
+; the MIDI service at 16 to 19) and its two callbacks, which do the MIDI service and give every other handle to the application's
+; (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    r0 = hyperrig_att_table
+    [r3+16] = r0
+    r0 = hyperrig_att_read
+    [r3+20] = r0
+    r0 = hyperrig_att_write
+    [r3+24] = r0
+.else
     r0 = L02035224
     [r3+16] = r0
     r0 = att_read_att_read
     [r3+20] = r0
     r0 = boundary_hooks_att_write
     [r3+24] = r0
+.endif
     {pc, r4} = [sp++]
 L02054494:
     r0 = L01c21c58

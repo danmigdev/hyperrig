@@ -16,6 +16,7 @@ fetch downloads what is missing and checks it; a part that is there is checked t
 GitHub's gh from the draft release that keeps it. finish makes
     HyperRig-X.Y.Z-Windows-x64.zip   the program: editor, installer, firmware and loader in it, with HyperRig's platform on Patchstorage
     HyperRig-X.Y.Z-firmware.zip      the firmware and the loader by themselves, with their records and licences
+    HyperRig-X.Y.Z-editor.zip        the editor's checked bundle, the one in the program: what tools/build_android_editor.py takes
     provenance.json, SHA256SUMS, NOTES.md
 draft puts them into a draft release of GitHub, which nobody sees until a person publishes it, and runs only in the workflow.
 """
@@ -152,11 +153,12 @@ def fetch_electron():
     return desktop.ELECTRON['version']
 
 
-def fetch(editor_base=None, electron=True):
+def fetch(editor_base=None, electron=True, base=True):
     lock = json.loads(LOCK.read_bytes())
     out = {'toolchain': fetch_toolchain(lock)}
     out.update({path: fetch_repository(path, pin) for path, pin in lock['repositories'].items()})
-    out['editor_base'] = fetch_editor_base(lock, editor_base)
+    if base:                                              # the checks of the firmware and the loader do without it
+        out['editor_base'] = fetch_editor_base(lock, editor_base)
     if electron:
         out['electron'] = fetch_electron()
     return out
@@ -235,6 +237,20 @@ Build {build}, commit {commit}.
 '''
 
 
+EDITOR_README = '''HyperRig {version}: the editor's files, as checked for this release.
+
+They are the editor inside HyperRig-{version}-Windows-x64.zip, byte for byte, with the record of the bundle
+(editor/bundle.json: every file and its SHA-256). Most people want the program instead.
+
+To build the Android editor from them, from a clone of the repository at v{version}:
+    python tools/build_android_editor.py --bundle PATH/editor --output build/android-editor
+
+editor/editor/NOTICE.md, LICENSE.md, THIRD_PARTY_LICENSES.md   the notices and licences; noncommercial use only
+
+Firmware build {build}, commit {commit}.
+'''
+
+
 def changes(version, text=None):
     """What is new in a version: its section of docs/CHANGES.md, which a release must have."""
     text = (ROOT / 'docs/CHANGES.md').read_text(encoding='utf-8') if text is None else text
@@ -263,6 +279,7 @@ def notes(about):
             'copy. It was tried on one TANK-MINI. The program is not signed: Windows may ask before it starts.\n\n'
             f'- `HyperRig-{version}-Windows-x64.zip`: the program: editor, installer, firmware.\n'
             f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
+            f'- `HyperRig-{version}-editor.zip`: the editor\'s files, as in the program, to build the Android editor from; most people do not need it.\n'
             '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
             f"Noncommercial use only: [licence]({docs}/LICENSE.md), [notice]({docs}/release/NOTICE.md). Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
 
@@ -288,6 +305,10 @@ def finish(version, parts_dir, output, key=None):
              **{f'licenses/{n}': (ROOT / p).read_bytes() for n, p in LICENSES.items()},
              **{f'licenses/ultrarig/{n}': (inner / n).read_bytes() for n in ('NOTICE.md', 'THIRD_PARTY_LICENSES.md')}}
     archive(out / f'HyperRig-{version}-firmware.zip', files)
+    bundle = made / 'editor'
+    archive(out / f'HyperRig-{version}-editor.zip',
+            {'README.txt': EDITOR_README.format(version=version, build=record['product']['build_id'], commit=commit).replace('\n', '\r\n').encode(),
+             **{f'editor/{p.relative_to(bundle).as_posix()}': p.read_bytes() for p in bundle.rglob('*') if p.is_file()}})
     shutil.rmtree(out / 'program')
     (out / 'NOTES.md').write_bytes(notes(about).encode())
     about = {**about, 'kind': 'hyperrig-release', 'tone3000': bool(key), 'patchstorage': PATCHSTORAGE, 'signed': False,
@@ -323,7 +344,26 @@ def verify(output):
         for archive_names in (names, f.namelist()):
             require(all(shippable(n) for n in archive_names), 'a file that must not be shipped')
         require('HyperRig/licenses/NOTICE.md' in names and 'licenses/NOTICE.md' in f.namelist(), 'the notice is missing')
+        with zipfile.ZipFile(out / f"HyperRig-{about['version']}-editor.zip") as e:
+            editor_bundle(e, about, z)
     return {'result': 'pass', 'version': about['version'], 'commit': about['commit'], 'firmware': about['firmware'], 'artifacts': about['artifacts'], 'device_io': False}
+
+
+def editor_bundle(e, about, program):
+    """The editor's archive: its bundle whole (every file of its record, and only those, with their SHA-256), of this release's
+    firmware, with its notices, and its pages those of the program, byte for byte."""
+    require(all(shippable(n) for n in e.namelist()), 'a file that must not be shipped')
+    meta = json.loads(e.read('editor/bundle.json'))
+    held = {n[len('editor/'):] for n in e.namelist() if n.startswith('editor/')} - {'bundle.json'}
+    require(held == set(meta['files']) and all(sha(e.read('editor/' + n)) == d for n, d in meta['files'].items()), 'the editor archive is not its bundle')
+    require(meta['area']['area_sha256'] == about['area_sha256'] and (meta['area'].get('product') or {}).get('version') == about['version'],
+            'the editor is of another firmware')
+    require({'editor/editor/NOTICE.md', 'editor/editor/LICENSE.md', 'editor/editor/THIRD_PARTY_LICENSES.md'} <= set(e.namelist()),
+            "the editor's notices are missing")
+    web, inside = 'editor/web/', 'HyperRig/resources/app/editor/web/'
+    pages = {n[len(web):]: d for n, d in meta['files'].items() if n.startswith(web)}
+    shipped = {n[len(inside):]: sha(program.read(n)) for n in program.namelist() if n.startswith(inside) and not n.endswith('/')}
+    require(pages and pages == shipped, 'the editor archive is not the editor of the program')
 
 
 def draft(output):
@@ -346,6 +386,7 @@ def main(argv=None):
     one = commands.add_parser('fetch')
     one.add_argument('--editor-base', type=Path)
     one.add_argument('--no-electron', action='store_true')
+    one.add_argument('--no-editor-base', action='store_true', help="without the editor's sealed base: enough for the checks of the firmware")
     for name in ('parts', 'finish', 'verify', 'draft'):
         one = commands.add_parser(name)
         one.add_argument('--output', type=Path, required=True)
@@ -357,7 +398,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == 'fetch':
-            result = fetch(args.editor_base, not args.no_electron)
+            result = fetch(args.editor_base, not args.no_electron, not args.no_editor_base)
         elif args.command == 'parts':
             result = parts(args.version, args.output)
         elif args.command == 'finish':

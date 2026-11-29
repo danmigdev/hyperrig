@@ -2519,7 +2519,14 @@ L0201971e:
     r1 = 15000
 L0201973a:
     r0 = r13 - r0
+; HyperRig MINI, product option: a link that has subscribed to MIDI over Bluetooth is kept without the key (mini/product/ble_midi.c).
+.if MINI_PRODUCT
+    ifs (r0 < r1) goto L02019744
+    call hyperrig_ble_midi_kept
+    if (r0 == 0) goto L0201a156
+.else
     ifs (r0 >= r1) goto L0201a156
+.endif
 L02019744:
     r0 = 335
     [r14+r0<<2] = r9
