@@ -56,7 +56,6 @@ stay ([installation guide](../INSTALLATION.md#update)).
   With the builder of the Android editor, for the apps to come. Thanks to Yuri Rangel
   ([pull request #1](https://github.com/danmigdev/hyperrig/pull/1)).
 
-||||||| parent of ffa4b41 (Ambience, a light room: four lines that feed each other at a quarter of the rate)
 ## 0.6.0
 
 - **Ramp while held.** The hold of a footswitch can move a knob of a block while it is held, and
