@@ -19,7 +19,8 @@ based on UltraRig.
 - **Your footswitches.** Presets, Stomp or Scenes, or any action on each switch, and on A+B and
   B+C. A switch held can keep a block on, or move a knob up and back in the time you give it.
 - **MIDI both ways.** Over USB or Bluetooth, a controller or a program changes presets, scenes, blocks
-  and knobs, with messages of your own learnt by pressing them; what changes on the pedal is sent back.
+  and knobs, with messages of your own learnt by pressing them; what changes on the pedal is sent back
+  ([MIDI reference](docs/MIDI_REFERENCE.md)).
 - **On stage.** A stage view with tiles you can read from two metres, in rows you set up yourself,
   and Quick EQ.
 - **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of

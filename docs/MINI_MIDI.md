@@ -99,7 +99,7 @@ simulated.
 
 ## Bluetooth
 
-Nothing of this is over Bluetooth. Facts for later: the firmware has a BLE server with one service of its own (a
-serial line, 6e400001) in a table of attributes in the flash; MIDI over BLE would be a second service there
-(03b80e5a-ede8-4b33-a751-6ce34ec4c700) with one characteristic, its packets with times, and another line in the
-advertisement. The stream and everything behind it here would be the same.
+Since 0.8.0 all of this goes over Bluetooth as well: the pedal is a Bluetooth MIDI device (`ble_midi.c`), whose packets
+reach the same row and the same code, with the same settings. How it is made and checked is in
+[MINI_MIDI_TRANSPORTS.md](MINI_MIDI_TRANSPORTS.md); what a controller sends and gets, on either way, is in the
+[MIDI reference](MIDI_REFERENCE.md).

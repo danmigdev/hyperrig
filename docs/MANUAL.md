@@ -269,6 +269,9 @@ or a controller can ask for one value only (controller 20 at 3, for example). Yo
 numbers above. What one acts on is sent back when it changes on the pedal, so the controller's lights follow.
 **Save to pedal** keeps them.
 
+Every message, what the pedal sends back and when, for a controller or an app, is in the
+[MIDI reference](MIDI_REFERENCE.md).
+
 ### MIDI over Bluetooth
 
 The pedal is a Bluetooth MIDI device too: a wireless MIDI controller, or a MIDI app on a phone, a tablet or a
