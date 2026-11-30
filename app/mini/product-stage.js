@@ -211,7 +211,7 @@ function hrStFit() {
     if (!r.width || !r.height) continue;
     let size = Math.max(20, Math.min(128, Math.round(Math.min(r.height * (el.closest(".hrsthalf") ? .34 : .4), r.width * .3))));
     el.style.fontSize = size + "px";
-    while (size > 18 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) { size -= 2; el.style.fontSize = size + "px"; }
+    while (size > 18 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) { size = Math.max(18, size - 2); el.style.fontSize = size + "px"; }
   }
 }
 

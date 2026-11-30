@@ -43,6 +43,8 @@ body.st-amoled .stage .hrsttile, body.st-mono .stage .hrsttile, body.st-amoled .
 /* a name breaks between words only: a word that is too long makes the font smaller (product-stage.js, hrStFit), never a cut */
 .stage .hrfit, .stage .sttile .big { display: block; flex: 1 1 auto; min-height: 0; font: 900 64px/1 var(--fd); text-transform: uppercase; letter-spacing: .005em;
   overflow: hidden; overflow-wrap: normal; word-break: keep-all; white-space: normal; hyphens: none; }
+/* Fitting reads each new size synchronously; even the reduced-motion reset's tiny transition would expose the old metrics. */
+.stage .hrfit, .stage .hrfit *, .stage .sttile .big, .stage .sttile .big *, .stage .stname, .stage .stname * { transition: none !important; }
 .stage .hrsub { flex: none; font: 800 clamp(18px, 2.6vh, 26px)/1.1 var(--fd); color: var(--sdim); text-transform: uppercase; letter-spacing: .04em; }
 .stage .sttile .sub { font-size: clamp(18px, 2.4vh, 24px); }
 .stage .hrsttile.empty .hrfit { color: var(--sdim); }

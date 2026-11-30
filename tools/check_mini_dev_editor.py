@@ -3716,7 +3716,9 @@ def stage_rows(page, output):
         }
         sample.style.fontSize = was;
       }
-      return JSON.stringify({probe, rows: [...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id), tiles: tiles.length,
+      const header = document.getElementById("stName");
+      return JSON.stringify({probe, header_cut: header.scrollWidth > header.clientWidth + 1,
+        rows: [...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id), tiles: tiles.length,
         lines: new Set(tiles.map(t => Math.round(r(t).top))).size, smallest: Math.round(Math.min(...tiles.map(t => r(t).height))),
         narrowest: Math.round(Math.min(...tiles.map(t => r(t).width))), font: Math.min(...names.map(n => parseFloat(getComputedStyle(n).fontSize))),
         fonts: [...document.fonts].map(f => ({family: f.family, status: f.status})),
@@ -3807,14 +3809,16 @@ def stage_rows(page, output):
         require(out['escape'] == [True, True], f'Escape closes Rows and leaves the stage view open: {out["escape"]}')
         cdp.screenshot(output / 'stage-rows-near.png')
         near(False)
-        for w, h in ((1180, 820), (820, 1180)):
+        for motion, w, h in (('no-preference', 1180, 820), ('no-preference', 820, 1180), ('reduce', 1180, 820), ('reduce', 820, 1180)):
+            cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': motion}]})
             cdp.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': False})
             time.sleep(0.8)
             cdp.evaluate('stSig = ""; stRender()')
             time.sleep(0.8)
-            seen = out[f'setlist-{w}x{h}'] = json.loads(cdp.evaluate(look))
-            cdp.screenshot(output / f'stage-rows-{w}x{h}.png')
-            require(seen['rows'] == ['hrStX0', 'hrStBank'] and seen['tiles'] == 11 and seen['smallest'] >= 150 and seen['font'] >= 28 and not seen['cut'],
+            suffix = '-reduced-motion' if motion == 'reduce' else ''
+            seen = out[f'setlist-{w}x{h}{suffix}'] = json.loads(cdp.evaluate(look))
+            cdp.screenshot(output / f'stage-rows-{w}x{h}{suffix}.png')
+            require(seen['rows'] == ['hrStX0', 'hrStBank'] and seen['tiles'] == 11 and seen['smallest'] >= 150 and seen['font'] >= 28 and not seen['cut'] and not seen['header_cut'],
                     f'eight presets in a row at {w}x{h}: {seen}')
         cdp.call('Emulation.setDeviceMetricsOverride', {'width': 1180, 'height': 820, 'deviceScaleFactor': 1, 'mobile': False})
         time.sleep(0.5)
@@ -3910,6 +3914,7 @@ def stage_rows(page, output):
         out['first'] = json.loads(cdp.evaluate(shown))
         require(out['first'][-1:] == ['hrStBank'] and len(out['first']) in (1, 2), f"as at first: {out['first']}")
     finally:
+        cdp.call('Emulation.setEmulatedMedia', {'features': []})
         cdp.call('Emulation.clearDeviceMetricsOverride')
         time.sleep(0.5)
     return out

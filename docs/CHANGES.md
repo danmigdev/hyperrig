@@ -13,6 +13,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
 - **USB audio.** The pedal as a sound card over the USB cable, two channels at 48 kHz: its sound as an input of a computer or
   a phone, to record it, and what the computer plays out of the pedal, beside its own sound, to play along. Settings, **USB
   audio** ([manual](MANUAL.md#usb-audio)).
+- **Fixed:** preset names in the stage view could become too small when the computer's reduced-motion preference was enabled.
 
 ## 0.8.0
 
