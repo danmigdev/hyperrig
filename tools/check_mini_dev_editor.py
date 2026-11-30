@@ -3678,14 +3678,44 @@ def guitars(page, output):
     at once (GTR) and marked to be saved; Save to pedal; Close and Escape; nothing of it left in the settings."""
     cdp, out = page.cdp, {}
     gtr = '__pedal.gtr'
-    cdp.evaluate('typeof stageClose === "function" ? void stageClose() : document.body.classList.remove("staging")')
-    cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; void hrGtrSay("")')
+
+    def open_window():
+        cdp.evaluate(TOASTS + '.forEach(e => e.remove())')
+        page.wait(QUIET + ' && !document.fullscreenElement', 'the connected main view')
+        cdp.evaluate('document.getElementById("hrGtrBtn").scrollIntoView({block: "center", behavior: "instant"}); '
+                     'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        page.wait('(() => { const b = document.getElementById("hrGtrBtn"), r = b.getBoundingClientRect(), '
+                  'hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); '
+                  'return !b.hidden && !b.disabled && r.width > 0 && r.height > 0 && !!hit && b.contains(hit); })()', 'an unobscured GUITAR button')
+        cdp.click('#hrGtrBtn')
+        try:
+            page.wait('document.getElementById("hrGtrm").classList.contains("on") && ' + QUIET, 'the window Guitars')
+        except ValueError:
+            state = cdp.evaluate('(() => { const b = document.getElementById("hrGtrBtn"), r = b.getBoundingClientRect(), '
+                                 'hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); '
+                                 'return {connected: S.connected, busy: Pedal.busy, refreshing, txn, saving: !!saveRun, '
+                                 'fullscreen: !!document.fullscreenElement, size: [innerWidth, innerHeight], '
+                                 'button: r.toJSON(), handler: typeof b.onclick, hit: hit && [hit.id, hit.className], '
+                                 'dialogs: [...document.querySelectorAll(".modal.on, .mdlg")].map(e => e.id)}; })()')
+            raise ValueError(f'Guitars did not become ready after a physical click: {state}') from None
+
+    # stageClose does not return the exitFullscreen promise; observe it without changing the native operation.
+    cdp.evaluate('''(async () => {
+      const exit = document.exitFullscreen; let pending = Promise.resolve();
+      try {
+        if (exit) document.exitFullscreen = function (...args) { pending = exit.apply(this, args); return pending; };
+        if (typeof stageClose === "function") stageClose(); else document.body.classList.remove("staging");
+        await pending;
+      } finally { if (exit) document.exitFullscreen = exit; }
+    })()''')
+    page.wait('!stOpen && !document.fullscreenElement', 'the stage view and fullscreen closed')
+    fresh = cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; hrGtrSay("")')
+    require(fresh and fresh['active'] == -1, f'the fresh guitar state: {fresh}')
     page.wait('!document.getElementById("hrGtrBtn").hidden && !!document.getElementById("hrGtrBtn").offsetParent', 'the button GUITAR')
     out['row'] = cdp.evaluate('(b => [b.previousElementSibling && b.previousElementSibling.id, b.nextElementSibling && b.nextElementSibling.id, b.innerText.trim()])(document.getElementById("hrGtrBtn"))')
     require(out['row'][:2] == ['tunerBtn', 'fswBtn'] and out['row'][2].upper() == 'GUITAR', f"the button in the main row: {out['row']}")
     require(not cdp.evaluate('!!document.querySelector("#settings #hrGtr")'), 'the guitars are still in the settings')
-    cdp.click('#hrGtrBtn')
-    page.wait('document.getElementById("hrGtrm").classList.contains("on")', 'the window Guitars')
+    open_window()
     out['window'] = cdp.evaluate('({use: [...document.querySelectorAll("#hrGtrm .hrgtruse button")].map(b => [b.textContent, b.getAttribute("aria-checked")]), '
                                  'cards: [...document.querySelectorAll("#hrGtrm .hrgtrcard")].filter(c => !!c.offsetParent).length})')
     require(out['window'] == {'use': [['None', 'true'], ['Guitar 1', 'false'], ['Guitar 2', 'false'], ['Guitar 3', 'false'], ['Guitar 4', 'false']], 'cards': 4},
@@ -3704,12 +3734,16 @@ def guitars(page, output):
     page.wait(f'__pedal.sent.filter(c => c === "GSAVE").length === {saves + 1} && !gdDirty', 'Save to pedal')
     cdp.click('#hrGtrX')
     page.wait('!document.getElementById("hrGtrm").classList.contains("on")', 'Close')
-    cdp.click('#hrGtrBtn')
-    page.wait('document.getElementById("hrGtrm").classList.contains("on")', 'the window again')
+    open_window()
     cdp.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
     cdp.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
     page.wait('!document.getElementById("hrGtrm").classList.contains("on")', 'Escape')
-    cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; void hrGtrSay("")')
+    for _ in range(3):
+        open_window()
+        cdp.click('#hrGtrX')
+        page.wait('!document.getElementById("hrGtrm").classList.contains("on")', 'repeated Close')
+    out['reopened'] = 4
+    cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; hrGtrSay("")')
     page.wait('document.querySelector("#hrGtrBtn .hrgtrbtn-n").textContent === ""', 'none in use again')
     return out
 
