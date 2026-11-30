@@ -119,12 +119,12 @@ of a pedal, and say nothing of the sound. `check_mini_boot.py` runs the stock fi
 bootloader from the person's own copies of M-VAVE's update packages for 009 and 011, which are
 not in the repository.
 
-The picture of the editor in the README is made again from the release's editor, with the same
-simulated pedal, and put into `docs/images/` after a look; the installer's is `2-ready.png` of the
-installer's check:
+The picture of the editor in the README is made again from the release's program, with the same
+simulated pedal, so that it shows what only the program has (Browse Patchstorage), and put into
+`docs/images/` after a look; the installer's is `2-ready.png` of the installer's check:
 
 ```
-python -B tools/make_screenshots.py --bundle build/release-parts/editor --output build/screenshots
+python -B tools/make_screenshots.py --bundle build/release-parts/editor --program build/program --output build/screenshots
 ```
 
 ## On GitHub
