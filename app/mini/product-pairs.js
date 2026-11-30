@@ -3,7 +3,7 @@
  * tap and a hold, chosen as a switch's are. With none chosen the pairs do nothing, as before, and no press waits for its neighbour. Stomp and
  * Scenes keep their own pairs. Changes apply at once; Save to pedal keeps them, with the other settings of the footswitches. */
 const HR_PAIR_ACTS = [["None", 0], ["Scene…", 1], ["Preset…", 2], ["Next preset", 3], ["Previous preset", 4], ["Next scene", 5], ["Previous scene", 6],
-  ["Tap tempo", 7], ["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10]];
+  ["Tap tempo", 7], ["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10], ["Next guitar", 25]];
 const HR_PAIR_NAMES = ["A+B", "B+C"], HR_PAIR_GESTURES = ["Tap", "Held one second"];
 const hrPairs = { set: null, asked: false, busy: false };
 

@@ -187,4 +187,11 @@ L02028e38:
     r4 = r0 + r5
     call effect_setup_filter_cost
     r0 = r0 + r4
+; HyperRig MINI, product option: the ticks of the guitar profile in use and of the USB microphone, counted as the global EQ's are
+; (mini/product/hyperrig.c, hyperrig_extra_cost).
+.if MINI_PRODUCT
+    r4 = r0
+    call hyperrig_extra_cost  ; @call.xl
+    r0 = r0 + r4
+.endif
     {pc, r6-r4} = [sp++]

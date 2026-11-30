@@ -147,7 +147,7 @@ const HR_MAP_ENTRIES = 24;
 const HR_MAP_KINDS = [["Program change", 1], ["Controller", 2], ["Note", 3]];
 const HR_MAP_ACTS = [["Nothing", 0], ["Scene…", 1], ["Preset…", 2], ["Next preset", 3], ["Preset before", 4], ["Next scene", 5], ["Scene before", 6],
   ["Tap tempo", 7], ["Block on and off…", 8], ["Tuner", 9], ["Amp on and off", 10], ["Block on while held (from 64)…", 20], ["Knob of a block…", 21],
-  ["Next bank", 22], ["Bank before", 23], ["Volume", 24]];
+  ["Next bank", 22], ["Bank before", 23], ["Volume", 24], ["Next guitar", 25]];
 const hrMap = { list: null };
 
 async function hrMapRead() {

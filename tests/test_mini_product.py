@@ -67,7 +67,7 @@ class Option(unittest.TestCase):
                     self.assertTrue(any(stack), f'{path.name}: {line}')
                     used += 1
             self.assertEqual(stack, [], path.name)
-        self.assertEqual(used, 123)        # 0.8.0: the advertisement's MIDI UUID, the attribute table and its two callbacks; a controller let pair again, MIDI only, kept, forgotten
+        self.assertEqual(used, 126)        # 0.8.0: MIDI over Bluetooth (UUID, table, callbacks; controllers let pair again, MIDI only, kept, forgotten); 0.9.0: the profiles at the input and in the room for blocks, USB audio
 
     def test_the_way_to_the_loader_has_the_loaders_numbers(self):
         """STAGE looks for what the bootloader and the loader look for, writes no flash, and restarts as the stock firmware does."""

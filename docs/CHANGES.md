@@ -4,6 +4,16 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 0.9.0
+
+- **Guitar profiles.** Up to four, in a window of their own: **GUITAR** in the main row, with the name of the one in use. For
+  each guitar an offset of the input, measured, a low cut and an input gate, for every preset; a profile in use brings each
+  guitar to the one your presets were made with. **Next guitar** steps through them from a pair of switches, a tile of the
+  stage view or MIDI ([manual](MANUAL.md#guitars)).
+- **USB audio.** The pedal as a sound card over the USB cable, two channels at 48 kHz: its sound as an input of a computer or
+  a phone, to record it, and what the computer plays out of the pedal, beside its own sound, to play along. Settings, **USB
+  audio** ([manual](MANUAL.md#usb-audio)).
+
 ## 0.8.0
 
 - **Ambience**, a new block (Reverb): a small room that takes about half of what the lightest of the other reverbs takes, so

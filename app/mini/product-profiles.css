@@ -1,0 +1,29 @@
+/* HyperRig for TANK-MINI, product builds: the Guitars window (product-profiles.js) and its button in the main row. */
+.hrgtrbtn { display: inline-flex; align-items: center; gap: 8px; }
+.hrgtrbtn .hrgtrbtn-n { color: var(--gold2); max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrgtrbtn .hrgtrbtn-n:empty { display: none; }
+#hrGtrm .box.hrgtrbox { width: min(1000px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 18px 20px 16px; }
+.hrgtrhead { display: flex; align-items: flex-start; gap: 12px; }
+.hrgtrhead .sub { max-width: 640px; }
+.hrgtrlbl, .hrgtrsmall { color: var(--dim); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.hrgtruse { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 16px; }
+.hrgtruse button { min-height: 48px; min-width: 96px; padding: 0 18px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line2);
+  color: inherit; font: 800 16px/1 var(--fd); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; }
+.hrgtruse button:hover:not(:disabled) { border-color: var(--gold); }
+.hrgtruse button.on { background: var(--gold); border-color: var(--gold); color: var(--bg); }
+.hrgtruse button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.hrgtrcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.hrgtrcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line2); }
+.hrgtrcard.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.hrgtrtop { display: flex; align-items: center; gap: 8px; }
+.hrgtrtop input { flex: 1; min-width: 0; font: 800 18px/1.2 var(--fd); text-transform: uppercase; letter-spacing: .03em; }
+.hrgtrin { flex: none; padding: 3px 8px; border-radius: 999px; background: var(--gold); color: var(--bg); font-size: 11px; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase; }
+.hrgtroff { display: flex; flex-direction: column; gap: 2px; }
+.hrgtroffv { font: 900 30px/1 var(--fd); }
+.hrgtrf { display: flex; flex-direction: column; gap: 4px; }
+.hrgtrf select { width: 100%; }
+.hrgtrmeas { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.hrgtrfoot { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.hrgtrmeas .btn { background: var(--panel); border: 1px solid var(--line2); }
+.hrgtrmeas .btn:hover:not(:disabled) { border-color: var(--gold); }

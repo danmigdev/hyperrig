@@ -16,11 +16,16 @@ based on UltraRig.
 - **Your own chain.** 47 kinds of blocks in series or in two paths, and a NAM amp capture
   between them: among them Ambience, a light room, and Dual Delay.
 - **30 presets, eight scenes in each.** A scene changes knobs and switches blocks without a gap.
+- **Your guitars.** Up to four profiles, each with an offset of the input, a low cut and a gate, so
+  that every guitar meets your presets as the one they were made with; the next one from a pair of
+  switches, a tile of the stage view or MIDI.
 - **Your footswitches.** Presets, Stomp or Scenes, or any action on each switch, and on A+B and
   B+C. A switch held can keep a block on, or move a knob up and back in the time you give it.
 - **MIDI both ways.** Over USB or Bluetooth, a controller or a program changes presets, scenes, blocks
   and knobs, with messages of your own learnt by pressing them; what changes on the pedal is sent back
   ([MIDI reference](docs/MIDI_REFERENCE.md)).
+- **A sound card too.** Over the USB cable the pedal's sound is an input of the computer, to record
+  it, and what the computer plays comes out of the pedal beside it, to play along.
 - **On stage.** A stage view with tiles you can read from two metres, in rows you set up yourself,
   and Quick EQ.
 - **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of

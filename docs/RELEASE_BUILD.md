@@ -70,6 +70,8 @@ python -B tools/check_mini_usb.py build/release-parts/firmware
 python -B tools/check_mini_transports.py build/release-parts/firmware
 python -B tools/check_mini_ble_central.py build/release-parts/firmware
 python -B tools/check_mini_ble_controllers.py build/release-parts/firmware
+python -B tools/check_mini_profiles.py build/release-parts/firmware
+python -B tools/check_mini_uac.py build/release-parts/firmware
 python -B tools/check_mini_library.py build/release-parts/firmware
 python -B tools/check_mini_tuner.py build/release-parts/firmware
 python -B tools/check_mini_swap.py build/release-parts/firmware

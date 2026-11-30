@@ -24,7 +24,8 @@ import check_mini_scenes as scenes  # noqa: E402
 
 TAG, HEAD, OWN, ADDR, PUT = 0x51474B54, 40, 30, 0xBF000, 0x01C74800
 SECTIONS = b'HRS1\x01' + b'P\x0c\x00' + bytes(12) + b'M\xc0\x00' + bytes(192)      # the tag, the version, the pairs of Custom and MIDI's map (none)
-LENGTH = len(SECTIONS)
+PROFILES = b'G\x42\x00' + bytes([1, 0xff]) + (bytes(14) + b'\x00\x80') * 4             # the guitar profiles: four empty, none in use
+LENGTH = len(SECTIONS + PROFILES)
 A, B, C = 0, 1, 2
 
 
@@ -112,7 +113,7 @@ def check(build):
     payload = w[HEAD:HEAD + (length or 0)]
     row('OWN keep writes the record of 11A through the store: a preset\'s head, its checksum, HyperRig\'s name, the tag and the version',
         kept == [1, LENGTH, 1, 0] and tag == TAG and length == LENGTH and crc == zlib.crc32(payload) and zero == 0 and w[16:24] == b'HyperRig'
-        and payload == SECTIONS, [kept, w[:64].hex()])
+        and payload == SECTIONS + PROFILES, [kept, w[:64].hex()])
     p2.written = None
     again = own_line(p2, 'OWN keep')
     row('kept again unchanged: nothing is written', again == [1, LENGTH, 1, 0] and p2.written is None, [again, p2.written])
@@ -155,7 +156,7 @@ def check(build):
     w = t1.written or b''
     n = len(hx) // 2
     row('OWN keep: the tiles after the map, as section T', kept == [1, LENGTH + 3 + n, 1, 0]
-        and w[HEAD:HEAD + LENGTH + 3 + n] == SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx), [kept, w[HEAD + LENGTH:HEAD + LENGTH + 40].hex()])
+        and w[HEAD:HEAD + LENGTH + 3 + n] == SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + PROFILES, [kept, w[HEAD + LENGTH:HEAD + LENGTH + 40].hex()])
     t2 = scenes.Pedal(build)
     t2.stored = w
     back = t2.say('TILES')
@@ -166,7 +167,7 @@ def check(build):
     w2 = t2.written or b''
     row('TILES = clears them; the record kept then has no section T, the same bytes as before the tiles',
         cleared == ['TILES none'] and kept == [1, LENGTH, 1, 0] and len(w2) >= HEAD + LENGTH
-        and struct.unpack_from('<I', w2, 4)[0] == LENGTH and w2[HEAD:HEAD + LENGTH] == SECTIONS, [cleared, kept, w2[4:8].hex()])
+        and struct.unpack_from('<I', w2, 4)[0] == LENGTH and w2[HEAD:HEAD + LENGTH] == SECTIONS + PROFILES, [cleared, kept, w2[4:8].hex()])
 
     # the Bluetooth MIDI controllers (ble_midi.c), section C: written by the pedal itself into the record as it was kept
     two = bytes([0, 0xfc, 0xe3, 0x59, 0xa9, 0x68, 0xf0, 1, 0x11, 0x22, 0x33, 0x44, 0x55, 0xc6])
@@ -178,7 +179,7 @@ def check(build):
     result = c1.run('hyperrig_own_section_keep', ord('C'), PUT, len(two))
     w3 = c1.written or b''
     length = struct.unpack_from('<I', w3, 4)[0] if len(w3) >= 8 else 0
-    with_c = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + b'C' + bytes([len(two), 0]) + two
+    with_c = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + PROFILES + b'C' + bytes([len(two), 0]) + two
     row('the controllers go into the record as it was kept, as section C after the others; what was changed and not saved stays out',
         result == 0 and length == len(with_c) and w3[HEAD:HEAD + length] == with_c and struct.unpack_from('<I', w3, 8)[0] == zlib.crc32(with_c),
         [result, w3[HEAD + LENGTH:HEAD + length].hex()])
@@ -191,7 +192,7 @@ def check(build):
     c2.written = None
     c2.run('hyperrig_own_section_keep', ord('C'), PUT, 7)
     w4 = c2.written or b''
-    one = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + b'C' + bytes([7, 0]) + two[7:]
+    one = SECTIONS + b'T' + bytes([n, 0]) + bytes.fromhex(hx) + PROFILES + b'C' + bytes([7, 0]) + two[7:]
     row('read at the start of another run, and written anew in the place of the old section', w4[HEAD:HEAD + len(one)] == one
         and struct.unpack_from('<I', w4, 4)[0] == len(one), w4[HEAD + LENGTH:HEAD + LENGTH + 40].hex())
     c2.written = None

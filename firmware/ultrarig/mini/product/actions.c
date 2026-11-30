@@ -6,6 +6,8 @@
  *   5 the next scene                      6 the scene before
  *   7 a tap of the tempo                  8 a block on and off (a: its kind, b: which of that kind; or a: its place, b: 255)
  *   9 the tuner on and off               10 the amp on and off
+ * and HyperRig's own:
+ *  25 the next guitar profile that has a name (profiles.c), for the pairs, the stage view's tiles and MIDI's map
  * The application's own function for them works on a switch's place in its table, with that switch's lights and times; these do
  * the same through the functions that MIDI uses (midi.c), and the editor hears of them as it does of MIDI's.
  * HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of this code has been made. */
@@ -13,6 +15,7 @@
 
 enum { S_TUNER = 52, S_STEPS = 956, SCENES = 8, PRESETS = 30, NONE_SCENE = 255, EVENT_ENABLE = 101 };
 enum { SCENE = 1, PRESET, NEXT, PREVIOUS, NEXT_SCENE, PREVIOUS_SCENE, TAP, BLOCK, TUNER, AMP };
+enum { GUITAR = 25 };
 
 extern uint8_t L01c26890[];
 extern int preset_storage_available(unsigned preset);
@@ -27,6 +30,7 @@ extern int preset_band_controls_request_reserve(unsigned on);
 extern unsigned preset_application_effect_enabled(unsigned slot);
 extern void panel_inputs_event_queue(unsigned kind, unsigned a, unsigned b);
 int hyperrig_block_of(unsigned kind, unsigned n);                                    /* ramp.c */
+void hyperrig_profile_next(void);                                                    /* profiles.c */
 int hyperrig_action(const uint8_t *a, uint32_t clock, uint32_t ms);
 
 /* 1 when it did something. */
@@ -68,6 +72,9 @@ int hyperrig_action(const uint8_t *a, uint32_t clock, uint32_t ms)
         return 1;
     case AMP:
         preset_band_controls_request_reserve(!slot_commands_requested());
+        return 1;
+    case GUITAR:
+        hyperrig_profile_next();
         return 1;
     }
     return 0;

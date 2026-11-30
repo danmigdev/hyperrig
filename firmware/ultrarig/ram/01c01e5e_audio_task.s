@@ -448,6 +448,13 @@ L01c02342:
     d[r0+164] = r7_r6
     [r0+0] = 0x400
 L01c0236e:
+; HyperRig MINI, product option: the guitar's profile, on the block before the input gain and in that gain (mini/product/profiles.c).
+.if MINI_PRODUCT
+    r0 = r9
+    r1 = r4
+    call hyperrig_profile_input
+    r4 = r0
+.endif
     r0 = [r15+76]
     if (r4 != r0) goto L01c02386
     if (r4 != 65536) goto L01c02396
@@ -1265,6 +1272,10 @@ L01c02b44:
     r0 = [r8+r0<<2]
     [r8+408] = r0
 L01c02b5a:
+; HyperRig MINI, product option: the block just made, for the USB microphone (mini/product/uac.c).
+.if MINI_PRODUCT
+    call hyperrig_uac_block
+.endif
     r0 = r8 + 384
     [r0+0] += 1  ; @rmw.add.s12
     r1 = [r8+540]

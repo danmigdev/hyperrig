@@ -9,7 +9,11 @@
   /* ---- the screen ---- */
   function act(name) {
     if (name === "editor" || name === "editor-first") { location.href = EDITOR + (name === "editor-first" ? "?first=1" : ""); return; }    // first: the presets to start with
-    if (installer) installer.act(name).catch(e => log("act: " + (e && e.stack || e)));
+    if (!installer) return;
+    // Pressed: the screen's buttons are off at once, until the screen of what comes of it; the core may first talk to the pedal for a while.
+    const buttons = enabled => document.querySelectorAll("#actions button").forEach(b => { b.disabled = !enabled; });
+    buttons(false);
+    installer.act(name).catch(e => log("act: " + (e && e.stack || e))).finally(() => { if (!installer.busy) buttons(true); });
   }
   function button(a, first) {
     const b = document.createElement("button");

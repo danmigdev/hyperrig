@@ -48,7 +48,7 @@ FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'S
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
          'SNAPNAME', 'SNAPDEL', 'FSA', 'FSMODE', 'FSPRESS', 'FSLED', 'LEDCFG', 'FSDO', 'GSAVE']    # of app/mini/mini-dev-rules.js
 PRODUCT_ADDED = ['KNOB', 'IRBEGIN', 'IRB', 'IREND', 'ISAVE', 'ILOAD', 'IDEL', 'IREAD', 'FXIR',
-                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES']
+                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES', 'GTR', 'UAC']
 CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB']      # of a product build: not over Bluetooth, the firmware keeps them to the cable
 RULES = ROOT / 'app/mini/mini-dev-rules.js'
 PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the sizes of the controls, and the size of everything;
@@ -66,6 +66,8 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-tone3000.css', 'product-tone3000.js',      # TONE3000 in the desktop program, with its official logos
                  'product-globals.css', 'product-globals.js',      # the settings for every preset, and the calibration of the input
                  'product-loudness.css', 'product-loudness.js', 'product-loudness-ui.js',      # the same volume for every preset
+                 'product-profiles.css', 'product-profiles.js',      # guitar profiles, in a window of their own from the main row
+                 'product-usbaudio.js',      # the USB port as a sound card, in the settings
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
                  'patchstorage/patchstorage-logo.png',      # Patchstorage's logo, on its button
                  'factory/HyperRig-Factory.hyperrig.json']      # the presets to start with, after a first install
@@ -662,6 +664,15 @@ PRODUCT_PAGE += [
     ('<script src="product-tone3000.js"></script>', '<script src="product-tone3000.js"></script>\n<script src="product-loudness.js"></script>\n<script src="product-loudness-ui.js"></script>'),
     ('<link rel="stylesheet" href="product-tone3000.css">', '<link rel="stylesheet" href="product-tone3000.css">\n<link rel="stylesheet" href="product-loudness.css">'),
     ('QUIET = /^(LVL|FXS|TUNE|EVT|LDB|IRB)\\b/;', 'QUIET = /^(LVL|FXS|TUNE|EVT|LDB|IRB|RECD|INJB|HRLV$)\\b/;'),
+]
+# Guitar profiles (product-profiles.js, firmware mini/product/profiles.c): a section of the settings, shown when the firmware answers GTR.
+PRODUCT_PAGE += [
+    ('<script src="product-tone3000.js"></script>', '<script src="product-tone3000.js"></script>\n<script src="product-profiles.js"></script>\n<script src="product-usbaudio.js"></script>'),
+    ('<link rel="stylesheet" href="product-globals.css">\n', '<link rel="stylesheet" href="product-globals.css">\n<link rel="stylesheet" href="product-profiles.css">\n'),
+    # A setting of the pedal as MIDI's: changed at once, kept by Save to pedal, put back when it is not.
+    ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|'),
+    ('...(typeof hrTilesLines === "function" ? hrTilesLines() : [])];', '...(typeof hrTilesLines === "function" ? hrTilesLines() : []), ...(typeof hrGtrLines === "function" ? hrGtrLines() : [])];'),
+    ('  if (!keepSnap) gdSnap.g = gdLinesG();', '  if (typeof hrGtrSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrGtrSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.
 PRODUCT_PAGE += [

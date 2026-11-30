@@ -11,6 +11,7 @@
  *   21        a knob (a: the kind of block, the first of it in the chain; b: the knob from 0) along its way, 0 to 127
  *   22, 23    the next bank and the bank before: the same place in it
  *   24        the volume, as MIDI's controller of the volume
+ *   25        the next guitar profile (actions.c), once a press
  * An entry that matches comes before the fixed numbers of MIDI's settings, which then do nothing with that message. Entries of
  * kinds 2, 20 and 21 are told: the preset that becomes the one of the entry, the block that is switched, the knob that moves.
  *
@@ -21,7 +22,7 @@
 
 enum { ENTRIES = 24, BYTES = 8, ANY = 255, PLACE = 255, PRESETS = 30, BANK = 3, G_PRESET = 92, EVENT_ENABLE = 101, EVENT_PARAMETER = 112 };
 enum { PROGRAM = 1, CONTROL = 2, NOTE = 3 };
-enum { A_PRESET = 2, A_BLOCK = 20, A_KNOB = 21, A_BANK_UP = 22, A_BANK_DOWN = 23, A_VOLUME = 24, A_LAST_SWITCH = 10 };
+enum { A_PRESET = 2, A_BLOCK = 20, A_KNOB = 21, A_BANK_UP = 22, A_BANK_DOWN = 23, A_VOLUME = 24, A_GUITAR = 25, A_LAST_SWITCH = 10 };
 
 extern uint8_t L01c1f180[];
 extern void bond_records_and_prints_print_b(const char *format, ...);
@@ -123,7 +124,7 @@ int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms)
         if (!matches(e, m, value))
             continue;
         taken = 1;
-        if (a[0] && a[0] <= A_LAST_SWITCH) {
+        if (a[0] && (a[0] <= A_LAST_SWITCH || a[0] == A_GUITAR)) {
             if (once)
                 hyperrig_action(a, clock, ms);
         } else if (a[0] == A_BLOCK) {

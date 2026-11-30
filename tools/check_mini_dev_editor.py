@@ -77,6 +77,7 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
   pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
   pedal.tiles = "";                         // the stage view's rows, the editor's bytes (mini/product/own.c); "" for none
+  pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080";   // the guitar profiles as GTR says them (mini/product/profiles.c): format, in use, four
   pedal.map = Array(24).fill("00".repeat(8)); pedal.mapLast = ["00", "00", "00", 0];      // MIDI's map (mini/product/map.c)
   /* MIDI's map as the firmware answers it. */
   function mapAnswer(a) {
@@ -331,6 +332,13 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
     if (word === "MIDI") return midiAnswer(a);
     if (word === "RAMP") { if (/^=[0-9a-f]{36}$/.test(a[0] || "")) pedal.ramps = a[0].slice(1); return [`RAMP ${pedal.ramps} 0`]; }
     if (word === "PAIRS") { if (/^=[0-9a-f]{24}$/.test(a[0] || "")) pedal.pairs = a[0].slice(1); return [`PAIRS ${pedal.pairs}`]; }
+    if (word === "GTR") {
+      const x = a[0] || "";
+      if (a.length === 1 && /^=01(?:ff|0[0-3])(?:[0-9a-f]{2}){64}$/.test(x)) pedal.gtr = x.slice(1);
+      else if (a.length === 1 && /^(?:-1|[0-3])$/.test(x)) pedal.gtr = "01" + ((+x + 256) % 256).toString(16).padStart(2, "0") + pedal.gtr.slice(4);
+      const k = parseInt(pedal.gtr.slice(2, 4), 16);
+      return [`GTR ${k > 127 ? k - 256 : k} ${pedal.gtr}`];
+    }
     if (word === "TILES") { if (/^=(?:[0-9a-f]{2}){0,64}$/.test(a[0] || "") && a.length === 1) pedal.tiles = a[0].slice(1); return [`TILES ${pedal.tiles || "none"}`]; }
     if (word === "MAP") return mapAnswer(a);
     if (word === "PREC") return recordAnswer(a);
@@ -3646,6 +3654,48 @@ def rows_hex(rows):
     return bytes(out).hex()
 
 
+def guitars(page, output):
+    """The guitar profiles in a window of their own (app/mini/product-profiles.js): GUITAR in the main row beside Footswitches, with the
+    name of the one in use; the window with which one is in use and the four guitars; a name, the one in use and a low cut sent to the pedal
+    at once (GTR) and marked to be saved; Save to pedal; Close and Escape; nothing of it left in the settings."""
+    cdp, out = page.cdp, {}
+    gtr = '__pedal.gtr'
+    cdp.evaluate('typeof stageClose === "function" ? void stageClose() : document.body.classList.remove("staging")')
+    cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; void hrGtrSay("")')
+    page.wait('!document.getElementById("hrGtrBtn").hidden && !!document.getElementById("hrGtrBtn").offsetParent', 'the button GUITAR')
+    out['row'] = cdp.evaluate('(b => [b.previousElementSibling && b.previousElementSibling.id, b.nextElementSibling && b.nextElementSibling.id, b.innerText.trim()])(document.getElementById("hrGtrBtn"))')
+    require(out['row'][:2] == ['tunerBtn', 'fswBtn'] and out['row'][2].upper() == 'GUITAR', f"the button in the main row: {out['row']}")
+    require(not cdp.evaluate('!!document.querySelector("#settings #hrGtr")'), 'the guitars are still in the settings')
+    cdp.click('#hrGtrBtn')
+    page.wait('document.getElementById("hrGtrm").classList.contains("on")', 'the window Guitars')
+    out['window'] = cdp.evaluate('({use: [...document.querySelectorAll("#hrGtrm .hrgtruse button")].map(b => [b.textContent, b.getAttribute("aria-checked")]), '
+                                 'cards: [...document.querySelectorAll("#hrGtrm .hrgtrcard")].filter(c => !!c.offsetParent).length})')
+    require(out['window'] == {'use': [['None', 'true'], ['Guitar 1', 'false'], ['Guitar 2', 'false'], ['Guitar 3', 'false'], ['Guitar 4', 'false']], 'cards': 4},
+            f"the window: {out['window']}")
+    cdp.evaluate('(i => { i.value = "Strat"; i.dispatchEvent(new Event("change", {bubbles: true})); })(document.querySelector(\'#hrGtrm [data-hrgtr="0"] input\'))')
+    page.wait(f'{gtr}.slice(4, 14) === "5374726174"', 'the name sent')
+    cdp.click('#hrGtrm .hrgtruse button[data-k="0"]')
+    page.wait(f'{gtr}.slice(2, 4) === "00" && document.querySelector("#hrGtrBtn .hrgtrbtn-n").textContent === "Strat"', 'Strat in use, on the button')
+    cdp.evaluate('(s => { s.value = "100"; s.dispatchEvent(new Event("change", {bubbles: true})); })(document.querySelector(\'#hrGtrm [data-hrgtr="0"] .hrgtrcut\'))')
+    page.wait(f'{gtr}.slice(26, 28) === "14"', 'the low cut sent (100 Hz: 20 steps of 5)')
+    out['marked'] = cdp.evaluate('gdDirty && !document.querySelector("#hrGtrm .gdnote").hidden')
+    require(out['marked'], 'the change is not marked to be saved')
+    cdp.screenshot(output / 'guitars.png')
+    saves = cdp.evaluate('__pedal.sent.filter(c => c === "GSAVE").length')
+    cdp.click('#hrGtrSave')
+    page.wait(f'__pedal.sent.filter(c => c === "GSAVE").length === {saves + 1} && !gdDirty', 'Save to pedal')
+    cdp.click('#hrGtrX')
+    page.wait('!document.getElementById("hrGtrm").classList.contains("on")', 'Close')
+    cdp.click('#hrGtrBtn')
+    page.wait('document.getElementById("hrGtrm").classList.contains("on")', 'the window again')
+    cdp.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
+    cdp.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
+    page.wait('!document.getElementById("hrGtrm").classList.contains("on")', 'Escape')
+    cdp.evaluate('__pedal.gtr = "01ff00000000000000000000000000000080000000000000000000000000000000800000000000000000000000000000008000000000000000000000000000000080"; void hrGtrSay("")')
+    page.wait('document.querySelector("#hrGtrBtn .hrgtrbtn-n").textContent === ""', 'none in use again')
+    return out
+
+
 def stage_rows(page, output):
     """The rows of the stage view as the player sets them up (app/mini/product-stage.js, Rows), kept on the pedal (TILES): each kind in each
     row, the kinds a single row shows changing places; sent at once and marked to be saved; a setlist of eight across and upright, nothing
@@ -3871,6 +3921,7 @@ def part_stage(page, steps, product, output):
         cdp.evaluate('__pedal.bank = 1')
         steps['stage_far'] = stage_far(page, output)
         steps['stage_rows'] = stage_rows(page, output)
+        steps['guitars'] = guitars(page, output)
     cdp.evaluate('typeof stageClose === "function" ? void stageClose() : document.body.classList.remove("staging")')
     time.sleep(0.5)
     # What stays blocked never reaches the wire. The editor of a product build asks the pedal for its Bluetooth key over USB

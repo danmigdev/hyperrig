@@ -46,6 +46,7 @@ extern int phase3_p4_cdc_ready(void);
 extern int link_and_print_link_pause(void);
 extern void link_and_print_link_resume(int paused);
 void hyperrig_usb_functions(void);
+void hyperrig_uac_functions(void);                       /* uac.c: the microphone, after this */
 
 static const uint8_t function[100] = {
     8, 11, FIRST, 2, 1, 1, 0, 0,                   /* two interfaces that belong together */
@@ -192,6 +193,7 @@ void hyperrig_usb_functions(void)
     port.fresh = 1;
     if (port.offered)
         *(unsigned (*volatile *)(unsigned, uint8_t *, unsigned *))(L01c26890 + S_FUNCTIONS + 4) = describe;
+    hyperrig_uac_functions();
 }
 
 /* From the console: the answer leaves before the port closes. */

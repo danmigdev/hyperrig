@@ -1,6 +1,6 @@
 # MIDI reference
 
-For makers of MIDI controllers, switchers and apps, and for players who set one up: what HyperRig (0.8.0) on the TANK-MINI
+For makers of MIDI controllers, switchers and apps, and for players who set one up: what HyperRig (0.9.0) on the TANK-MINI
 does with MIDI, over the USB cable and over Bluetooth. The numbers are the same both ways and on both. The same facts for a
 program to read are in [`midi-reference.json`](midi-reference.json). How a player turns it on and sets it up is in the
 [manual](MANUAL.md#midi).
@@ -111,6 +111,7 @@ the value it asks for (any, or one), and an action:
 | 21 Knob of a block | A kind of block (the first of it in the chain) and a knob | Along the knob's way, 0 to 127 |
 | 22 Next bank, 23 Bank before | | Once a press: the same place in that bank |
 | 24 Volume | | As controller 7 |
+| 25 Next guitar | | Once a press: the next guitar profile that has a name |
 
 - **Once a press** is a controller at 64 or more, or a note on; so a controller that sends 127 and then 0 for one press does it
   once. An entry that asks for one value, and a program change, act when that message comes.

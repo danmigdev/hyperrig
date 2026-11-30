@@ -264,7 +264,7 @@ its whole state at once.
 **Your own messages:** in the same place, up to 24 messages of your controller, each to an action: a scene,
 a preset, the next or the preset before, a scene step, tap, a block on and off, the tuner, the amp, a block on
 while a key or a switch of the controller is held, a knob of a block along its way, the next bank or the bank
-before, the volume. **Learn** waits ten seconds for the controller: press what you want on it. A program change
+before, the volume, the next guitar. **Learn** waits ten seconds for the controller: press what you want on it. A program change
 or a controller can ask for one value only (controller 20 at 3, for example). Your messages come before the
 numbers above. What one acts on is sent back when it changes on the pedal, so the controller's lights follow.
 **Save to pedal** keeps them.
@@ -291,6 +291,18 @@ settings as the editor does. The pedal keeps a controller's link for as long as 
 Only a device that has paired is heard and told anything. The settings of **MIDI** in the editor, and your own
 messages, are the same for the cable and for Bluetooth. **Forget phones and computers…** forgets the
 controllers too.
+
+## USB audio
+
+The pedal as a sound card over the USB cable. What it plays goes to the computer or the phone as an input of two channels at
+48 kHz, to record it; and what the computer plays comes out of the pedal, beside its own sound, to play along with a song or a
+backing track. The recording has the pedal's sound alone, without what the computer plays. The computer's volume sets how loud
+that is.
+
+In the editor, **Settings**, **USB audio**: **On**. The pedal leaves the computer for a moment and comes back as a sound card too;
+when the editor does not find it again, the pedal turns it off by itself. It is off again when the pedal is switched off. On
+Windows it is **Microphone (Tank-M HyperRig)** among the inputs, and **Speakers (Tank-M HyperRig)** among the outputs. While a
+computer records, and while it plays, it takes a little of the room for blocks.
 
 ## Level volumes
 
@@ -369,6 +381,19 @@ room for one the editor says so; a preset that is nearly full may start with a b
 you play your loudest chords, then suggests the input trim for that capture. Nothing is changed until
 you press the button that sets it, and it stops by itself after three minutes.
 
+## Guitars
+
+**GUITAR**, in the row of **Tuner** and **Footswitches**, opens the guitars, and shows the name of the one in use. There are up to
+four guitar profiles, and the one in use, or none: a tap on a name at the top puts that guitar in use. A profile is the input as one
+guitar needs it, for every preset: an offset that brings it to the level your presets were made for, a low cut (for a piezo, or a
+bright guitar), and an input gate (for single coils that hum). **Measure** listens while you play your loudest chords for ten
+seconds, through a preset with an amp capture; measure the guitar your presets were made with as the first one, and the others are
+brought to it. The low cut and the gate take a little of the room for blocks, as the global EQ does; the offset none. Changes are
+heard at once; **Save to pedal** keeps them, and the one in use, and closing with changes that are not saved asks.
+
+**Next guitar** puts the next guitar that has a name in use: as the action of a pair of switches (A+B or B+C in Custom), as a tile
+of your own on the stage view, and as one of your own MIDI messages.
+
 ## Harmonizer
 
 It hears the note you play and adds one or two voices at an interval of a key and a scale. Put it
@@ -444,11 +469,12 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 ## Limits
 
 - Windows only. The program is not signed.
-- **No Bluetooth audio and no USB sound card.** Over Bluetooth only the program edits the pedal; there is no app
+- **No Bluetooth audio.** Over Bluetooth only the program edits the pedal; there is no app
   for phones and tablets yet. Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
 - **MIDI** goes over the USB cable, to a computer or a USB MIDI host, and over Bluetooth; a controller plugged into
   the pedal itself is not heard. Over the cable it was tried with one computer and a MIDI monitor, over Bluetooth
   with one wireless controller.
+- **USB audio**, recording and playing along, was tried with one Windows computer.
 - While a device is connected over Bluetooth the pedal has less time for the blocks: a heavy preset that fits
   over the cable may have a block eased or switched off, and the editor says which.
 - The copies of your presets, and your own actions that Custom brings back, are kept on the computer that made

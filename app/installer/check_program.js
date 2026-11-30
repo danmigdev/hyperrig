@@ -256,6 +256,8 @@ function stockFlash(unit) {
     await run.press("install");
     const start = Date.now();
     await run.answer();
+    const off = await run.page.evaluate(`[...document.querySelectorAll("#actions button")].map(b => [b.dataset.act, b.disabled])`);
+    assert.ok(off.length && off.every(([, disabled]) => disabled), `the buttons stay on while the update starts: ${JSON.stringify(off)}`);
     await run.until("document.body.dataset.screen === 'work'", "the work");
     await run.until("parseInt(document.getElementById('meterFill').style.width) >= 20", "a fifth", 60);
     await run.picture("4-work");

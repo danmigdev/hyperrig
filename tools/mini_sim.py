@@ -5,6 +5,8 @@ changes r7 and does not repeat the body. Here the body runs as many times as the
 afterwards, as the same hardware test found (isa/pi32v2.toml, "rep"). A count of 0 was not tried there; it runs the body no
 time, which is what the application's memset needs to write no byte too many.
 
+ssync, a system barrier, has no visible effect (the ISA's hardware cases); upstream has no model of it, here it moves on.
+
 A halfword or a word that is read or written at an address that is not its own stops the pedal (an exception, emu=1, seen on a
 TANK-MINI on 2026-11-25). Upstream's model reads and writes there; here it is an error.
 """
@@ -58,6 +60,12 @@ class CPU(_sim.CPU):
 
     def step(self):
         insn, raw, size = self.decode(self.pc)
+        if insn.id == 'ssync':
+            # a system barrier with no visible effect on registers, flags or memory (isa/pi32v2.toml, hw/fm1-2026-10-24-v4)
+            self.pc += size
+            self.steps += 1
+            self.check_then()
+            return None
         if insn.id not in ('rep', 'rep.i'):
             return super().step()
         if self.repeating:

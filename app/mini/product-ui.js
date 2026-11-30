@@ -598,9 +598,17 @@ function hrVersions(a, b) {
   for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   return 0;
 }
+/* Once: the button of the bar is off while the pedal is let go and the installer opens; on again if the page stayed (its own question
+ * kept it), so that it can be asked again. */
+let hrUpdating = false;
 async function hrUpdate() {
+  if (hrUpdating) return;
+  hrUpdating = true;
+  const buttons = off => document.querySelectorAll("#hrOther button").forEach(b => { b.disabled = off; });
+  buttons(true);
   try { await Pedal.disconnect(); } catch (e) { /* it was gone already */ }
   location.href = "hyperrig://installer/index.html";
+  setTimeout(() => { hrUpdating = false; buttons(false); }, 5000);
 }
 function hrOtherBar() {
   let bar = document.getElementById("hrOther");

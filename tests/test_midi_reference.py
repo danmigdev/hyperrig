@@ -74,7 +74,7 @@ class Own(unittest.TestCase):
         names = re.search(r'enum \{ SCENE = 1, ([A-Z_, ]+) \};', a).group(1).split(', ')
         switch = list(range(1, len(names) + 2))
         self.assertEqual(switch[-1], enum(m, 'A_LAST_SWITCH'))
-        own = [enum(m, n) for n in ('A_BLOCK', 'A_KNOB', 'A_BANK_UP', 'A_BANK_DOWN', 'A_VOLUME')]
+        own = [enum(m, n) for n in ('A_BLOCK', 'A_KNOB', 'A_BANK_UP', 'A_BANK_DOWN', 'A_VOLUME', 'A_GUITAR')]
         self.assertEqual(sorted(int(k) for k in JSON['own']['actions']), [0] + switch + own)
         editor = (ROOT / 'app/mini/product-midi.js').read_text(encoding='utf-8')
         listed = re.search(r'const HR_MAP_ACTS = \[(.*?)\];', editor, re.S).group(1)

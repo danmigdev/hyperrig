@@ -37,7 +37,7 @@ function hrStRowsParse(hex) {
     if (kind < 1 || kind > 6 || n > HR_ST_MAX || !size && n || i + size * n > b.length) return null;
     for (let k = 0; k < n; k++, i += size) {
       if (kind === 3) { if (b[i] >= PRESET_N) return null; items.push(b[i]); }
-      else { const x = b.slice(i, i + 3); if (x[0] < 1 || x[0] > 10) return null; items.push(x); }
+      else { const x = b.slice(i, i + 3); if ((x[0] < 1 || x[0] > 10) && x[0] !== 25) return null; items.push(x); }
     }
     rows.push({ kind, items });
   }
@@ -151,6 +151,11 @@ function hrStMineSays(x) {
     const p = plist.find(q => q[0] === a), then = b < 8 ? `, scene ${b + 1}` : "", on = curPreset === a && (b >= 8 || S.snap === b);
     return { big: p ? p[1] : "Empty", sub: `Preset ${hrStSlot(a)}${then}`, on, empty: !p, label: `Preset ${hrStSlot(a)}${then}${p ? ": " + p[1] : ", empty"}${on ? ", playing" : ""}` };
   }
+  if (t === 25) {
+    const g = typeof hrGtrInUse === "function" ? hrGtrInUse() : null;
+    return { big: g && g.name || "No guitar", sub: "Next guitar", on: false, empty: !g || !g.any,
+      label: `Next guitar${g && g.name ? ", in use: " + g.name : ""}` };
+  }
   const A = stAct(x), blk = t === 8 && typeof fsBlock === "function" ? fsBlock(x) : null;
   const on = t === 9 ? !!tuOpen : t === 8 ? !!(blk && blk.on) : t === 10 ? !!(S.ampPresent && S.amp) : false;
   return { big: A.big, sub: A.sub, on, empty: t === 8 && !blk || t === 10 && !S.ampPresent, label: `${A.big}${A.sub ? ", " + A.sub : ""}` };
@@ -256,7 +261,8 @@ async function hrStMine(x) {
     if (!plist.some(p => p[0] === a)) { toast(`Preset ${hrStSlot(a)} is empty.`, "err"); return; }
     if (curPreset !== a) { HR_ST.bank = null; await loadPreset(a); }
     if (b < 8 && S.snaps[b] && S.snap !== b) await goSnap(b);
-  } else await stDo(x);
+  } else if (t === 25) { if (typeof hrGtrNext === "function") await hrGtrNext(); }
+  else await stDo(x);
 }
 
 async function hrStPress(key) {
@@ -269,7 +275,7 @@ async function hrStPress(key) {
   Log.act("stage_tile", { what, n });
   if (what === "scene") { if (S.snaps[n]) await goSnap(n); }
   else if (what === "preset") { if (plist.some(p => p[0] === n)) { HR_ST.bank = null; await loadPreset(n); } else toast(`Preset ${hrStSlot(n)} is empty.`, "err"); }
-  else if (what === "pair" && hrPairs.set) await stDo(hrPairs.set[n]);
+  else if (what === "pair" && hrPairs.set) await hrStMine(hrPairs.set[n]);
   else if (what === "mine") { const r = hrStRowsNow()[Math.floor(n / HR_ST_MAX)], x = r && r.kind === 5 && r.items[n % HR_ST_MAX]; if (x) await hrStMine(x); }
   stRender();
 }

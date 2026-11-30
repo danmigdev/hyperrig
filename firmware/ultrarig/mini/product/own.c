@@ -49,6 +49,7 @@ unsigned hyperrig_pairs_put(uint8_t *to, unsigned room);                        
 unsigned hyperrig_map_put(uint8_t *to, unsigned room);                               /* map.c */
 unsigned hyperrig_ble_midi_put(uint8_t *to, unsigned room);                          /* ble_midi.c */
 void hyperrig_ble_midi_read(void);
+void hyperrig_profile_turn(void);                                                   /* profiles.c: its section read the first time */
 int hyperrig_own_section_keep(unsigned letter, const uint8_t *bytes, unsigned length);
 static unsigned tiles_put(uint8_t *to, unsigned room);
 
@@ -57,11 +58,13 @@ struct section {
     uint8_t letter;
     unsigned (*put)(uint8_t *to, unsigned room);           /* how many bytes it put */
 };
+unsigned hyperrig_profiles_put(uint8_t *to, unsigned room);                          /* profiles.c */
 static const struct section sections[] = {
     { 'P', hyperrig_pairs_put },                          /* the pairs A+B and B+C in Custom */
     { 'M', hyperrig_map_put },                            /* MIDI's map */
     { 'T', tiles_put },                                   /* the stage view's rows, the editor's bytes */
     { 'C', hyperrig_ble_midi_put },                       /* the Bluetooth MIDI controllers that are let in again */
+    { 'G', hyperrig_profiles_put },                       /* the guitar profiles, and the one in use */
 };
 
 static struct {
@@ -217,6 +220,7 @@ int hyperrig_own_keep(void)
     read_once();
     tiles_chosen();                                       /* read before the page is written over */
     hyperrig_ble_midi_read();
+    hyperrig_profile_turn();
     for (i = 0; i < sizeof OWN_TAG; ++i)
         payload[i] = OWN_TAG[i];
     payload[AT_VERSION] = VERSION;

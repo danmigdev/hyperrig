@@ -1,7 +1,8 @@
 /* What HyperRig adds to the MINI application in a product build (tools/build_hyperrig_mini_image.py --product):
  * - the console words HRID, which says which build this is, HRST, the state of the parts below, STAGE, the way into
  *   HyperRig's loader (loader_entry.c), FXC, a block in the place of another (replace.c), AMPK (parametric.c), MIDI
- *   (midi.c) and HRLV, the measure of loudness (loudness.c). PING keeps the original answer, the same for every build;
+ *   (midi.c), HRLV, the measure of loudness (loudness.c), GTR, the guitar profiles (profiles.c), and UAC, the USB
+ *   microphone (uac.c). PING keeps the original answer, the same for every build;
  * - the volume wheel, and the battery.
  * The application calls these by name, under .if MINI_PRODUCT. HyperRig code; the names of the application are those of
  * firmware/ultrarig.
@@ -36,12 +37,19 @@ extern uint8_t hyperrig_tuner_asked;
 void hyperrig_cab_turn(void);
 void hyperrig_pairs_turn(uint32_t now);
 void hyperrig_ramp_turn(uint32_t now);
+void hyperrig_profile_turn(void);
+uint32_t hyperrig_profile_cost(void);
+void hyperrig_uac_turn(uint32_t now);
+int hyperrig_uac_console(const char *rest);
+uint32_t hyperrig_uac_cost(void);
+uint32_t hyperrig_extra_cost(void);
 int hyperrig_ramp_console(const char *rest);
 int hyperrig_own_console(const char *rest);
 int hyperrig_pairs_console(const char *rest);
 int hyperrig_map_console(const char *rest);
 int hyperrig_tiles_console(const char *rest);                   /* own.c */
 int hyperrig_records_console(const char *rest);
+int hyperrig_profile_console(const char *rest);
 void hyperrig_parametric_turn(void);
 void hyperrig_amp_knobs(void);
 void hyperrig_midi_turn(uint32_t now);
@@ -90,6 +98,8 @@ int hyperrig_console(const char *word, const char *rest)
         return hyperrig_midi_console(rest);
     if (same(word, "RAMP"))
         return hyperrig_ramp_console(rest);
+    if (same(word, "UAC"))
+        return hyperrig_uac_console(rest);
     if (same(word, "OWN"))
         return hyperrig_own_console(rest);
     if (same(word, "PAIRS"))
@@ -100,6 +110,8 @@ int hyperrig_console(const char *word, const char *rest)
         return hyperrig_tiles_console(rest);
     if (same(word, "PREC"))
         return hyperrig_records_console(rest);
+    if (same(word, "GTR"))
+        return hyperrig_profile_console(rest);
     if (same(word, "HRLV"))
         return hyperrig_level(rest);
     if (same(word, "SNAPCAP"))
@@ -121,6 +133,13 @@ int hyperrig_console(const char *word, const char *rest)
         return 1;
     }
     return 0;
+}
+
+/* The ticks of what HyperRig adds to every block, beside the blocks: the guitar profile and the copy for the USB microphone. Added to
+ * effect_setup_total_cost, as the global EQ's are. */
+uint32_t hyperrig_extra_cost(void)
+{
+    return hyperrig_profile_cost() + hyperrig_uac_cost();
 }
 
 /* In place of the volume of the G's expression pedal: the output volume is what the wheel asks for, and full before the
@@ -191,6 +210,8 @@ void hyperrig_panel_turn(uint32_t now)
 {
     hyperrig_pairs_turn(now);
     hyperrig_ramp_turn(now);
+    hyperrig_profile_turn();
+    hyperrig_uac_turn(now);
     hyperrig_air_turn(now);
     hyperrig_ble_midi_turn();
     hyperrig_parametric_turn();

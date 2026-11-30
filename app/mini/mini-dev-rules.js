@@ -67,7 +67,7 @@
     // A stored preset read and written whole (mini/product/records.c), one of the thirty: copies on the computer and their earlier versions.
     [/^PREC (?:[0-9]|1[0-9]|2[0-9])(?: head| begin \d{1,4} [0-9a-f]{8}| \+[0-9a-f]{2,128}| end)?$/, (m, s, p) => !!p],
     [/^TILES =(?:[0-9a-f]{2}){0,64}$/, (m, s, p) => !!p],
-    [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => parseInt(x.slice(0, 2), 16) <= 10)],
+    [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => parseInt(x.slice(0, 2), 16) <= 10 || parseInt(x.slice(0, 2), 16) === 25)],
     [/^FSMODE (?:layout=(?:factory|scenes|custom)|mode=[a-z]{2,12}|bank=[0-9]|bypass=[01])$/, () => true],
     [/^KNOB (?:on|off)$/, (m, s, p) => !!p],
     [/^FSPRESS [0-3] [01]$/, () => true],
@@ -105,6 +105,11 @@
     // MIDI: the port, and its settings as thirty bytes (mini/product/midi.c), each within what the firmware knows.
     [/^MIDI (?:on|off)$/, (m, s, p) => !!p],
     [/^MIDI =([0-9a-f]{60})$/, (m, s, p) => !!p && midi(m[1].match(/../g).map(x => parseInt(x, 16)))],
+    // Guitar profiles (mini/product/profiles.c): the one in use, or none; and all four as they are stored, each within what the firmware takes.
+    [/^GTR (?:-1|[0-3])$/, (m, s, p) => !!p],
+    // The USB port as a sound card, step 1 (mini/product/uac.c): its trial on, and off.
+    [/^UAC (?:on|off)$/, (m, s, p) => !!p],
+    [/^GTR =([0-9a-f]{132})$/, (m, s, p) => !!p && guitars(m[1].match(/../g).map(x => parseInt(x, 16)))],
     // The measure of loudness (docs/MINI_LOUDNESS.md): the firmware's own memory for it in the two sizes it needs, a stroke within its place,
     // runs of a few seconds, and output gains into a preset that the pedal reported. The firmware ends a measure by itself, and gives back
     // what played before.
@@ -121,12 +126,22 @@
     return b[0] <= 1 && within(b[1], 0, 16) && within(b[2], 1, 16) && b.slice(3, 9).every(v => within(v, 0, 119)) && within(b[9], 0, 104) &&
       [10, 15, 20, 25].every(k => within(b[k], 0, 119) && b[k + 1] < 16 && b[k + 2] < 7 && b[k + 3] <= 100 && b[k + 4] <= 100);
   }
+  function guitars(b) {
+    const signed = v => v << 24 >> 24;
+    if (b[0] !== 1 || !integer(signed(b[1]), -1, 3)) return false;
+    for (let k = 0; k < 4; ++k) {
+      const q = b.slice(2 + 16 * k, 18 + 16 * k), name = q.slice(0, 10), end = name.indexOf(0), offset = signed(q[10]), gate = signed(q[12]);
+      if (!name.every((c, i) => end >= 0 && i >= end ? c === 0 : c >= 0x20 && c <= 0x7e)) return false;
+      if (!integer(offset, -24, 40) || q[11] && !integer(q[11], 4, 80) || gate && !integer(gate, -90, -20) || q[13]) return false;
+    }
+    return true;
+  }
   const families = Object.freeze(["BPM", "TUNER", "AMP", "AMPX", "AMPEQ", "STW", "FXM", "FXL", "FXOS", "FXMIX", "FXXO", "PNEW", "PNAME",
     "PDEL", "PCOLOR", "SNAPNAME", "SNAPDEL", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "FSDO", "GSAVE"]);
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
-    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES"]);
+    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
-  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES"]);
+  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB"]);
 

@@ -39,7 +39,7 @@ LOGS = WORK / 'logs'
 FW, V4, ED, PROGRAM = 'build/rc/fw', 'build/rc/v4', 'build/rc/ed', 'build/rc/program'
 LOADER = 'build/mini-stage-22c'
 V4_SHA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
-FIRMWARE_CHECKS = ['panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
+FIRMWARE_CHECKS = ['panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'profiles', 'uac', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
                    'own', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'entry_guard', 'boot_guard',
                    'loudness', 'parametric', 'places', 'replace']
 PACKAGES = [Path.home() / 'Desktop/hyperrig/hr/artifacts/tank-mini/TANK-MINI.fwsc', Path.home() / 'Desktop/tank-mini-update/TANK-MINI.fwsc']

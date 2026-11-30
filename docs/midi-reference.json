@@ -1,6 +1,6 @@
 {
   "about": "What HyperRig on the TANK-MINI does with MIDI, for makers of controllers, switchers and apps. The text is MIDI_REFERENCE.md. Numbers are as on the wire (program change and controller values from 0); presets are named as on the pedal.",
-  "hyperrig": "0.8.0",
+  "hyperrig": "0.9.0",
   "transports": {
     "usb": {
       "class": "USB MIDI 1.0",
@@ -13,7 +13,11 @@
       "role": "peripheral",
       "service": "03B80E5A-EDE8-4B33-A751-6CE34EC4C700",
       "characteristic": "7772E5DB-3868-4112-A1A9-F2669D106BF3",
-      "properties": ["read", "write_without_response", "notify"],
+      "properties": [
+        "read",
+        "write_without_response",
+        "notify"
+      ],
       "name": "HyperRig and four characters",
       "pairing": "just works, in the minute after A and B were held for three seconds",
       "encryption_required": true,
@@ -49,11 +53,59 @@
     "changes_in_a_turn": 8,
     "echo_ms": 500,
     "blocks_told_after_ms": 300,
-    "clock_bpm": [40, 300]
+    "clock_bpm": [
+      40,
+      300
+    ]
   },
   "in": {
-    "program_change": {"values": [0, 29], "does": "preset", "presets": ["1A", "1B", "1C", "2A", "2B", "2C", "3A", "3B", "3C", "4A", "4B", "4C", "5A", "5B", "5C", "6A", "6B", "6C", "7A", "7B", "7C", "8A", "8B", "8C", "9A", "9B", "9C", "10A", "10B", "10C"]},
-    "scene": {"values": [0, 7], "next": 8, "before": 9},
+    "program_change": {
+      "values": [
+        0,
+        29
+      ],
+      "does": "preset",
+      "presets": [
+        "1A",
+        "1B",
+        "1C",
+        "2A",
+        "2B",
+        "2C",
+        "3A",
+        "3B",
+        "3C",
+        "4A",
+        "4B",
+        "4C",
+        "5A",
+        "5B",
+        "5C",
+        "6A",
+        "6B",
+        "6C",
+        "7A",
+        "7B",
+        "7C",
+        "8A",
+        "8B",
+        "8C",
+        "9A",
+        "9B",
+        "9C",
+        "10A",
+        "10B",
+        "10C"
+      ]
+    },
+    "scene": {
+      "values": [
+        0,
+        7
+      ],
+      "next": 8,
+      "before": 9
+    },
     "bypass": "on from 64",
     "tuner": "on from 64",
     "tap": "a tap from 64",
@@ -62,41 +114,135 @@
     "blocks": "controller first_block + place - 1, on from 64",
     "knobs": "0 to 127 along the range set for each",
     "clock": "0xF8, 24 a quarter note, when clock is on",
-    "passed_over": ["notes unless own", "aftertouch", "pitch bend", "SysEx", "MIDI time code", "song position", "start, stop, continue", "active sensing", "reset"]
+    "passed_over": [
+      "notes unless own",
+      "aftertouch",
+      "pitch bend",
+      "SysEx",
+      "MIDI time code",
+      "song position",
+      "start, stop, continue",
+      "active sensing",
+      "reset"
+    ]
   },
   "out": {
     "channel": "channel_out",
-    "preset": ["program_change", "scene"],
+    "preset": [
+      "program_change",
+      "scene"
+    ],
     "scene": "scene 0 to 7",
     "bypass": "127 or 0",
     "tuner": "127 or 0",
     "amp": "127 or 0",
     "blocks": "127 or 0, by place",
-    "not_sent": ["tap", "tempo", "clock", "volume", "knobs unless own"],
-    "whole_state_order": ["preset", "scene", "bypass", "amp", "tuner", "blocks", "own"]
+    "not_sent": [
+      "tap",
+      "tempo",
+      "clock",
+      "volume",
+      "knobs unless own"
+    ],
+    "whole_state_order": [
+      "preset",
+      "scene",
+      "bypass",
+      "amp",
+      "tuner",
+      "blocks",
+      "own"
+    ]
   },
   "own": {
     "entries": 24,
-    "kinds": {"1": "program_change", "2": "control_change", "3": "note"},
+    "kinds": {
+      "1": "program_change",
+      "2": "control_change",
+      "3": "note"
+    },
     "channel": "0 as channel_in takes them, or 1 to 16",
     "value": "255 any, or one value",
     "actions": {
-      "0": {"name": "Nothing"},
-      "1": {"name": "Scene", "a": "scene 0 to 7", "done": "once a press"},
-      "2": {"name": "Preset", "a": "preset 0 to 29", "b": "scene 0 to 7, or 255 none", "done": "once a press", "told": true},
-      "3": {"name": "Next preset", "done": "once a press"},
-      "4": {"name": "Preset before", "done": "once a press"},
-      "5": {"name": "Next scene", "done": "once a press"},
-      "6": {"name": "Scene before", "done": "once a press"},
-      "7": {"name": "Tap tempo", "done": "once a press"},
-      "8": {"name": "Block on and off", "a": "kind of block, or place", "b": "which of that kind, or 255 for a place", "done": "once a press"},
-      "9": {"name": "Tuner", "done": "once a press"},
-      "10": {"name": "Amp on and off", "done": "once a press"},
-      "20": {"name": "Block on while held", "a": "kind of block, or place", "b": "which of that kind, or 255 for a place", "done": "on from 64; a note while held", "told": true},
-      "21": {"name": "Knob of a block", "a": "kind of block, the first in the chain", "b": "knob from 0", "done": "along its way, 0 to 127", "told": true},
-      "22": {"name": "Next bank", "done": "once a press"},
-      "23": {"name": "Bank before", "done": "once a press"},
-      "24": {"name": "Volume", "done": "as the volume controller"}
+      "0": {
+        "name": "Nothing"
+      },
+      "1": {
+        "name": "Scene",
+        "a": "scene 0 to 7",
+        "done": "once a press"
+      },
+      "2": {
+        "name": "Preset",
+        "a": "preset 0 to 29",
+        "b": "scene 0 to 7, or 255 none",
+        "done": "once a press",
+        "told": true
+      },
+      "3": {
+        "name": "Next preset",
+        "done": "once a press"
+      },
+      "4": {
+        "name": "Preset before",
+        "done": "once a press"
+      },
+      "5": {
+        "name": "Next scene",
+        "done": "once a press"
+      },
+      "6": {
+        "name": "Scene before",
+        "done": "once a press"
+      },
+      "7": {
+        "name": "Tap tempo",
+        "done": "once a press"
+      },
+      "8": {
+        "name": "Block on and off",
+        "a": "kind of block, or place",
+        "b": "which of that kind, or 255 for a place",
+        "done": "once a press"
+      },
+      "9": {
+        "name": "Tuner",
+        "done": "once a press"
+      },
+      "10": {
+        "name": "Amp on and off",
+        "done": "once a press"
+      },
+      "20": {
+        "name": "Block on while held",
+        "a": "kind of block, or place",
+        "b": "which of that kind, or 255 for a place",
+        "done": "on from 64; a note while held",
+        "told": true
+      },
+      "21": {
+        "name": "Knob of a block",
+        "a": "kind of block, the first in the chain",
+        "b": "knob from 0",
+        "done": "along its way, 0 to 127",
+        "told": true
+      },
+      "22": {
+        "name": "Next bank",
+        "done": "once a press"
+      },
+      "23": {
+        "name": "Bank before",
+        "done": "once a press"
+      },
+      "24": {
+        "name": "Volume",
+        "done": "as the volume controller"
+      },
+      "25": {
+        "name": "Next guitar",
+        "done": "once a press"
+      }
     },
     "once_a_press": "a controller at 64 or more, or a note on; a program change, or an entry that asks for one value, when it comes"
   }
