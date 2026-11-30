@@ -3705,7 +3705,18 @@ def stage_rows(page, output):
     look = '''(() => { const vis = e => !!e.offsetParent, r = e => e.getBoundingClientRect();
       const tiles = [...document.querySelectorAll("#stage .hrsttile, #stage .sttile, #stage .hrsthalf")].filter(vis);
       const names = [...document.querySelectorAll("#stage .hrfit, #stFs .sttile .big")].filter(vis);
-      return JSON.stringify({rows: [...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id), tiles: tiles.length,
+      const probe = [], sample = names.find(n => n.textContent.includes(" "));
+      if (sample && names.some(n => parseFloat(getComputedStyle(n).fontSize) < 28)) {
+        const was = sample.style.fontSize, range = document.createRange(); range.selectNodeContents(sample);
+        for (const size of [80, 70, 60, 40, 20]) {
+          sample.style.fontSize = size + "px"; const box = range.getBoundingClientRect(), style = getComputedStyle(sample);
+          probe.push({size, computed: style.fontSize, height: sample.clientHeight, scroll: sample.scrollHeight,
+            width: sample.clientWidth, scrollWidth: sample.scrollWidth, textHeight: box.height, textWidth: box.width,
+            lineHeight: style.lineHeight, transition: style.transition, wrap: style.whiteSpace});
+        }
+        sample.style.fontSize = was;
+      }
+      return JSON.stringify({probe, rows: [...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id), tiles: tiles.length,
         lines: new Set(tiles.map(t => Math.round(r(t).top))).size, smallest: Math.round(Math.min(...tiles.map(t => r(t).height))),
         narrowest: Math.round(Math.min(...tiles.map(t => r(t).width))), font: Math.min(...names.map(n => parseFloat(getComputedStyle(n).fontSize))),
         fonts: [...document.fonts].map(f => ({family: f.family, status: f.status})),
