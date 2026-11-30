@@ -86,6 +86,8 @@ jobs:
               binary = installer.engine(root / 'build/stage-diagnostics/native-host')
               assert binary.lower().endswith('.exe'), 'This check must not use WSL'
               subprocess.run(['node', 'app/installer/test_installer.js', binary, 'build/release-parts/loader'], check=True)
+              from tools.build_product_release import fetch_electron
+              fetch_electron()
               subprocess.run([sys.executable, '-I', '-B', 'tools/build_desktop_editor.py', '--bundle', 'build/release-parts/editor',
                               '--output', 'build/installer-program', '--firmware', 'build/release-parts/firmware',
                               '--loader', 'build/release-parts/loader', '--patchstorage-platform', '12712'], check=True)
