@@ -1,0 +1,88 @@
+name: Diagnose stage layout
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Release workflow run containing the already-built program and editor
+        required: true
+        type: string
+      version:
+        description: Version of that release artifact
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  stage:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      HYPERRIG_CHECK_SLOW: '2'
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: HyperRig-${{ inputs.version }}
+          path: build/release-input
+          run-id: ${{ inputs.release_run }}
+          github-token: ${{ github.token }}
+      - name: Install the pinned check dependencies
+        run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 websocket-client==1.9.0
+      - name: Verify the release artifacts
+        run: python -I -B tools/build_product_release.py verify --output build/release-input
+      - name: Check stage layout in the browser and the program
+        shell: bash
+        run: |
+          python -I - <<'PY'
+          import os, re, sys, traceback, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path.cwd()
+          version = os.environ['RELEASE_VERSION']
+          assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', version)
+          for kind, suffix in (('editor', 'editor'), ('program', 'Windows-x64')):
+              destination = root / 'build' / ('stage-input-' + kind)
+              destination.mkdir()
+              with zipfile.ZipFile(root / 'build/release-input' / f'HyperRig-{version}-{suffix}.zip') as archive:
+                  for entry in archive.infolist():
+                      name = PurePosixPath(entry.filename)
+                      assert not name.is_absolute() and '..' not in name.parts and '\\' not in entry.filename and ':' not in entry.filename
+                      assert (entry.external_attr >> 16) & 0o170000 != 0o120000
+                  archive.extractall(destination)
+          sys.path.insert(0, str(root))
+          from tools import check_mini_dev_editor as page
+          from tools import check_desktop_editor as desktop
+          bundle = root / 'build/stage-input-editor/editor'
+          desktop.Window.program = root / 'build/stage-input-program/HyperRig/HyperRig.exe'
+          failures = []
+          for name, driver in (('browser', page.Page), ('program', desktop.Window)):
+              try:
+                  page.run(bundle, root / 'build/stage-diagnostics' / name, driver, parts=['stage'])
+                  print(name, 'passed', flush=True)
+              except Exception:
+                  traceback.print_exc()
+                  failures.append(name)
+          if failures:
+              raise SystemExit('Stage checks failed: ' + ', '.join(failures))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stage-layout-diagnostics
+          path: |
+            build/stage-diagnostics/**/report.json
+            build/stage-diagnostics/**/*.png
+          if-no-files-found: warn
+          retention-days: 7

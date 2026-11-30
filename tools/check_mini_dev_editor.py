@@ -3708,6 +3708,9 @@ def stage_rows(page, output):
       return JSON.stringify({rows: [...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id), tiles: tiles.length,
         lines: new Set(tiles.map(t => Math.round(r(t).top))).size, smallest: Math.round(Math.min(...tiles.map(t => r(t).height))),
         narrowest: Math.round(Math.min(...tiles.map(t => r(t).width))), font: Math.min(...names.map(n => parseFloat(getComputedStyle(n).fontSize))),
+        fonts: [...document.fonts].map(f => ({family: f.family, status: f.status})),
+        names: names.map(n => ({text: n.textContent, font: getComputedStyle(n).fontSize, family: getComputedStyle(n).fontFamily,
+          width: n.clientWidth, height: n.clientHeight, scrollWidth: n.scrollWidth, scrollHeight: n.scrollHeight})),
         cut: names.filter(n => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1).map(n => n.textContent)}); })()'''
     shown = 'JSON.stringify([...document.querySelectorAll("#stage .hrstrows > *")].filter(e => !e.hidden).map(e => e.id))'
     rows = [(2, []), (1, [])]

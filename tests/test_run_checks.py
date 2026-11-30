@@ -68,6 +68,16 @@ class Reuse(unittest.TestCase):
         run.go(['s', 't'])
         self.assertEqual((run.state['s'], run.state['t']), ('failed', 'skipped'))
 
+    def test_main_fails_when_a_pass_is_followed_by_a_failure(self):
+        steps = {'pass': rc.Step('pass', ['-c', 'pass']),
+                 'fail': rc.Step('fail', ['-c', 'raise SystemExit(1)']),
+                 'skip': rc.Step('skip', ['-c', 'pass'], needs=['fail'])}
+        with mock.patch.object(rc, 'battery', return_value=steps), mock.patch('builtins.print'):
+            self.assertEqual(rc.main(['--fresh', '--no-trace', '--jobs', '1']), 1)
+        summary = json.loads((rc.WORK / 'summary.json').read_text())
+        self.assertIs(summary['held'], False)
+        self.assertEqual((summary['passed'], summary['failed'], summary['skipped']), (1, 1, 1))
+
     def test_the_battery(self):
         steps = rc.battery()
         self.assertEqual(sum(1 for n in steps if n.startswith('fw:')), len(rc.FIRMWARE_CHECKS))

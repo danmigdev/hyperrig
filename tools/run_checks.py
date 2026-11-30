@@ -374,7 +374,8 @@ def main(argv=None):
     print(f'{len(names)} steps, {a.jobs} at a time' + (', nothing reused' if a.fresh else ''))
     run.go(names)
     counts = {k: sum(1 for n in names if run.state.get(n) == k) for k in ('held', 'reused', 'failed', 'skipped')}
-    summary = {'held': not counts['failed'] and not counts['skipped'], **counts, 'minutes': round((time.monotonic() - start) / 60, 1),
+    summary = {**counts, 'passed': counts['held'], 'held': not counts['failed'] and not counts['skipped'],
+               'minutes': round((time.monotonic() - start) / 60, 1),
                'failed_steps': [n for n in names if run.state.get(n) == 'failed'], 'skipped_steps': [n for n in names if run.state.get(n) == 'skipped'],
                'logs': str(LOGS.relative_to(ROOT)), 'hardware_test': False}
     (WORK / 'summary.json').write_text(json.dumps({**summary, 'steps': {n: run.state.get(n) for n in names}}, indent=1), encoding='utf-8')
