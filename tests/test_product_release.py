@@ -36,6 +36,14 @@ class Release(unittest.TestCase):
         for name, wanted in editor.INPUTS.items():
             self.assertEqual(sealed['files'][lock['editor_base']['prefix'] + name]['sha256'], wanted)
 
+    def test_firmware_ci_installs_the_usb_audio_numeric_dependency(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        checks = workflow.split('\n  checks:\n', 1)[1].split('\n  checks-program:', 1)[0]
+        pins = re.findall(r'\bnumpy==([0-9]+\.[0-9]+\.[0-9]+)\b', checks)
+        self.assertEqual(len(pins), 1, 'firmware checks need a pinned NumPy installation')
+        self.assertIn('numpy==' + pins[0], (ROOT / 'docs/RELEASE_BUILD.md').read_text(encoding='utf-8'))
+        self.assertIn('import numpy as np', (ROOT / 'tools/check_mini_uac.py').read_text(encoding='utf-8'))
+
     def test_the_versions(self):
         for good in ('0.2.0', '1.10.3', '0.2.0-beta.1', '0.2.0-dev.6'):
             self.assertEqual(release.version_of(good), good)

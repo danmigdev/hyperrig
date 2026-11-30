@@ -134,7 +134,7 @@ jobs:
           name: parts
           path: build/release-parts
       - name: Install the pinned packages
-        run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 pytest==9.1.1
+        run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 pytest==9.1.1 numpy==2.4.2
       - name: Fetch the pinned inputs (the simulator of pi32v2-isa, the tools of m-bootloader)
         run: python tools/build_product_release.py fetch --no-electron --no-editor-base
       - name: The checks of the firmware and the loader, and the tests

@@ -52,7 +52,7 @@ release always has Browse Patchstorage.
 On Windows, with WSL (Ubuntu) and its `gcc`, Node.js, and Microsoft Edge for the checks:
 
 ```
-python -m pip install pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 websocket-client pytest
+python -m pip install pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 numpy==2.4.2 websocket-client pytest
 python -B tools/build_product_release.py fetch --editor-base HyperRig-MINI-v4-inputs-02.zip
 python -B tools/build_product_release.py parts --version 0.3.0 --output build/release-parts
 python -B tools/build_product_release.py finish --version 0.3.0 --parts build/release-parts --output build/release-0.3.0 --tone3000-key FILE
