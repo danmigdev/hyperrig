@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -23,12 +24,13 @@ def engine(folder, distro='Ubuntu'):
     """The engine behind a pipe; its path from the repository root."""
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    binary = f'{folder.relative_to(ROOT).as_posix()}/host_server'
-    prefix = ['wsl.exe', '--distribution', distro, '--exec'] if os.name == 'nt' else []
-    done = subprocess.run(prefix + ['gcc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2', '-Ifirmware/mini_stage', *SOURCES, '-o', binary],
-                          cwd=ROOT, capture_output=True, text=True)
+    native = shutil.which('gcc') if os.name == 'nt' else None
+    binary = f'{folder.relative_to(ROOT).as_posix()}/host_server' + ('.exe' if native else '')
+    prefix = ['wsl.exe', '--distribution', distro, '--exec'] if os.name == 'nt' and not native else []
+    command = prefix + [native or 'gcc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2', '-Ifirmware/mini_stage', *SOURCES, '-o', binary]
+    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors='replace')
     if done.returncode:
-        raise SystemExit(done.stderr)
+        raise SystemExit(f"Host simulator compilation failed ({done.returncode}): {' '.join(command)}\n{done.stdout}{done.stderr}")
     return binary
 
 

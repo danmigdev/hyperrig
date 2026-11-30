@@ -1,4 +1,4 @@
-name: Diagnose stage layout
+name: Diagnose desktop checks
 
 on:
   workflow_dispatch:
@@ -11,6 +11,14 @@ on:
         description: Version of that release artifact
         required: true
         type: string
+      check:
+        description: Desktop check to diagnose
+        required: true
+        default: stage
+        type: choice
+        options:
+          - stage
+          - installer
 
 permissions:
   contents: read
@@ -25,6 +33,7 @@ jobs:
       PYTHONUTF8: '1'
       HYPERRIG_CHECK_SLOW: '2'
       RELEASE_VERSION: ${{ inputs.version }}
+      CHECK_KIND: ${{ inputs.check }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,15 +48,22 @@ jobs:
           path: build/release-input
           run-id: ${{ inputs.release_run }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.check == 'installer'
+        with:
+          name: parts
+          path: build/release-parts
+          run-id: ${{ inputs.release_run }}
+          github-token: ${{ github.token }}
       - name: Install the pinned check dependencies
         run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 websocket-client==1.9.0
       - name: Verify the release artifacts
         run: python -I -B tools/build_product_release.py verify --output build/release-input
-      - name: Check stage layout in the browser and the program
+      - name: Run the selected desktop diagnostic
         shell: bash
         run: |
           python -I - <<'PY'
-          import os, re, sys, traceback, zipfile
+          import os, re, shutil, subprocess, sys, traceback, zipfile
           from pathlib import Path, PurePosixPath
           root = Path.cwd()
           version = os.environ['RELEASE_VERSION']
@@ -62,6 +78,20 @@ jobs:
                       assert (entry.external_attr >> 16) & 0o170000 != 0o120000
                   archive.extractall(destination)
           sys.path.insert(0, str(root))
+          if os.environ['CHECK_KIND'] == 'installer':
+              assert shutil.which('gcc'), 'The documented native GCC is not on PATH'
+              subprocess.run(['gcc', '--version'], check=True)
+              subprocess.run(['node', '--version'], check=True)
+              from tools import check_installer as installer
+              binary = installer.engine(root / 'build/stage-diagnostics/native-host')
+              assert binary.lower().endswith('.exe'), 'This check must not use WSL'
+              subprocess.run(['node', 'app/installer/test_installer.js', binary, 'build/release-parts/loader'], check=True)
+              subprocess.run([sys.executable, '-I', '-B', 'tools/build_desktop_editor.py', '--bundle', 'build/release-parts/editor',
+                              '--output', 'build/installer-program', '--firmware', 'build/release-parts/firmware',
+                              '--loader', 'build/release-parts/loader', '--patchstorage-platform', '12712'], check=True)
+              subprocess.run([sys.executable, '-I', '-B', 'tools/check_desktop_installer.py', '--program', 'build/installer-program',
+                              '--loader', 'build/release-parts/loader', '--output', 'build/stage-diagnostics/installer'], check=True)
+              raise SystemExit(0)
           from tools import check_mini_dev_editor as page
           from tools import check_desktop_editor as desktop
           bundle = root / 'build/stage-input-editor/editor'

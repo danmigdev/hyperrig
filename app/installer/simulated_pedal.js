@@ -10,9 +10,12 @@ const ROOT = path.resolve(__dirname, "../..");
 
 /* The engine behind a pipe (firmware/mini_stage/host_server.c). One request at a time: a megabyte going in while one comes out
  * can stall both directions of the pipe through WSL. */
+function engineCommand(binary, platform = process.platform) {
+  return platform === "win32" && !/\.exe$/i.test(binary) ? ["wsl.exe", "--distribution", "Ubuntu", "--exec", binary] : [path.resolve(ROOT, binary)];
+}
 class Engine {
   constructor(binary) {
-    const command = process.platform === "win32" ? ["wsl.exe", "--distribution", "Ubuntu", "--exec", binary] : [path.join(ROOT, binary)];
+    const command = engineCommand(binary);
     this.process = spawn(command[0], command.slice(1), { cwd: ROOT, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
     this.have = [];
     this.size = 0;
@@ -281,4 +284,4 @@ function shorten(message) {
   return f && f.command === W.PACKAGE && f.body.length >= 8 ? W.stockFrame(W.PACKAGE, f.body.slice(0, 8)) : message;
 }
 
-module.exports = { Engine, SimulatedPedal, stored };
+module.exports = { Engine, SimulatedPedal, stored, engineCommand };

@@ -13,6 +13,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 static uint8_t flash[HRS_CAPACITY], in[HRS_CAPACITY], out[HRS_FRAME];
 static uint32_t operations, cut_at;
@@ -98,6 +102,13 @@ static void answer(int kind, const uint8_t *data, uint32_t n)
 int main(void)
 {
     uint8_t head[5], more[7];
+#ifdef _WIN32
+    /* Pipe frames contain arbitrary bytes, including CR, LF and the text-mode EOF marker. */
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0) {
+        perror("binary pipe mode");
+        return 3;
+    }
+#endif
     while (fread(head, 1, 5, stdin) == 5) {
         uint32_t n = get(head + 1);
         if (n > sizeof(in) || (n && fread(in, 1, n, stdin) != n)) return 2;

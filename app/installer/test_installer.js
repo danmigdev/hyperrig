@@ -9,7 +9,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const W = require("./wire.js"), F = require("./flash.js"), P = require("./pedal.js"), V = require("./views.js"), { Installer, order } = require("./flow.js");
-const { Engine, SimulatedPedal, stored } = require("./simulated_pedal.js");
+const { Engine, SimulatedPedal, stored, engineCommand } = require("./simulated_pedal.js");
 const { noteOk } = require("../desktop/store.js");
 
 const hex = text => Uint8Array.from(text.trim().split(/\s+/), v => parseInt(v, 16));
@@ -17,6 +17,13 @@ const sha = b => crypto.createHash("sha256").update(b).digest("hex");
 const random = (seed, n) => { const out = new Uint8Array(n); for (let i = 0, at = 0; at < n; i++, at += 32) out.set(crypto.createHash("sha256").update(`${seed} ${i}`).digest().subarray(0, Math.min(32, n - at)), at); return out; };
 const tests = [];
 const test = (name, body) => tests.push([name, body]);
+
+test("the host engine runs natively on Windows when it is an executable", () => {
+  const root = path.resolve(__dirname, "../.."), windows = "build/host with spaces/host_server.EXE", linux = "build/host/host_server";
+  assert.deepEqual(engineCommand(windows, "win32"), [path.resolve(root, windows)]);
+  assert.deepEqual(engineCommand(linux, "win32"), ["wsl.exe", "--distribution", "Ubuntu", "--exec", linux]);
+  assert.deepEqual(engineCommand(linux, "linux"), [path.resolve(root, linux)]);
+});
 
 /* ---- the MIDI ports, with Chromium's rules: close() is carried out later, and a closed input drops what arrives ---- */
 const { fakePort } = require("./fake_ports.js"), { midiOf } = require("./webmidi.js");
@@ -375,6 +382,11 @@ class Computer {
   }
 }
 let engine = null;
+if (ENGINE) test("the host pipe preserves every byte value", async () => {
+  const bytes = Uint8Array.from({ length: 0x100000 }, (_, i) => i & 255);
+  await engine.talk("F", bytes);
+  assert.ok(W.same(await engine.talk("G"), bytes), "CR, LF and text EOF are data, not text-mode controls");
+});
 async function pedalWith(flash, set = {}) { return new SimulatedPedal(engine, flash, { hrid: HRID, ...set }).start(); }
 async function installed(computer, pedal, options) {
   const run = computer.program(pedal, options);

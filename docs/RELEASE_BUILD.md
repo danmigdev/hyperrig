@@ -116,6 +116,10 @@ python -B tools/run_checks.py --fresh             # nothing reused
 The page check runs in parts (`--parts`), one page after another or several at once (`--jobs`); with one job it
 is the one sequence it always was.
 
+The installer checks compile a pipe-based host simulator. On Windows they use native GCC when it is on `PATH`, or WSL's
+Ubuntu otherwise. Windows CI provides native GCC, so these checks do not require a Linux distribution there. This host helper
+is not part of the loader installed on the pedal.
+
 They run the built bytes in a simulator and the program with a simulated pedal. They are no test
 of a pedal, and say nothing of the sound. `check_mini_boot.py` runs the stock firmware's update service and the
 bootloader from the person's own copies of M-VAVE's update packages for 009 and 011, which are
