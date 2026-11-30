@@ -3116,6 +3116,23 @@ def captures(page, quiet, output):
     return out
 
 
+def meter_disconnect(page, quiet, output):
+    """An unplug during the permitted LVL poll must not reject an unobserved background task."""
+    cdp = page.cdp
+    cdp.evaluate('clearInterval(lvlTimer)')
+    page.wait(quiet + ' && !lvlTicking', 'idle before the interrupted meter command')
+    errors = cdp.evaluate('__errors.length')
+    cdp.evaluate('__pedal.silent = /^LVL$/; S.lvlSubOk = false; S.lvlFull = true; void lvlTick()')
+    page.wait('!!Pedal.cur && __pedal.sent.at(-1) === "LVL"', 'pending LVL')
+    cdp.evaluate('__pedal.unplug()')
+    page.wait('!S.connected && !lvlTicking && !Pedal.busy', 'the meter request cancelled')
+    cdp.evaluate('new Promise(resolve => setTimeout(resolve, 100))')
+    require(cdp.evaluate('__errors.length') == errors, f'LVL disconnect caused a page error: {cdp.evaluate("__errors")}')
+    cdp.evaluate('__pedal.silent = null; void connect()')
+    page.wait(quiet + ' && !!lvlTimer', 'reconnected after interrupted LVL', 60)
+    return {'cancelled_commands': ['LVL'], 'reconnected': True, 'new_page_errors': 0}
+
+
 def global_settings(page, quiet, output):
     """The settings for every preset: shown as the pedal has them, changed, kept, taken back; the EQ off, on and flat; what has no room and what is refused."""
     cdp, at = page.cdp, '__pedal.globals'
@@ -3610,6 +3627,7 @@ def part_settings(page, steps, product, output):
         steps['calibration'] = calibration(page, quiet, output)
         steps['controls'] = controls(page, quiet, output)
         steps['midi'] = midi(page, quiet, output)
+        steps['meter_disconnect'] = meter_disconnect(page, quiet, output)
 
 
 def part_presets(page, steps, product, output):

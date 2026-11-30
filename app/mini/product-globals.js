@@ -85,6 +85,19 @@ function hrEq() {
   hrEqShow();
 }
 
+/* Background meter reads belong to one connection; an unplug cancels them, and a late reply must not update a new connection. */
+async function hrPollCommand(line, until, timeout) {
+  const generation = Pedal.gen, transport = Pedal.tr;
+  const current = () => S.connected && !Pedal.lost && generation === Pedal.gen && transport === Pedal.tr && transport.isOpen();
+  try {
+    const lines = await Pedal.cmd(line, until, timeout);
+    return current() ? lines : null;
+  } catch (error) {
+    if (error && error.message === "not connected" && !current()) return null;
+    throw error;
+  }
+}
+
 /* The calibration: the suggestion comes from the loudest of all readings, so one step is enough; the page's second one, a held note, has no part in it. While
  * the pedal listens the bar is the level of the input. What the pedal found for another capture is not for this one. */
 function hrCalOther(c) {

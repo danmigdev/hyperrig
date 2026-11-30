@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 BASE = ROOT / 'build/hyperrig-mini-installer-v4-fast-01/editor'
-KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-49'
+KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-50'
 PAGE_FILE = 'tank-mini.html'      # of the v4 package: tankmini.html, a pinned input
 FS_ARGS_PAD = 169                  # spaces behind the condition of the block picker in fsArgs of that page
 FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'SNAP']    # of mini-v4-usb-01
@@ -673,6 +673,11 @@ PRODUCT_PAGE += [
     ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|'),
     ('...(typeof hrTilesLines === "function" ? hrTilesLines() : [])];', '...(typeof hrTilesLines === "function" ? hrTilesLines() : []), ...(typeof hrGtrLines === "function" ? hrGtrLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();', '  if (typeof hrGtrSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrGtrSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
+]
+# A disconnected meter poll is cancelled; actual errors still reject, and a reply from an old connection is ignored.
+PRODUCT_PAGE += [
+    ('\n  const l = reply(await Pedal.cmd("LVL", "LVL", 800), "LVL");\n',
+     '\n  const lines = typeof hrPollCommand === "function" ? await hrPollCommand("LVL", "LVL", 800) : null;\n  if (lines === null) return;\n  const l = reply(lines, "LVL");\n'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.
 PRODUCT_PAGE += [

@@ -14,6 +14,8 @@ stay ([installation guide](../INSTALLATION.md#update)).
   a phone, to record it, and what the computer plays out of the pedal, beside its own sound, to play along. Settings, **USB
   audio** ([manual](MANUAL.md#usb-audio)).
 - **Fixed:** preset names in the stage view could become too small when the computer's reduced-motion preference was enabled.
+- **Fixed:** disconnecting during a background meter read no longer produces an unhandled connection error; replies from an
+  earlier connection are ignored.
 
 ## 0.8.0
 
