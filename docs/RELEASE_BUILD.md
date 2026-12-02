@@ -1,5 +1,11 @@
 # Building a release
 
+Firmware/Windows releases and Android app-only releases use separate version numbers and build paths.
+For Android 1.0.0 with unchanged firmware 0.9.0, use [Android app-only 1.0.0](#android-app-only-100).
+Do not change the firmware `VERSION`, rebuild tested firmware or run `release.yml` as firmware 1.0.0 for this app release.
+
+## Firmware and Windows
+
 [`tools/build_product_release.py`](../tools/build_product_release.py) makes a release of
 HyperRig for the TANK-MINI from a commit; the workflow
 [Build release artifacts](https://github.com/danmigdev/hyperrig/actions/workflows/release.yml)
@@ -142,3 +148,76 @@ Windows with its Microsoft Edge (job `checks-program`); their logs are in the ru
 needs M-VAVE's packages and runs here only. With **Attach the files to a draft release** they are also put into a draft, only when every check held, which
 only those who may write to the repository see; a person looks at it and publishes it. A release
 or a draft of the same version that is there already is not touched.
+
+## Android app-only 1.0.0
+
+The Android release is app version **1.0.0**, `versionCode` **1000001**, compatible with unchanged firmware **0.9.0**.
+[`app/android/release.json`](../app/android/release.json) controls the app version independently of the firmware `VERSION`.
+The app is a BLE editor only: no USB transport, firmware installation or Bluetooth music playback. **Level volumes** still requires
+USB in the desktop editor. TONE3000 and Patchstorage are both implemented and required in the release APK.
+
+### Inputs and build
+
+Use the checked `editor/` from
+[HyperRig-0.9.0-editor.zip](https://github.com/danmigdev/hyperrig/releases/download/v0.9.0/HyperRig-0.9.0-editor.zip),
+verified against release v0.9.0 checksums. Keep that bundle and tested firmware unchanged; the Android builder derives a separate
+web bundle and records its provenance. Python 3.12, Node.js 22+, JDK 21, Android SDK platform 36 and build-tools 36.0.0 are required.
+Use the project-owned Gradle wrapper, not a global Gradle installation. All placeholders below are generic local paths or public
+certificate fingerprints; run from the repository root, not an extracted download directory.
+
+The [Android guide](../app/android/README.md#prepare-and-build-locally) documents asset-only preparation, debug builds, environment
+setup and native/manual checks. The full CLI performs preparation, dependency installation, Gradle compilation and APK checks:
+
+```text
+python tools/build_android_editor.py --bundle PATH_TO_CHECKED_EDITOR --output build/android-debug --version-code 1000001 --tone3000-key PATH_TO_PUBLISHABLE_KEY
+python tools/build_android_editor.py --bundle PATH_TO_CHECKED_EDITOR --output build/android-release --release --version-code 1000001 --tone3000-key PATH_TO_PUBLISHABLE_KEY
+python tools/build_android_editor.py --bundle PATH_TO_CHECKED_EDITOR --check PATH_TO_RELEASE_APK --release --version-code 1000001 --tone3000-key PATH_TO_PUBLISHABLE_KEY --signer-sha256 EXPECTED_CERTIFICATE_SHA256
+```
+
+Each output directory must be new and below `build/`. Release output is `HyperRig-1.0.0-release.apk`; build/check does not install
+or publish it. The release build requires the existing private keystore outside Git, the Android source and output trees, supplied
+through `HYPERRIG_ANDROID_KEYSTORE`, `HYPERRIG_ANDROID_KEY_ALIAS`, `HYPERRIG_ANDROID_STORE_PASSWORD`,
+`HYPERRIG_ANDROID_KEY_PASSWORD` and `HYPERRIG_ANDROID_SIGNER_SHA256`. See
+[External release signing](../app/android/README.md#external-release-signing). Stable signing is required even for GitHub distribution
+without an app store; keep the existing key private and securely backed up. Do not generate a replacement. Dependency installers and
+Gradle do not receive the signing variables; the SDK signer signs the checked, aligned, non-debuggable APK separately.
+
+The existing TONE3000 publishable key is intentionally embedded in the APK; only a `t3k_pub_...` key is accepted. Its input file stays
+outside Git. Secret service keys, account tokens, signing keys and passwords belong in neither the APK nor Git. OAuth with PKCE keeps
+account tokens in memory. Native `ServiceHttp`, not `CapacitorHttp`, bounds service responses before returning them to the editor.
+The complete native runtime inventory and notices are
+[`native-dependencies.json`](../app/android/native-dependencies.json) and
+[`THIRD_PARTY_NOTICES.md`](../app/android/THIRD_PARTY_NOTICES.md); recheck them whenever dependencies change.
+
+### Validation and publication gate
+
+Run the [Android checks](../app/android/README.md#checks) with `HYPERRIG_ANDROID_TEST_BUNDLE` set to the checked bundle.
+Record offline, emulator, live-service and real-phone results separately. Exercise reconnect/resume, authorization, interrupted
+operations, native response limits and the acknowledged SAF export path (maximum 4 MiB); cancelled or failed backup exports must
+not allow restore to continue. Test both connected services, including a complete account-login roundtrip where required.
+
+Current validation: 76 Python tests passed with one recorded-hardware test skipped; 128 Node mobile cases passed. Live Patchstorage
+returned HTTP 200; TONE3000's public authorization route reached sign-in. Account-login roundtrip and physical BLE/audio remain
+unvalidated. Emulator QA is in progress, not passed. Neither offline checks nor emulator checks establish hardware or audio behavior.
+
+After completed checks and release approval, stage these app-only assets:
+
+| Asset | Contents |
+| --- | --- |
+| `HyperRig-1.0.0-Android.apk` | The verified release-signed APK, renamed without changing its bytes |
+| `SHA256SUMS` | SHA-256 checksums for the final APK and provenance file |
+| `provenance.json` | Source commit, app version/code, firmware compatibility, checked editor and derived-asset identity, APK hash, public signer fingerprint and test scope |
+
+Retain the embedded `assets/public/android-build.json` and the builder's `apk-check.json` as build evidence. Public provenance must
+not expose private paths, credentials, account data or device identifiers. An APK inspection pass is not device qualification.
+
+The intended release is GitHub tag `v1.0.0`, explicitly described as **Android app-only**, with the download
+[HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk).
+These links identify the planned assets; this document does not claim publication. Publish this release with GitHub's **Set as latest
+release** disabled (`make_latest: false` through the API), preserving v0.9.0 as the global latest firmware release.
+Do not use the normal `release.yml` product workflow for this release. Do not replace or relabel v0.9.0 Windows/firmware assets.
+
+Keep Windows and firmware download routes pinned to [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), and Android
+routes pinned to `v1.0.0`; do not use a global `latest` redirect to select a component version. Before and after publication, check
+that installation instructions still lead to the Windows ZIP and that any clients using GitHub's latest-release API still see the
+firmware release. A separate Android release must not appear to those clients as a firmware 1.0.0 update.

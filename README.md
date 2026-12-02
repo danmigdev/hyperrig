@@ -44,10 +44,27 @@ based on UltraRig.
 
 ## Start
 
-1. Download `HyperRig-<version>-Windows-x64.zip` from
-   [Releases](https://github.com/danmigdev/hyperrig/releases) and extract the whole of it.
+### Windows and pedal firmware 0.9.0
+
+1. Download [HyperRig-0.9.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v0.9.0/HyperRig-0.9.0-Windows-x64.zip)
+   and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
 3. Follow the [installation guide](INSTALLATION.md).
+
+The unchanged firmware, Windows program and checked editor bundle remain in
+[release v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0).
+
+### Android 1.0.0
+
+The Android app is a BLE editor for a pedal already running HyperRig firmware 0.9.0.
+It includes Browse TONE3000 and Browse Patchstorage, native file exports and connection recovery.
+It does not install firmware, provide USB transport or enable Bluetooth music playback;
+**Level volumes** still needs the desktop editor over USB.
+
+Download [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk).
+`SHA256SUMS` and `provenance.json` are included in [release v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
+This is an app-only release, not firmware 1.0.0, and does not replace the global latest firmware release.
+See the [Android guide](app/android/README.md) for installation, build instructions and the exact validation scope.
 
 ## What it was tried on
 

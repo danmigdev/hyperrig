@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Preserve whitespace in verbatim third-party license and NOTICE excerpts.
+app/android/THIRD_PARTY_NOTICES.md whitespace=-blank-at-eol

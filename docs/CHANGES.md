@@ -4,6 +4,28 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## Android 1.0.0 (app-only)
+
+This entry covers the Android app (`versionCode` 1000001), compatible with unchanged pedal firmware 0.9.0.
+It does not introduce firmware 1.0.0 or a Windows update.
+
+- **Editing over BLE on Android.** Native Bluetooth permissions and connection handling, with bounded reconnect attempts
+  and connection reconciliation when the app resumes. No USB transport, firmware installation or Bluetooth music playback;
+  **Level volumes** remains available only in the desktop editor over USB.
+- **Browse TONE3000 and Browse Patchstorage.** Both mobile integrations are implemented and required for this release.
+  TONE3000 uses browser sign-in with OAuth and PKCE; account tokens stay in memory. Native `ServiceHttp` bounds service
+  responses before handing them to the editor.
+- **Save through Android's document picker.** Native Storage Access Framework exports, up to 4 MiB of UTF-8 data,
+  report success only after the provider accepts and closes the write. A cancelled or failed backup does not authorize restore.
+- **Signed app and build records.** A stable release signing identity, independent app versioning, derived-asset provenance
+  and the complete native dependency inventory and third-party notices. Signing keys and account tokens are not shipped.
+
+Validation: 281 Python tests and 339 subtests passed, with two fixture-dependent skips; 128 Node mobile cases and
+12 native JVM tests passed. Android lint completed without errors. A fresh Android 16 emulator passed native startup,
+live Patchstorage browsing/download, document export/cancellation and the TONE3000 browser cancellation callback.
+A completed TONE3000 account sign-in and physical phone-to-pedal BLE/audio were not covered by these checks.
+See the [Android guide](../app/android/README.md) for the exact validation scope.
+
 ## 0.9.0
 
 - **Guitar profiles.** Up to four, in a window of their own: **GUITAR** in the main row, with the name of the one in use. For

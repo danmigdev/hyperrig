@@ -1,5 +1,6 @@
 {
   "appId": "com.hyperrig.editor",
   "appName": "HyperRig",
-  "webDir": "www"
+  "webDir": "www",
+  "loggingBehavior": "none"
 }

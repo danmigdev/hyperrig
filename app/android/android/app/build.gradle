@@ -7,10 +7,16 @@ android {
         applicationId "com.hyperrig.editor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        def releaseVersion = providers.gradleProperty('hyperrigVersion').getOrElse('0.0.0')
-        def parts = releaseVersion.tokenize('.').collect { it.toInteger() }
-        if (parts.size() != 3 || parts.any { it < 0 || it > 999 }) throw new GradleException('Invalid HyperRig version')
-        versionCode Math.max(1, parts[0] * 1000000 + parts[1] * 1000 + parts[2])
+        def releaseInfo = new groovy.json.JsonSlurper().parse(new File(rootDir.parentFile, 'release.json'))
+        def releaseVersion = providers.gradleProperty('hyperrigVersion').getOrElse(releaseInfo.version.toString())
+        def codeText = providers.gradleProperty('hyperrigVersionCode').getOrElse(releaseInfo.version_code.toString())
+        if (!(releaseVersion ==~ /(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,2})/)) {
+            throw new GradleException('Invalid HyperRig Android version')
+        }
+        if (!(codeText ==~ /[1-9][0-9]{0,9}/) || codeText.toLong() > 2100000000L) {
+            throw new GradleException('Invalid HyperRig Android versionCode')
+        }
+        versionCode codeText.toInteger()
         versionName releaseVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -21,6 +27,8 @@ android {
     }
     buildTypes {
         release {
+            // Sign only the checked unsigned output, outside dependency/build processes.
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

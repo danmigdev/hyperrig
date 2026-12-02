@@ -6,8 +6,8 @@ TANK-G and TANK-B need other firmware: do not use this one on them.
 
 ## 1. Download
 
-From [Releases](https://github.com/danmigdev/hyperrig/releases) take
-`HyperRig-<version>-Windows-x64.zip`, right-click it, **Extract all**, and start
+Download [HyperRig-0.9.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v0.9.0/HyperRig-0.9.0-Windows-x64.zip),
+right-click it, **Extract all**, and start
 `HyperRig.exe` in the folder that comes out. Keep the folder together; nothing is installed
 on the computer.
 
