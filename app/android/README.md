@@ -6,7 +6,8 @@ This is an app-only release; its validation scope is documented below, separatel
 
 The signed APK is [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk),
 with `SHA256SUMS` and `provenance.json` in release `v1.0.0`. Windows, firmware and the checked editor bundle stay at
-[v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0); Android does not replace GitHub's global latest firmware release.
+[v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0). GitHub's **Latest** badge points to Android v1.0.0;
+use the explicit v0.9.0 links for firmware and Windows downloads.
 
 ## Install and connect
 

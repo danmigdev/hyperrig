@@ -63,7 +63,8 @@ It does not install firmware, provide USB transport or enable Bluetooth music pl
 
 Download [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk).
 `SHA256SUMS` and `provenance.json` are included in [release v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
-This is an app-only release, not firmware 1.0.0, and does not replace the global latest firmware release.
+GitHub marks v1.0.0 as **Latest**. This is an app-only release, not firmware 1.0.0;
+the current firmware and Windows packages remain at v0.9.0.
 See the [Android guide](app/android/README.md) for installation, build instructions and the exact validation scope.
 
 ## What it was tried on

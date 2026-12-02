@@ -211,13 +211,12 @@ After completed checks and release approval, stage these app-only assets:
 Retain the embedded `assets/public/android-build.json` and the builder's `apk-check.json` as build evidence. Public provenance must
 not expose private paths, credentials, account data or device identifiers. An APK inspection pass is not device qualification.
 
-The intended release is GitHub tag `v1.0.0`, explicitly described as **Android app-only**, with the download
+The published release is GitHub tag `v1.0.0`, explicitly described as **Android app-only**, with the download
 [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk).
-These links identify the planned assets; this document does not claim publication. Publish this release with GitHub's **Set as latest
-release** disabled (`make_latest: false` through the API), preserving v0.9.0 as the global latest firmware release.
-Do not use the normal `release.yml` product workflow for this release. Do not replace or relabel v0.9.0 Windows/firmware assets.
+It is marked **Latest** on GitHub. That badge does not introduce firmware 1.0.0: the firmware, Windows program and checked editor remain
+at v0.9.0. Do not use the normal `release.yml` product workflow as firmware 1.0.0, or replace/relabel the v0.9.0 assets.
 
 Keep Windows and firmware download routes pinned to [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), and Android
-routes pinned to `v1.0.0`; do not use a global `latest` redirect to select a component version. Before and after publication, check
-that installation instructions still lead to the Windows ZIP and that any clients using GitHub's latest-release API still see the
-firmware release. A separate Android release must not appear to those clients as a firmware 1.0.0 update.
+routes pinned to `v1.0.0`. A global `latest` redirect selects the newest product release, not necessarily a firmware-bearing release.
+Component download/update logic must inspect the available assets and their compatibility metadata rather than treating an app-only
+release as a firmware update.
