@@ -27,6 +27,7 @@ def main(argv=None):
     parser.add_argument('--loader', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--distro', default='Ubuntu')
+    parser.add_argument('--jedec', help='flash ID of the simulated pedal, e.g. 0x856014')
     args = parser.parse_args(argv)
     output = (ROOT / args.output).resolve()
     if output.exists() or not output.is_relative_to(ROOT / 'build'):
@@ -35,7 +36,7 @@ def main(argv=None):
     output.mkdir(parents=True)
     binary = check_installer.engine(output / 'host', args.distro)
     return subprocess.run(['node', '--experimental-websocket', '--no-warnings', 'app/installer/check_program.js', str((ROOT / args.program).resolve()), binary,
-                           str((ROOT / args.loader).resolve()), str(output)], cwd=ROOT).returncode
+                           str((ROOT / args.loader).resolve()), str(output), *([args.jedec] if args.jedec else [])], cwd=ROOT).returncode
 
 
 if __name__ == '__main__':

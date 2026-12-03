@@ -11,7 +11,9 @@ const path = require("node:path");
 const W = require("./wire.js"), F = require("./flash.js"), V = require("./views.js");
 const { Engine, SimulatedPedal } = require("./simulated_pedal.js");
 
-const [PROGRAM, ENGINE, LOADER, OUTPUT] = process.argv.slice(2);
+const [PROGRAM, ENGINE, LOADER, OUTPUT, flashId] = process.argv.slice(2);
+const jedec = flashId === undefined ? F.JEDEC : Number(flashId);
+assert.ok(F.supportsJedec(jedec), "the installation check needs a supported flash ID");
 const INSTALL = "hyperrig://installer/index.html";
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const sha = b => crypto.createHash("sha256").update(b).digest("hex");
@@ -204,7 +206,7 @@ function stockFlash(unit) {
   fs.mkdirSync(OUTPUT, { recursive: true });
   const program = path.join(PROGRAM, "HyperRig", "HyperRig.exe"), inside = path.join(PROGRAM, "HyperRig", "resources", "app", "installer", "firmware");
   const about = JSON.parse(fs.readFileSync(path.join(inside, "firmware.json"), "utf8")), image = new Uint8Array(fs.readFileSync(path.join(inside, "image.bin")));
-  const report = { kind: "desktop-installer-check", hardware_test: false, firmware: about.version + " " + about.build, loader: about.loader, steps: {} }, steps = report.steps;
+  const report = { kind: "desktop-installer-check", hardware_test: false, jedec: "0x" + jedec.toString(16), firmware: about.version + " " + about.build, loader: about.loader, steps: {} }, steps = report.steps;
   const engine = new Engine(ENGINE), hrid = `HRID 1 ${about.version} ${about.build} banks=3`;
   const profile = n => path.join(OUTPUT, "profile-" + n);
   /* HyperRig's area reaches past APP_END when the image uses more (loader 022 writes it up to the pedal's VM); the rest stays. */
@@ -229,7 +231,7 @@ function stockFlash(unit) {
     await run.close();
 
     /* from the original 011, with the cable pulled once, and back */
-    const before = stockFlash(1), pedal = await new SimulatedPedal(engine, before, { hrid, restart: 600 }).start();
+    const before = stockFlash(1), pedal = await new SimulatedPedal(engine, before, { hrid, restart: 600, jedec }).start();
     pedal.plugged = false;
     run = await Run.start(program, profile(1), { pedal });
     await run.simulate();
