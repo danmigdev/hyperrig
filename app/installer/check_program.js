@@ -335,6 +335,27 @@ function stockFlash(unit) {
     assert.deepEqual(run.errors, []);
     await run.close();
 
+    steps.rejectedFlash = [];
+    for (const [id, reason] of [[0, "flashprobe"], [0x856015, "flashid"]]) {
+      const original = stockFlash(2), part = await new SimulatedPedal(engine, original, { hrid, restart: 600, jedec: id }).start();
+      const directory = profile("flash-" + id.toString(16));
+      const check = await Run.start(program, directory, { pedal: part });
+      try {
+        await check.simulate();
+        await check.title("Ready for HyperRig");
+        await check.press("install");
+        await check.answer();
+        await check.title(V.TROUBLE[reason][0]);
+        const log = await check.page.evaluate("document.getElementById('log').textContent");
+        assert.ok(log.includes(id ? "unsupported flash ID 0x856015" : "the loader could not identify the flash"));
+        const ops = await engine.talk("O"), after = await part.flash();
+        assert.equal(W.u32(ops, 0), 0);
+        assert.ok(W.same(after.subarray(0, 0x95000), original.subarray(0, 0x95000)) && W.same(after.subarray(0xbe000), original.subarray(0xbe000)));
+        assert.deepEqual(check.errors, []);
+        steps.rejectedFlash.push({ jedec: "0x" + id.toString(16), title: V.TROUBLE[reason][0], eraseOrProgramOperations: 0 });
+      } finally { await check.close(); }
+    }
+
     /* a changed file stops the program before any window */
     const damaged = path.join(OUTPUT, "damaged");
     fs.cpSync(path.join(PROGRAM, "HyperRig"), damaged, { recursive: true });
