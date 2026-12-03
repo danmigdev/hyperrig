@@ -114,7 +114,13 @@
         const through = F.imageEnd(this.assets.image) > F.APP_END && order(s.version, WIDE_FROM) === -1;
         return this.show(V.hyperrig(s.version, { newer: other && !ahead ? this.assets.version : null, ahead: ahead ? this.assets.version : null, entry: s.entry, through }));
       }
-      const found = await this.inLoader(s.id, async (loader, hello) => ({ hello, ...await this.noteOf(loader) }));
+      let found;
+      try { found = await this.inLoader(s.id, async (loader, hello) => ({ hello, ...await this.noteOf(loader) })); }
+      catch (e) {
+        if (!(e instanceof Trouble) || !["flashid", "flashprobe"].includes(e.kind)) throw e;
+        this.log(e.message);
+        return this.show(V.trouble(e.kind, { again: e.kind === "flashprobe" }));
+      }
       if (!found.hello.whole) { this.show(V.resume(found.note && found.note.state === "writing" ? found.note.job : "install")); return; }
       this.show(V.waiting(found.backups.some(b => b.kind === "stock")));
     }
@@ -145,7 +151,7 @@
       } catch (e) {
         const kind = kindOf(e);
         this.log(`stopped (${kind}): ${e && e.stack || e}`);
-        this.show(V.trouble(kind, { changed: this.changed, between: this.between, again: kind !== "layout" && kind !== "damaged" }));
+        this.show(V.trouble(kind, { changed: this.changed, between: this.between, again: !["layout", "flashid", "damaged"].includes(kind) }));
       } finally {
         this.busy = false;
         this.seen = job === "leave" ? null : await this.key().catch(() => null);
@@ -243,7 +249,9 @@
       const link = await this.openLoader(id);
       try {
         const loader = new P.Loader(link, { now: this.env.now, times: this.times.pedal }), hello = await loader.hello();
-        if (hello.jedec !== F.JEDEC || hello.capacity !== F.CAPACITY || hello.key !== F.KEY || hello.chunk !== 1024) throw new Trouble("layout", "another chip or flash: " + JSON.stringify(hello));
+        if (hello.capacity !== F.CAPACITY || hello.key !== F.KEY || hello.chunk !== 1024) throw new Trouble("layout", "unexpected loader identity: " + JSON.stringify(hello));
+        if (!hello.jedec) throw new Trouble("flashprobe", "the loader could not identify the flash: " + JSON.stringify(hello));
+        if (!F.supportsJedec(hello.jedec)) throw new Trouble("flashid", "unsupported flash ID 0x" + hello.jedec.toString(16) + ": " + JSON.stringify(hello));
         return await task(loader, hello);
       } finally { link.close(); }
     }

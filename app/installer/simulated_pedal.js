@@ -120,7 +120,8 @@ class SimulatedPedal {
       this.code = code;
       this.loaderStarts = (this.loaderStarts || 0) + 1;
       if (this.set.cutIn) await this.engine.talk("X", le(this.loaderStarts === this.set.cutIn[0] ? this.set.cutIn[1] : 0, 4));     // [session, operation]
-      await this.engine.talk("P", Uint8Array.of(F.bootDecision(flash).outcome === "application" ? 1 : 0, this.set.old ? 1 : 0));
+      const start = Uint8Array.of(F.bootDecision(flash).outcome === "application" ? 1 : 0, this.set.old ? 1 : 0);
+      await this.engine.talk("P", this.set.jedec === undefined ? start : W.join(start, le(this.set.jedec, 4)));
     } else this.mode = outcome.outcome === "download mode" ? "download" : "dead";
     this.log.push(this.mode);
   }

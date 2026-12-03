@@ -49,6 +49,8 @@ static unsigned look(void)
 {
     if (s.nor.status(s.nor.user, &s.sr1, &s.sr2)) return fail(HRS_E_IO);
     if ((s.sr1 & 0x7c) || (s.sr2 & 0x40)) return fail(HRS_E_PROTECTED);
+    /* A suspended Puya erase or program has WIP clear, but still owns the array. */
+    if (s.unit.jedec == HRS_JEDEC_PUYA && (s.sr2 & 0x84)) return fail(HRS_E_BUSY);
     return HRS_OK;
 }
 static unsigned quiet(void)
@@ -409,5 +411,5 @@ void hrs_start(const hrs_nor *nor, const hrs_unit *unit)
     s.unit = u;
     s.app_end = HRS_APP_END;
     make_table();
-    if (u.jedec != HRS_JEDEC) (void)fail(HRS_E_JEDEC);
+    if (!mini_nor_supported(u.jedec)) (void)fail(HRS_E_JEDEC);
 }

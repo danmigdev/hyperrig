@@ -267,9 +267,9 @@ class Board(fast.Controller):
 
 
 class Loader(sim.CPU):
-    def __init__(self, build, flash, *, app=True, clocks=None, request=True):
+    def __init__(self, build, flash, *, app=True, clocks=None, request=True, jedec=fast.JEDEC):
         super().__init__()
-        self.mem = Board(Nor(flash), clocks or {0x10008: 0x10200, 0x10014: 0x06})
+        self.mem = Board(Nor(flash, jedec), clocks or {0x10008: 0x10200, 0x10014: 0x06})
         whole = (build / 'stage-code.bin').read_bytes()         # with its filler, which reaches into what the loader clears
         assert whole.startswith((build / 'stage.bin').read_bytes())
         with (build / 'stage.elf').open('rb') as elf:
@@ -527,10 +527,11 @@ def main(argv=None):
     wide_want[:] = wide_now
     for a in (APP + 300, 0x82000, 0x88123, 0x94FFF, 0xBF010):
         wide_want[a] ^= 0x5A
-    loader = Loader(args.build, wide_now)
+    loader = Loader(args.build, wide_now, jedec=0x856014)
     loader.mem.nor.app_end = 0x95000
     loader.enumerate()
     hello = loader.ask(0x01)[2]
+    assert struct.unpack_from('<I', hello, 10)[0] == 0x856014 and hello[18] == 1
     assert len(hello) == 51 and struct.unpack_from('<I', hello, 47)[0] == APP_END, 'a new loader says its window'
     order, results = loader.install(wide_now, wide_want, end=0x95000)
     assert all(r[0] == 0 for r in results) and results[-1][1] == 3 and bytes(loader.mem.nor.data) == bytes(wide_want), results
@@ -541,7 +542,15 @@ def main(argv=None):
     loader.enumerate()
     begin = struct.pack('<IIHBII', zlib.crc32(bytes(other)), 2, 3, 1, 0x214D5241, 0x95000)
     assert loader.ask(0x10, begin)[:2] == (2, 0) and not loader.mem.nor.erases and not loader.mem.nor.programs
-    steps['wide'] = {'sectors': len(order), 'up_to': '0x95000', 'refused_on_a_009_directory': True}
+    steps['wide'] = {'jedec': '0x856014', 'sectors': len(order), 'up_to': '0x95000', 'refused_on_a_009_directory': True}
+
+    loader = Loader(args.build, now, jedec=0x856015)
+    loader.enumerate()
+    _, phase, hello = loader.ask(0x01)
+    assert phase == 4 and struct.unpack_from('<I', hello, 10)[0] == 0x856015
+    assert loader.ask(0x10, bytes(15))[0] == 10 and loader.mem.nor.opcodes == {0xff, 0x9f}
+    assert loader.ask(0x20, b'\x01')[0] == 0
+    steps['unknown_flash'] = 'preserved RDID and refused before NOR writes'
 
     # the bootloader found no application: the loader stays, and installs
     loader = Loader(args.build, now, app=False, request=False)

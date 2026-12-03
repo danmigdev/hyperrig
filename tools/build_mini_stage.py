@@ -37,7 +37,7 @@ LOADER_CRC = 0x4852
 OWN = ('start.S', 'stage.c', 'engine.c', 'platform.c', 'usb_midi.c')
 SHARED = ('firmware/mini_fast/nor.c', 'firmware/mini/boot/runtime.c')
 HEADERS = ('engine.h', 'platform.h', 'usb_midi.h', 'stage.ld', 'test_engine.c')
-INPUTS = [f'{SOURCE}/{name}' for name in OWN + HEADERS] + list(SHARED) + ['firmware/mini_fast/fast.h', 'tools/build_mini_stage.py']
+INPUTS = [f'{SOURCE}/{name}' for name in OWN + HEADERS] + list(SHARED) + ['firmware/mini_fast/fast.h', 'firmware/mini_fast/nor_ids.h', 'tools/build_mini_stage.py']
 FLAGS = ['-std=c99', '-Wall', '-Wextra', '-Werror', f'-I{SOURCE}']
 
 

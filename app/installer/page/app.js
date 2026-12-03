@@ -94,7 +94,7 @@
   };
   const sha256 = async data => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)), b => b.toString(16).padStart(2, "0")).join("");
   async function firmware() {
-    const about = await (await good(await fetch("firmware/firmware.json", { cache: "no-store" }))).json(), out = { version: about.version, build: about.build, stored: about.stored };
+    const about = await (await good(await fetch("firmware/firmware.json", { cache: "no-store" }))).json(), out = { version: about.version, build: about.build, loader: about.loader, stored: about.stored };
     for (const [name, key] of [["image.bin", "image"], ["stage-package.bin", "pack"], ["stage-code.bin", "code"]]) {
       out[key] = await bytes(await fetch("firmware/" + name, { cache: "no-store" }));
       if (await sha256(out[key]) !== about.sha256[name]) throw new Error("firmware/" + name);
@@ -106,7 +106,7 @@
     show(HrViews.search());
     let assets;
     try { assets = await firmware(); } catch (e) { log("firmware: " + e.message); show(HrViews.trouble("damaged", { again: false })); return; }
-    log(`HyperRig ${assets.version} ${assets.build}, loader package of ${assets.pack.length} bytes`);
+    log(`HyperRig ${assets.version} ${assets.build}, loader ${assets.loader}, package of ${assets.pack.length} bytes`);
     let access;
     try { access = await navigator.requestMIDIAccess({ sysex: true }); } catch (e) { log("MIDI: " + e.message); show(HrViews.trouble("busy")); return; }
     const env = { midi: midiOf(access), serial, store, sha256, now: () => Date.now(), sleep: ms => new Promise(done => setTimeout(done, ms)) };

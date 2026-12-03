@@ -12,6 +12,7 @@
 #define HYPERRIG_STAGE_ENGINE_H
 #include <stddef.h>
 #include <stdint.h>
+#include "../mini_fast/nor_ids.h"
 
 #define HRS_CAPACITY UINT32_C(0x100000)
 #define HRS_SECTOR 4096u
@@ -22,7 +23,6 @@
 #define HRS_VM_END UINT32_C(0xbe000)           /* where every TANK-MINI's VM ends, and its radio data begin */
 #define HRS_USER UINT32_C(0xbf000)
 #define HRS_USER_END UINT32_C(0xff000)
-#define HRS_JEDEC UINT32_C(0xeb6014)
 #define HRS_CHUNK 1024u                       /* the most data bytes in one message */
 #define HRS_HEAD 8u
 #define HRS_FRAME (HRS_HEAD + 16u + HRS_CHUNK + 4u)

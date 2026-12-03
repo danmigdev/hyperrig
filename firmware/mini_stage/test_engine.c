@@ -9,6 +9,7 @@
 
 static uint8_t flash[HRS_CAPACITY], before[HRS_CAPACITY], target[HRS_CAPACITY];
 static unsigned wel, busy, operations, cut_at, erases, programs, idles;
+static uint8_t sr2_flags;
 static int cut, fail_status, fail_read, fail_erase, fail_program, stuck_busy, no_wel, protect, bad_erase, bad_program, lazy_program;
 
 /* One erase or program is one operation; at the chosen one the power goes: the sector or page is left half done. */
@@ -29,7 +30,7 @@ static int nor_status(void *u, uint8_t *a, uint8_t *b)
     (void)u;
     if (cut || fail_status) return -1;
     *a = (uint8_t)((busy ? 1 : 0) | (wel ? 2 : 0) | (protect ? 0x1c : 0));
-    *b = 0;
+    *b = sr2_flags;
     if (busy && !stuck_busy && !--busy) wel = 0;
     return 0;
 }
@@ -479,10 +480,22 @@ static void faults(void)
     fail_status = 1;
     CHECK(begin(flash, target, 4, 3) == HRS_E_IO);
     {
-        hrs_unit u = {0x856014, 0x980f, 1, 1, "other"};
+        hrs_unit u = {0x856015, 0x980f, 1, 1, "other"};
         fresh();
         hrs_start(&nor, &u);
         CHECK(begin(flash, target, 4, 3) == HRS_E_JEDEC && hello() == HRS_OK && phase() == HRS_FAILED && leave(HRS_START_APP) == HRS_OK);
+    }
+    {
+        hrs_unit u = {0x856014, 0x980f, 1, 1, "Puya"};
+        const uint8_t flags[] = {0x80, 0x04, 0x40};
+        for (unsigned i = 0; i < sizeof(flags); ++i) {
+            fresh();
+            hrs_start(&nor, &u);
+            sr2_flags = flags[i];
+            CHECK(begin(flash, target, 4, 3) == (flags[i] == 0x40 ? HRS_E_PROTECTED : HRS_E_BUSY));
+            CHECK(!erases && !programs && !wel && leave(HRS_START_APP) == HRS_OK);
+        }
+        sr2_flags = 0;
     }
     /* a wrong result found by FINISH: the application is not started */
     fresh();

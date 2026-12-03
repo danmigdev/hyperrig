@@ -115,11 +115,12 @@ int main(void)
         if (head[0] == 'F' && n == HRS_CAPACITY) { memcpy(flash, in, n); answer('F', 0, 0); }
         else if (head[0] == 'G') answer('G', flash, HRS_CAPACITY);
         else if (head[0] == 'X' && n == 4) { cut_at = get(in); answer('X', 0, 0); }
-        else if (head[0] == 'P' && (n == 1 || n == 2)) {
+        else if (head[0] == 'P' && (n == 1 || n == 2 || n == 6)) {
             hrs_unit unit = {HRS_JEDEC, 0x980f, 1, in[0], "HRS1-host-check"};
+            if (n == 6) unit.jedec = get(in + 2);
             operations = wel = busy = 0;
             cut = 0;
-            old = n == 2 && in[1];
+            old = n >= 2 && in[1];
             hrs_start(&nor, &unit);
             answer('P', 0, 0);
         } else if (head[0] == 'M') {

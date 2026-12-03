@@ -20,7 +20,7 @@ def define(name):
 def test_windows_are_the_application_and_the_user_area():
     assert (define('HRS_APP'), define('HRS_APP_END')) == (0x4000, 0x82000)
     assert (define('HRS_USER'), define('HRS_USER_END')) == (0xBF000, 0xFF000)
-    assert define('HRS_JEDEC') == 0xEB6014 and define('HRS_CAPACITY') == 0x100000
+    assert define('HRS_CAPACITY') == 0x100000
     engine = (SOURCE / 'engine.c').read_text(encoding='utf-8')
     assert 'inside(a, n, HRS_APP, s.app_end) || inside(a, n, HRS_USER, HRS_USER_END)' in engine
     # the application's window is HRS_APP_END unless BEGIN widens it, never past HRS_APP_END_MAX, below the radio data and the user area

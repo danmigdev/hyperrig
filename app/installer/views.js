@@ -54,6 +54,8 @@
     disk: ["The copy was not kept", "This computer did not keep the copy of the pedal. Check that about 10 MB are free, then try again; if it happens twice, open Details and report it."],
     mismatch: ["This copy did not match", "The pedal answered differently twice. Try another USB port or cable, then try again."],
     layout: ["This pedal is different", "Its memory is not laid out as the TANK-MINIs HyperRig knows. Please report it, with the Details."],
+    flashprobe: ["Flash memory identification failed", "If the pedal still has its original firmware, power it off and on and start the installer from that firmware. If the problem recurs, report it with Details."],
+    flashid: ["Unrecognized flash memory", "Open Details and include the flash ID when reporting this pedal."],
     backup: ["There is no backup here", "The original firmware of this pedal was not saved on this computer. Use the computer it was installed with."],
     through: ["This update needs its copies", "Once, this update goes through the original firmware, and both copies, of the original and of HyperRig, have to be on this computer. Use the computer HyperRig was installed with."],
     elsewhere: ["Begun on another computer", "This pedal was being updated from another computer, which has its backup. Continue there."],

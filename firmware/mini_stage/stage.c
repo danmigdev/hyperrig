@@ -109,7 +109,9 @@ void stage_main(const uint32_t *context)
     sync_cpu();
     hyf_pio_bind(&controller, &io, &proven, 65536);
     unit.jedec = 0;
-    if (proven.initialize(proven.user, &unit.jedec, &fast, scratch[0], scratch[1])) unit.jedec = 0;
+    /* HELLO can report an unrecognized RDID. Keep a failed probe of a recognized part unusable. */
+    if (proven.initialize(proven.user, &unit.jedec, &fast, scratch[0], scratch[1]) && mini_nor_supported(unit.jedec))
+        unit.jedec = 0;
     unit.key = hal_chip_key();
     unit.fast = (uint8_t)fast;
     unit.app_valid = app_valid;

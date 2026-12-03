@@ -429,6 +429,20 @@ test("an image for the application partition of 011: where it fits, how far the 
 });
 
 if (ENGINE && assets) {
+  test("a missing or unknown flash ID stops before any application or user sector is changed", async () => {
+    for (const [jedec, reason] of [[0, "flashprobe"], [0x856015, "flashid"]]) {
+      const before = stockFlash(), pedal = await pedalWith(before, { jedec }), computer = new Computer();
+      const run = await installed(computer, pedal);
+      assert.equal(run.last().title, V.TROUBLE[reason][0], run.lines.join("\n"));
+      assert.equal(computer.files.size, 0);
+      const reopened = computer.program(pedal);
+      await reopened.installer.home();
+      assert.equal(reopened.last().title, V.TROUBLE[reason][0]);
+      const operations = await engine.talk("O");
+      assert.equal(W.u32(operations, 0), 0);
+    }
+  });
+
   test("another original than 011 is not changed", async () => {
     for (const version of ["009", "010", "012"]) {
       const before = stockFlash(version === "009" ? "009" : "011"), pedal = await pedalWith(before), computer = new Computer();
@@ -444,8 +458,8 @@ if (ENGINE && assets) {
     }
   });
 
-  for (const version of ["011"]) test(`from the original ${version} to HyperRig, and back`, async () => {
-    const before = stockFlash(version), pedal = await pedalWith(before), computer = new Computer();
+  for (const jedec of [0xeb6014, 0x856014]) test(`from original 011 to HyperRig and back on flash 0x${jedec.toString(16)}`, async () => {
+    const version = "011", before = stockFlash(version), pedal = await pedalWith(before, { jedec }), computer = new Computer();
     const run = await installed(computer, pedal);
     assert.deepEqual(run.screens(), ["ready", "work", "done"], run.lines.join("\n"));
     assert.equal(run.last().pedal, "HyperRig 0.2.0-test");

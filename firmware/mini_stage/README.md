@@ -6,6 +6,14 @@ own bootloader starts it, as it starts M-VAVE's update loader, when an update wa
 asked for, or when it finds no application. It ran on one TANK-MINI: installations
 from 011, updates, and the original brought back byte for byte.
 
+The loader recognizes the 1 MiB SPI NOR IDs `0xEB6014` and `0x856014`.
+The latter was reported on a TANK-MINI running 011 after an update from 008.
+The loader checks the block protection and complement bits before writing.
+On the Puya part it also checks both suspend bits. Its 011 installation and
+restoration paths are covered in simulation. Physical validation on that variant
+is pending. [TANK-MINI report](https://github.com/danmigdev/hyperrig/issues/8)
+and [Puya P25Q80H datasheet](https://www.puyasemi.com/download_path/%E6%95%B0%E6%8D%AE%E6%89%8B%E5%86%8C/Flash/P25Q80H_Datasheet_V1.7.pdf).
+
 ## How it gets there
 
 The stock firmware's update service takes a package over MIDI, stores the package's

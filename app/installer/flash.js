@@ -9,6 +9,7 @@
    * older one up to APP_END only. */
   const APP_END_MAX = 0xa0000;
   const JEDEC = 0xeb6014, KEY = 0x980f, LOADER_AT = 0x01c0a800, LOADER_MAX = 0x5b1c, LOADER_CRC = 0x4852, RECORD_MARK = 0x5441;
+  const supportsJedec = id => id === JEDEC || id === 0x856014;
   const PARTITIONS = ["VM", "PRCT", "BTIF", "USR"];
   const NAMES = ["app_area_head", "app.bin", "cfg_tool.bin", ...PARTITIONS];
   class FlashError extends Error { constructor(code, text) { super(text); this.code = code; } }
@@ -208,7 +209,7 @@
     return { order: last, windows: last.length ? 1 | (user ? 2 : 0) : 0, now: crc32(now), then: crc32(target), end };
   }
 
-  const api = { CAPACITY, SECTOR, APP, APP_END, APP_END_MAX, USER, USER_END, VM_END, JEDEC, KEY, LOADER_CRC, NAMES, UNIT_PARTS, FlashError, records, layoutOf, describe, unitBytes, unblock, storedCode,
+  const api = { CAPACITY, SECTOR, APP, APP_END, APP_END_MAX, USER, USER_END, VM_END, JEDEC, supportsJedec, KEY, LOADER_CRC, NAMES, UNIT_PARTS, FlashError, records, layoutOf, describe, unitBytes, unblock, storedCode,
     bootDecision, firstRecord, withoutApplication, wayBack, areaFor, imageEnd, installTarget, restoreTarget, reach, plan, hex };
   if (typeof module === "object" && module.exports) module.exports = api; else root.HrFlash = api;
 })(typeof globalThis === "object" ? globalThis : this);

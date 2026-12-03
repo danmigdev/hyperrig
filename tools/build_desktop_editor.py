@@ -224,7 +224,7 @@ def installer(firmware, loader, product):
     return out
 
 
-def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None):
+def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None, installer_preview=None):
     require(os.name == 'nt', 'the program file is finished with Windows')
     output = Path(output).resolve()
     require(output.is_relative_to(ROOT / 'build') and not output.exists(), 'use a fresh directory under build/')
@@ -233,6 +233,12 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
     area = json.loads((bundle / 'bundle.json').read_bytes())['area']
     product = area.get('product')
     require(product, 'the desktop editor is made for a product build')
+    version = product['version']
+    if installer_preview is not None:
+        require(firmware and re.fullmatch(r'[a-z][a-z0-9]*(?:\.[0-9]+)?', installer_preview),
+                'an installer preview needs firmware and a label such as issue8.1')
+        version += '-' + installer_preview
+        require(max(version_numbers(version)) <= 65535, 'the preview version exceeds the Windows version fields')
     release = electron(platform)
     folder = output / PROGRAM
     pictures = icon_pictures()
@@ -252,7 +258,7 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
         files['licenses/ultrarig/' + name] = inner[name]
     named = set(re.findall(r'`([\w./-]+\.(?:md|txt|html))`', files['licenses/NOTICE.md'].decode('utf-8')))
     require(named == {n.removeprefix('licenses/') for n in files if n.startswith('licenses/')} - {'NOTICE.md'}, 'the notice does not name the licences that are there')
-    manifest = {'schema': 1, 'kind': KIND, 'version': product['version'], 'firmware': f"{product['version']} {product['build_id']}",
+    manifest = {'schema': 1, 'kind': KIND, 'version': version, 'firmware': f"{product['version']} {product['build_id']}",
                 'revision': meta['revision'], 'electron': ELECTRON['version'], 'files': {name: sha(raw) for name, raw in inner.items()}}
     if key:
         manifest['tone3000'] = {'client_id': key}
@@ -270,23 +276,26 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
         files[inside + name] = (APP / name).read_bytes()
     files[inside + 'icon.png'] = pictures[256]
     files[inside + 'manifest.json'] = editor.encoded(manifest)
-    files[inside + 'package.json'] = editor.encoded({'name': 'hyperrig', 'productName': 'HyperRig', 'version': product['version'], 'main': 'main.js', 'private': True,
+    files[inside + 'package.json'] = editor.encoded({'name': 'hyperrig', 'productName': 'HyperRig', 'version': version, 'main': 'main.js', 'private': True,
                                                      'description': 'HyperRig for TANK-MINI'})
     files['README.txt'] = (README_INSTALLER if firmware else README).format(version=product['version']).replace('\n', '\r\n').encode('utf-8')
+    if installer_preview:
+        files['README.txt'] = (f"HyperRig installer preview {version}\r\nPedal firmware {manifest['firmware']}\r\n"
+                               f"Loader {manifest['firmware_carried']['loader']}\r\n\r\n").encode() + files['README.txt']
     for name, raw in files.items():
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
     program = folder / (PROGRAM + '.exe')
     program.write_bytes(fuse(release['electron.exe']))
-    brand(program, pictures, product['version'], meta['revision'])
-    record = {'schema': 1, 'kind': KIND, 'version': product['version'], 'revision': meta['revision'], 'platform': platform, 'electron': ELECTRON['version'],
+    brand(program, pictures, version, meta['revision'])
+    record = {'schema': 1, 'kind': KIND, 'version': version, 'revision': meta['revision'], 'platform': platform, 'electron': ELECTRON['version'],
               'electron_sha256': ELECTRON[platform]['sha256'], 'bundle': bundle.relative_to(ROOT).as_posix(),
               'sources': {name: sha((APP / name).read_bytes()) for name in SOURCES}, 'device_io': False, 'signed': False, 'tone3000': bool(key), 'patchstorage': bool(share),
               'installer': manifest.get('firmware_carried'),
               'files': {p.relative_to(folder).as_posix(): sha(p.read_bytes()) for p in sorted(folder.rglob('*')) if p.is_file()}}
     if make_zip:
-        archive = output / f"HyperRig-{product['version']}-{platform}.zip"
+        archive = output / f"HyperRig-{version}-{platform}.zip"
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for name in sorted(record['files']):
                 z.write(folder / name, f'{PROGRAM}/{name}')
@@ -374,6 +383,7 @@ def main(argv=None):
     parser.add_argument('--patchstorage-platform', type=int, help="the number of HyperRig's platform on Patchstorage; without it Patchstorage is left out")
     parser.add_argument('--firmware', type=Path, help='output directory of tools/build_hyperrig_mini_image.py --product')
     parser.add_argument('--loader', type=Path, help='output directory of tools/build_mini_stage.py')
+    parser.add_argument('--installer-preview', help='suffix for a desktop installer test build carrying the specified pedal firmware, e.g. issue8.1')
     parser.add_argument('--check', type=Path)
     args = parser.parse_args(argv)
     if args.check:
@@ -382,7 +392,7 @@ def main(argv=None):
         if not (args.bundle and args.output) or bool(args.firmware) != bool(args.loader):
             parser.error('--bundle and --output, with --firmware and --loader together, or --check')
         result = build(args.bundle, args.output, make_zip=args.zip, key=tone_key(args.tone3000_key), firmware=args.firmware, loader=args.loader,
-                       share=args.patchstorage_platform)
+                       share=args.patchstorage_platform, installer_preview=args.installer_preview)
     print(json.dumps(result, indent=2))
     return 0
 

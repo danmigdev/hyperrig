@@ -14,7 +14,6 @@
 #define HYF_PAGE 256u
 #define HYF_MAX_SECTORS 126u
 #define HYF_ARM_MAGIC 0x4152u
-#define HYF_JEDEC UINT32_C(0xeb6014)
 
 enum { HYF_IDLE, HYF_READY, HYF_ARMED, HYF_DONE, HYF_FAILED };
 /* Errors up to HYF_LAST_NOTE change nothing on the flash and leave the session usable; the rest end it. */

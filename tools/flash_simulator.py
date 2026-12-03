@@ -19,7 +19,8 @@ WRITABLE = {0x40200, 0x13000, 0x51020, 0x5101C, PD, PD + 8, PD + 0x1C, PD + 12, 
 class Nor:
     """The NOR chip behind the SPI controller, one byte at a time."""
 
-    def __init__(self, data):
+    def __init__(self, data, jedec=JEDEC):
+        self.jedec = jedec
         self.data, self.sel, self.n, self.first = bytearray(data), 1, 0, 0
         self.addr, self.page, self.wel, self.busy = 0, b'', False, 0
         self.erases, self.programs, self.baud_of_writes, self.opcodes = [], [], set(), set()
@@ -58,7 +59,7 @@ class Nor:
             self.opcodes.add(byte)
         op = self.first
         if op == 0x9F and self.n:
-            out = (JEDEC >> (16 - 8 * (self.n - 1))) & 255
+            out = (self.jedec >> (16 - 8 * (self.n - 1))) & 255
         elif op == 0x05 and self.n:
             out = (2 if self.wel else 0) | (1 if self.busy else 0)
             self.busy = max(0, self.busy - 1)

@@ -7,6 +7,7 @@
  * The only NOR opcodes are FF/9F/03/05/35/06/20/02. No status write or unlock, no block or chip erase, and no clock,
  * display, timer, reset or efuse access. */
 #include "fast.h"
+#include "nor_ids.h"
 
 #define SPI UINT32_C(0x11c00)
 #define PD UINT32_C(0x500c0)
@@ -120,7 +121,7 @@ static int initialize(void *user, uint32_t *jedec, int *fast, uint8_t *one, uint
     }
     cs(p, 1);
     *jedec = id;
-    if (id != HYF_JEDEC) return failure(p);
+    if (!mini_nor_supported(id)) return failure(p);
     p->initialized = 1;
     p->fast = 1;
     for (i = 0; i < 3 && p->fast; ++i) {
