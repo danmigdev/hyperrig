@@ -279,6 +279,11 @@ L020053c6:
     call audio_link_start_link_start
     r1 = 1033
     [r7+r1<<2] = r0
+.if MINI_PRODUCT
+    ; The link can fail before it owns either DMA channel. Leave the mode off
+    ; so a retry will set up the driver, and report the original error.
+    if (r0 != 0) goto hyperrig_audio_link_start_failed
+.endif
     call mode_and_settings_link_rate
     r1 = 1034
     [r7+r1<<2] = r0
@@ -333,3 +338,18 @@ L0200548a:
     r2 = r5
     call storage_coordination_notify
     goto L02005486
+.if MINI_PRODUCT
+hyperrig_audio_link_start_failed:
+    r5 = r0
+    r1 = 1034
+    r0 = -1
+    [r7+r1<<2] = r0
+    r0 = 0
+    b[r7+26] = r0
+    b[r7+29] = r0
+    r0 = 29
+    r1 = 5
+    r2 = r5
+    call storage_coordination_notify
+    goto L02005486
+.endif

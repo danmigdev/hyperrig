@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'upstream/pi32v2-isa'), str(ROOT / 'upstream/pi32v2-isa/tools/llvm'),
                 str(ROOT / 'upstream/pi32v2-isa/tools/hwtest')]
 import mini_sim as sim  # noqa: E402
+from mini_loaded import as_loaded  # noqa: E402
 
 BASE, RAM, COUNT = 0x02000120, 0x01C00000, 0x01C7FDF0
 MAIN, CLEAR = 'phase3_p3_main', 'bond_records_and_prints_boot_clear'
@@ -45,8 +46,8 @@ class Retained(sim.Memory):
 class Pedal:
     def __init__(self, build):
         manifest = json.loads((build / 'build-manifest.json').read_bytes())
-        self.layout, self.area = manifest['application_layout'], manifest['area_sha256']
-        self.app = (build / 'app.bin').read_bytes()
+        self.area = manifest['area_sha256']
+        self.app, self.layout = as_loaded(build, manifest, (build / 'app.bin').read_bytes())
         wanted, found = {MAIN, CLEAR, START, UPDATE, *RECORDED}, {}
         with (build / 'link/app.elf').open('rb') as elf:
             for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():

@@ -81,9 +81,49 @@ class Reuse(unittest.TestCase):
     def test_the_battery(self):
         steps = rc.battery()
         self.assertEqual(sum(1 for n in steps if n.startswith('fw:')), len(rc.FIRMWARE_CHECKS))
+        self.assertEqual(steps['fw:packed'].argv, ['tools/check_mini_packed.py', rc.FW])
+        self.assertEqual(rc.closure(steps, ['fw:packed']), ['firmware', 'fw:packed'])
+        supplied = rc.battery(given={'firmware': 'build/packed-fixture'})
+        self.assertEqual(supplied['fw:packed'].argv, ['tools/check_mini_packed.py', 'build/packed-fixture'])
+        self.assertEqual(supplied['fw:packed'].needs, [])
         self.assertEqual(rc.closure(steps, ['desktop_editor']), ['firmware', 'editor', 'program', 'desktop_editor'])
         for s in steps.values():
             self.assertTrue(all(n in steps for n in s.needs), s.name)
+
+    def test_only_a_sealed_firmware_is_excused_and_only_its_named_rows(self):
+        self.assertTrue(all(n in rc.battery() and v['why'] and v['rows'] for n, v in rc.SEALED_FIRMWARE.items()))
+        self.assertTrue(all(not s.excused for s in rc.battery().values()), 'a firmware built here')
+        plain, kept = self.dir / 'plain', self.dir / 'sealed'
+        for folder, record in ((plain, {'product': {}}), (kept, {'product': {}, 'sealed': {'built': 'outside the repository'}})):
+            folder.mkdir()
+            (folder / 'build-manifest.json').write_text(json.dumps(record))
+        self.assertFalse(rc.sealed(plain) or rc.sealed(self.dir / 'nothing'))
+        self.assertTrue(rc.sealed(kept))
+        self.assertTrue(all(not s.excused for s in rc.battery(given={'firmware': str(plain)}).values()))
+        steps = rc.battery(given={'firmware': str(kept)})
+        self.assertEqual({n: s.excused for n, s in steps.items() if s.excused}, {n: v['rows'] for n, v in rc.SEALED_FIRMWARE.items()})
+
+        ended = '{"kind": "a-check", "held": false, "checks": 3}'
+        self.assertEqual(rc.failed_rows(f'ok   one\nFAIL two [1]\nFAIL three\n{ended}\n'), ['two [1]', 'three'])
+        self.assertIsNone(rc.failed_rows('ok   one\nFAIL two [1]\nTraceback (most recent call last):\n'), 'a check that did not end')
+        self.assertIsNone(rc.failed_rows('ok   one\n{"kind": "a-check", "held": true}\n'))
+        self.assertIsNone(rc.failed_rows(''))
+        document = {'build': 'b', 'checks': [{'check': 'one', 'held': True}, {'check': 'two', 'held': False, 'seen': 1}], 'held': False}
+        self.assertEqual(rc.failed_rows(json.dumps(document, indent=1)), ['two'], 'a check that prints one document')
+        self.assertIsNone(rc.failed_rows(json.dumps({**document, 'held': True})))
+
+        def said(text):
+            """The state of a step that prints this and fails, with row 'two' excused; and what the run says of it."""
+            script = self.dir / 'work/rows.py'
+            script.write_text(f'print({text!r})\nraise SystemExit(1)\n')
+            step = rc.Step('fw:rows', [str(script.relative_to(ROOT))], excused=['two'])
+            run = rc.Run({'fw:rows': step}, True, 1, rc.Hashes(), out=lambda *_: None, trace=False)
+            run.go(['fw:rows'])
+            return run.state['fw:rows'], run.excused
+        self.assertEqual(said(f'ok   one\nFAIL two [1]\n{ended}'), ('held', {'fw:rows': ['two [1]']}))
+        self.assertEqual(said(f'FAIL two [1]\nFAIL three\n{ended}'), ('failed', {}), 'a row that is not named')
+        self.assertEqual(said('FAIL two [1]\nTraceback (most recent call last):'), ('failed', {}), 'a check that did not end')
+        self.assertEqual(said(f'ok   one\n{ended}'), ('failed', {}), 'a failure without a failed row')
 
 
 if __name__ == '__main__':

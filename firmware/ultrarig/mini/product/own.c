@@ -210,6 +210,14 @@ static int move_out(unsigned preset)
     return 1;
 }
 
+#ifdef HYPERRIG_CLASSIC_BONDS
+/* Keep an 11B preset left by earlier firmware before provisioning the private Classic file. */
+int hyperrig_own_move_old_pair(void)
+{
+    return move_out(OLD_PAIR);
+}
+#endif
+
 /* With GSAVE: the record anew, when it differs from what is kept. 0, or the store's error, or NO_ROOM. */
 int hyperrig_own_keep(void)
 {

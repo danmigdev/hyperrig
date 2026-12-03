@@ -61,7 +61,7 @@ class Acoustic(unittest.TestCase):
             for line in path.read_text(encoding='ascii').splitlines():
                 word = line.split(';')[0].split()
                 if word[:1] in (['.if'], ['.ifndef']):
-                    stack.append(word[1:] == ['MINI_PRODUCT'])
+                    stack.append(word[1:] in (['MINI_PRODUCT'], ['MINI_CLASSIC_BONDS']))   # the bonds option is a product build's only
                 elif word[:1] == ['.else']:
                     stack[-1] = False
                 elif word[:1] == ['.endif']:

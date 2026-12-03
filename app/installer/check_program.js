@@ -364,7 +364,7 @@ function stockFlash(unit) {
     fs.writeFileSync(file, raw);
     const ended = await Run.start(path.join(damaged, "HyperRig.exe"), profile(2));
     assert.equal(ended.ended, 3, "a damaged firmware was not refused");
-    fs.rmSync(damaged, { recursive: true, force: true });
+    fs.rmSync(damaged, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     steps.damaged = "refused at the start";
     report.held = true;
   } finally { engine.close(); }

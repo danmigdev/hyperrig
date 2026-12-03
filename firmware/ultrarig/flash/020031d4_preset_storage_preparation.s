@@ -226,7 +226,11 @@ L020033ee:
     [sp] = r7
     r2 = r6
     r3 = r8
+.if MINI_CLASSIC_BONDS
+    call hr_classic_restore_pair  ; @call.xl
+.else
     call preset_storage_preparation_replace_pair
+.endif
     r6 = r0
     if (r6 != 0) goto L02003450
     r0 = 0
@@ -263,7 +267,11 @@ L0200346e:
     r3_r2 = 0
     [sp] = r11  ; @st.w.sp.l
     r0 = r7
+.if MINI_CLASSIC_BONDS
+    call hr_classic_restore_pair  ; @call.xl
+.else
     call preset_storage_preparation_replace_pair
+.endif
     if (r0 != 0) goto L02003494
     r4 += 1  ; @add.ri.u5
 L0200348c:

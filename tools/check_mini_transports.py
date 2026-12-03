@@ -19,6 +19,7 @@ BUILD is an output directory of tools/build_hyperrig_mini_image.py --product.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import struct
 import sys
@@ -258,6 +259,9 @@ def check(build):
 
 MIDI_SERVICE = bytes.fromhex('03B80E5AEDE84B33A7516CE34EC4C700')[::-1]
 MIDI_IO = bytes.fromhex('7772E5DB38684112A1A9F2669D106BF3')[::-1]
+# The 15 editor attributes preceding the end marker of the factory MINI table.
+EDITOR_ATTRIBUTE_BYTES = 257
+EDITOR_ATTRIBUTE_SHA256 = '6e379add66c0fd6fb2d8b533beb0500015b1e9426c9146047f6fd8103098be79'
 LINK, MTU, ROOM = 82, 84, 0x01C74E00
 
 
@@ -282,7 +286,9 @@ class Air(Pedal):
         super().__init__(build)
         self.key, self.room, self.commands, self.app_calls = 1, 512, [], []
         self.at[self.where['console_helpers_key_window']] = lambda a: self.key
-        self.at[self.where['L0204c744']] = self.command
+        # The combined stack routes the same application commands through its SDK adapter.
+        command = self.where.get('hr_bt_app_legacy_command', self.where['L0204c744'])
+        self.at[command] = self.command
         self.at[self.where['att_read_att_read']] = lambda a: self.app_calls.append(('read', *a[:4], *self.stack(1))) or 7
         self.at[self.where['boundary_hooks_att_write']] = lambda a: self.app_calls.append(('write', *a[:4], *self.stack(2))) or 0
         self.link(0x40)
@@ -359,16 +365,18 @@ def service(build):
         rows.append({'check': name, 'held': bool(good), 'seen': seen})
 
     t = Air(build)
-    ours, end = attributes(t.mem.read(t.where['hyperrig_att_table'], 512))
-    app, app_end = attributes(t.mem.read(t.where['L02035224'], 300))
+    table = t.mem.read(t.where['hyperrig_att_table'], 512)
+    ours, end = attributes(table)
+    editor_prefix = table[:EDITOR_ATTRIBUTE_BYTES]
     row("the table: the application's fifteen attributes, byte for byte, so the editor's handles stay",
-        t.mem.read(t.where['hyperrig_att_table'], app_end - 2) == t.mem.read(t.where['L02035224'], app_end - 2) and ours[:15] == app and len(app) == 15,
+        hashlib.sha256(editor_prefix).hexdigest() == EDITOR_ATTRIBUTE_SHA256 and
+        [handle for handle, _, _, _ in ours[:15]] == list(range(1, 16)),
         [(h, hex(f)) for h, f, _, _ in ours])
     want = [(16, 0x0002, b'\x00\x28', MIDI_SERVICE), (17, 0x0002, b'\x03\x28', bytes([0x16, 18, 0]) + MIDI_IO), (18, 0x6316, MIDI_IO, b''),
             (19, 0x610a, b'\x02\x29', b'\x00\x00')]
     row('then the MIDI service at 16, its characteristic at 17 (read, write without an answer, notify), the value at 18 and its subscription '
         'at 19, both on an encrypted link as the pairing characteristic at 11 (0x6000); then the end',
-        ours[15:] == want and end is not None and app[10][1] & 0xf000 == 0x6000, [(h, hex(f), u.hex(), v.hex()) for h, f, u, v in ours[15:]])
+        ours[15:] == want and end is not None and ours[10][1] & 0xf000 == 0x6000, [(h, hex(f), u.hex(), v.hex()) for h, f, u, v in ours[15:]])
 
     for name in ('L0204d5ba', 'L020537a2', 'L0204d6e8'):
         t.at[t.where[name]] = lambda a: 0

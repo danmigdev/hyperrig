@@ -251,7 +251,11 @@ L0200ea2e:
     r0 = 12695
     r2 = r11 + r0
     r0 = ultrarig_heap_start
+.if MINI_PRODUCT
+    r1 = ultrarig_heap_end
+.else
     r1 = 29883296
+.endif
     r3 = r1 - r0
     r1 = 512
     r0 = r4

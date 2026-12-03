@@ -362,7 +362,8 @@ class Computer {
     return { backups: async unit => list(unit), note: async unit => this.notes.get(unit) || null,
       save: async (unit, kind, bytes, about) => {
         if (this.full) throw new Error("no space");
-        const name = `${this.files.size + 1}-${kind}.bin`;
+        const stamp = new Date(Date.UTC(2026, 0, 1) + this.files.size).toISOString().replace(/[-:]/g, "").replace("T", "-").replace(/\.(\d{3})Z$/, "-$1");
+        const name = `${stamp}-${kind}.bin`;
         this.files.set(unit + "/" + name, { bytes: Uint8Array.from(bytes), about: { ...about, name, kind, time: about.time + this.files.size } });
         if (this.bad) this.files.get(unit + "/" + name).bytes[99] ^= 1;
         return name;
@@ -426,6 +427,58 @@ test("an image for the application partition of 011: where it fits, how far the 
   hello.set(W.ascii("HRS1"));
   W.put(hello, 47, 0x95000, 4);
   assert.deepEqual([W.helloOf(hello).window, W.helloOf(hello.subarray(0, 47)).window], [0x95000, null]);
+});
+
+test("an explicit expansion changes only the directory sector and restores the original flash", () => {
+  const original = stockFlash("011"), from = 0x95000, to = F.APP_END_MAX;
+  original.fill(255, from, to);
+  const expanded = F.expandApplicationTarget(original, from, to);
+  assert.deepEqual(F.plan(original, expanded, from).order, [F.APP]);
+  assert.deepEqual([F.describe(expanded).whole, F.describe(expanded).layout.vm], [true, to]);
+  const installed = expanded.slice();
+  installed[from] = 0xfe;
+  assert.ok(W.same(F.restoreExpandedTarget(installed, original, from, to), original));
+  const other = original.slice();
+  other[F.VM_END] ^= 1;
+  assert.throws(() => F.restoreExpandedTarget(installed, other, from, to), { code: "backup" });
+  other[F.VM_END] ^= 1;
+  other[from] = 0xfe;
+  assert.throws(() => F.expandApplicationTarget(other, from, to), { code: "outside" });
+});
+test("desktop expansion records both phases and restores the original backup", async () => {
+  const original = stockFlash("011"), from = 0x95000, to = F.APP_END_MAX;
+  original.fill(255, from, to);
+  let flash = original.slice(), note = null;
+  const phases = [], leaves = [];
+  const env = {
+    now: () => 0,
+    store: { note: async () => note, backups: async () => [], keep: async (_, value) => { note = value; } },
+  };
+  const installer = new Installer(env, { appExpansionEnd: to, version: "1.1.0",
+    image: area({ vm: to, text: "HyperRig auth", size: 0x98000, length: to - F.APP }) }, { show: () => {} });
+  installer.progress = () => () => {};
+  installer.unitName = async () => "one-pedal";
+  installer.keepBackup = async () => "original-stock.bin";
+  installer.loadBackup = async (_, name) => name === "original-stock.bin" ? original : null;
+  installer.appears = async () => true;
+  installer.writeAll = async (job, unit, loader, now, target, end, is, about) => {
+    phases.push({ end, note: about.expansion.phase, sectors: F.plan(now, target, end).order });
+    flash = target;
+  };
+  const loader = { readAll: async () => flash, leave: async code => { leaves.push(code); } };
+  const hello = { window: F.APP_END, application: F.bootDecision(original).outcome === "application" };
+  assert.deepEqual(await installer.carryOut("install", loader, hello), { expansionUnit: "one-pedal" });
+  assert.equal(note.expansion.phase, "payload");
+  assert.deepEqual(phases[0], { end: from, note: "directory", sectors: [F.APP] });
+  await assert.rejects(() => installer.carryOut("install", loader, hello, "another-pedal"), { kind: "backup" });
+  await installer.carryOut("install", loader, hello, "one-pedal");
+  assert.equal(phases[1].end, to);
+  assert.ok(phases[1].sectors.some(at => at >= from));
+  assert.equal(note.expansion.backup, "original-stock.bin");
+  await installer.carryOut("restore", loader, hello, "one-pedal");
+  assert.ok(W.same(flash, original));
+  assert.equal(note.expansion, undefined);
+  assert.deepEqual(leaves, [3, 1, 1]);
 });
 
 if (ENGINE && assets) {
@@ -506,6 +559,48 @@ if (ENGINE && assets) {
     const end = await pedal.flash();
     assert.ok(W.same(end.subarray(0, 0x95000), before.subarray(0, 0x95000)) && W.same(end.subarray(0xbe000), before.subarray(0xbe000)), "the original, up to its VM");
     assert.equal(pedal.mode, "stock");
+  });
+
+  test("an explicit expansion reopens the loader after the stock app boots", async () => {
+    const before = stockFlash(), end = F.APP_END_MAX;
+    before.fill(255, 0x95000, end);
+    const pedal = await pedalWith(before), computer = new Computer();
+    const image = process.env.HYPERRIG_EXPANSION_TEST_IMAGE
+      ? new Uint8Array(fs.readFileSync(process.env.HYPERRIG_EXPANSION_TEST_IMAGE))
+      : area({ vm: end, text: "HyperRig auth", size: 0x98000, length: end - F.APP });
+    const own = { ...assets, appExpansionEnd: end, image };
+    const run = await installed(computer, pedal, { own });
+    assert.equal(run.last().screen, "done", run.lines.join("\n"));
+    const reset = pedal.log.indexOf("leave 3");
+    assert.ok(reset >= 0);
+    assert.deepEqual(pedal.log.slice(reset + 1).filter(mode => mode === "stock" || mode === "loader"), ["stock", "loader"]);
+    const migrated = await pedal.flash();
+    assert.equal(F.describe(migrated).layout.vm, end);
+    const withLoader = before.slice();
+    stored(withLoader, assets.stream);
+    const expanded = F.expandApplicationTarget(withLoader, 0x95000, end);
+    assert.ok(W.same(migrated, F.installTarget(expanded, image, expanded.subarray(F.APP, F.APP + F.SECTOR))));
+    const again = computer.program(pedal, { own });
+    await again.installer.home();
+    await again.installer.act("restore");
+    assert.equal(again.last().title, "The original is back", again.lines.join("\n"));
+    assert.ok(W.same(await pedal.flash(), withLoader));
+
+    for (const [session, operation, phase] of [[1, 3, "directory"], [2, 200, "payload"]]) {
+      const interrupted = await pedalWith(before, { cutIn: [session, operation] });
+      const sameComputer = new Computer();
+      const firstTry = await installed(sameComputer, interrupted, { own });
+      assert.equal(firstTry.last().screen, "trouble", firstTry.lines.join("\n"));
+      assert.ok(interrupted.cut);
+      assert.equal([...sameComputer.notes.values()][0].expansion.phase, phase);
+      interrupted.set.cutIn = null;
+      await interrupted.powerCycle();
+      const resumed = sameComputer.program(interrupted, { own });
+      await resumed.installer.home();
+      await resumed.installer.act(interrupted.mode === "stock" ? "install" : "continue");
+      assert.equal(resumed.last().screen, "done", resumed.lines.join("\n"));
+      assert.ok(W.same(await interrupted.flash(), migrated), phase);
+    }
   });
 
   /* HyperRig's area for this pedal at the head of its application, and the original's after it, up to its VM. */
@@ -626,6 +721,8 @@ if (ENGINE && assets) {
     await installed(computer, pedal);
     for (const [there, here, title, labels] of [["0.3.0", "0.2.0", "Your pedal is ahead of this program", ["Open the editor", "Restore the original"]],
       ["0.2.0", "0.2.0-dev.6", "Your pedal is ahead of this program", ["Open the editor", "Restore the original"]],
+      ["1.1.0", "1.1.0-rc.1", "Your pedal is ahead of this program", ["Open the editor", "Restore the original"]],
+      ["1.1.0-rc.12", "1.1.0-rc.2", "Your pedal is ahead of this program", ["Open the editor", "Restore the original"]],
       ["0.2.0-dev.6", "0.2.0", "An update is ready", ["Update HyperRig", "Open the editor", "Restore the original"]],
       ["0.2.0", "0.2.0", "An update is ready", ["Update HyperRig", "Open the editor", "Restore the original"]],
       ["odd", "0.2.0", "An update is ready", ["Update HyperRig", "Open the editor", "Restore the original"]]]) {

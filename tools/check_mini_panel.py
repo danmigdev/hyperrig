@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'upstream/pi32v2-isa'), str(ROOT / 'upstream/pi32v2-isa/tools/llvm'),
                 str(ROOT / 'upstream/pi32v2-isa/tools/hwtest')]
 import build_mini_stage  # noqa: E402
+from mini_loaded import as_loaded  # noqa: E402
 import mini_sim as sim  # noqa: E402
 from hyperrig.jieli import crc16  # noqa: E402
 from pi32v2isa import codec  # noqa: E402
@@ -56,6 +57,7 @@ RECORDED = {'preset_storage_available': None, 'storage_coordination_notify': 0, 
             'phase3_p8_norflash_read': None, 'L0203feb8': 0,
             # HyperRig's record in the store, which the turn reads once for the Bluetooth MIDI controllers (ble_midi.c): none here
             'preset_storage_preparation_prepare': 0, 'preset_storage_address': 0}
+BLE_COMMAND, LEGACY_BLE_COMMAND = 'hr_bt_app_legacy_command', 'L0204c744'
 HOLD, HOLD_END = 'L02015b6c', 'L02015cba'    # in the control scan: two switches held, for Bluetooth
 TURN = 'hyperrig_panel_turn'
 S_TUNER, S_LAYOUT, S_MODE, S_BANK, S_BYPASS, S_LINK, S_SCAN_ON, S_LEVEL = 52, 74, 75, 76, 77, 82, 280, 1567
@@ -104,7 +106,11 @@ class Panel:
         return out.decode('ascii')
 
     def run(self, name, args, limit=400_000, stop=sim.RETURN):
-        cpu, names = self.cpu, {self.where[n]: n for n in RECORDED if n in self.where}
+        cpu = self.cpu
+        names = {self.where[n]: n for n in RECORDED if n in self.where}
+        if BLE_COMMAND in self.where:
+            names.pop(self.where[LEGACY_BLE_COMMAND], None)
+            names[self.where[BLE_COMMAND]] = LEGACY_BLE_COMMAND
         cpu.R[:len(args)] = [a & sim.M for a in args]
         cpu.rets, cpu.pc, start = sim.RETURN, self.where[name], cpu.steps
         cpu.sp = sim.STACK_TOP
@@ -291,24 +297,7 @@ def check(panel, product, identity):
             panel.press(switch, ms=1200)
             saved.append([c[1] for c in panel.took('footswitch_events_preset_save')])
         row('live mode: the pairs change the bank, a hold saves', went == [(banks - 1, 1, 0), (1, 1, 0)] and saved == [[0], [1], [2]], (went, saved))
-    # Bluetooth, two switches held
-    seen = {}
-    for name, pair in (('A+B', (A, B)), ('B+C', (B, C)), ('A+C', (A, C)), ('B', (B,))):
-        for ms in (2400, 2700, 6300):
-            panel.reset()
-            panel.byte(STATE, S_BLE_READY, 1)
-            panel.hold_for_bluetooth((), 30)
-            panel.hold_for_bluetooth(pair[:1], 20)
-            panel.hold_for_bluetooth(pair, ms)
-            panel.hold_for_bluetooth((), 30)
-            seen[name, ms] = (len(panel.took('console_helpers_key_open')), len(panel.took('console_helpers_ble_advertise')),
-                              panel.byte(STATE, S_BLE_OFF), [c[1:4] for c in panel.took('L0204c744')])
-    on, off = (1, 1, 0, []), (1, 1, 1, [(1, 1, 0)])
-    right = 'A+B' if product else 'B+C'
-    wanted = {(n, ms): {2400: (0, 0, 0, []), 2700: on, 6300: off}[ms] if n == right else (0, 0, 0, [])
-              for n in ('A+B', 'B+C', 'A+C', 'B') for ms in (2400, 2700, 6300)}
-    row(f'{right} held 2.5 s turns Bluetooth on and accepts a phone, 6 s turns it off; no other pair does', seen == wanted,
-        {k: v for k, v in seen.items() if v != wanted[k]})
+    bluetooth_holds(panel, product, row)
     if product:
         wheel_and_battery(panel, row)
     if product:
@@ -489,9 +478,29 @@ def wheel_and_battery(panel, row):
         all(v[2] == 0 for v in seen.values()), seen)
 
 
+def bluetooth_holds(panel, product, row):
+    seen = {}
+    for name, pair in (('A+B', (A, B)), ('B+C', (B, C)), ('A+C', (A, C)), ('B', (B,))):
+        for ms in (2400, 2700, 6300):
+            panel.reset()
+            panel.byte(STATE, S_BLE_READY, 1)
+            panel.hold_for_bluetooth((), 30)
+            panel.hold_for_bluetooth(pair[:1], 20)
+            panel.hold_for_bluetooth(pair, ms)
+            panel.hold_for_bluetooth((), 30)
+            seen[name, ms] = (len(panel.took('console_helpers_key_open')), len(panel.took('console_helpers_ble_advertise')),
+                              panel.byte(STATE, S_BLE_OFF), [c[1:4] for c in panel.took('L0204c744')])
+    on, off = (1, 1, 0, []), (1, 1, 1, [(1, 1, 0)])
+    right = 'A+B' if product else 'B+C'
+    wanted = {(n, ms): {2400: (0, 0, 0, []), 2700: on, 6300: off}[ms] if n == right else (0, 0, 0, [])
+              for n in ('A+B', 'B+C', 'A+C', 'B') for ms in (2400, 2700, 6300)}
+    row(f'{right} held 2.5 s turns Bluetooth on and accepts a phone, 6 s turns it off; no other pair does', seen == wanted,
+        {k: v for k, v in seen.items() if v != wanted[k]})
+
+
 def load(build):
     manifest = json.loads((build / 'build-manifest.json').read_bytes())
-    wanted = {STATE, SETTINGS, SCAN, LINE, HOLD, HOLD_END, 'hyperrig_restart_with', *RECORDED}
+    wanted = {STATE, SETTINGS, SCAN, LINE, HOLD, HOLD_END, 'hyperrig_restart_with', BLE_COMMAND, *RECORDED}
     if manifest.get('product'):
         wanted |= {TURN, 'phase3_p13_get_device_descriptor'}
     found = {}
@@ -499,11 +508,12 @@ def load(build):
         for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():
             if symbol.name in wanted:
                 found.setdefault(symbol.name, set()).add(symbol['st_value'])
-    optional = {'phase3_p8_norflash_read', 'L0203feb8', 'hyperrig_restart_with'}      # of the builds with STAGE
+    optional = {'phase3_p8_norflash_read', 'L0203feb8', 'hyperrig_restart_with', BLE_COMMAND}      # of the builds with STAGE
     wrong = {n: found.get(n) for n in wanted if len(found.get(n, ())) != 1 and not (n in optional and n not in found)}
     if wrong:
         raise SystemExit(f'symbols not found once: {wrong}')
-    return manifest, (build / 'app.bin').read_bytes(), {n: min(v) for n, v in found.items()}
+    app, manifest['application_layout'] = as_loaded(build, manifest, (build / 'app.bin').read_bytes())
+    return manifest, app, {n: min(v) for n, v in found.items()}
 
 
 def run(build):

@@ -408,6 +408,7 @@ def tone3000(program, bundle, output):
         shut()
         cdp.evaluate('document.getElementById("setBtn").click()')
         window.wait('!document.getElementById("t3kOut").hidden', 'the sign-out')
+        page_check.settings_category(window, 'app')
         time.sleep(0.4)
         cdp.screenshot(output / 't3k-settings.png')
         cdp.evaluate('document.getElementById("t3kOut").click()')

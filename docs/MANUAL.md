@@ -77,7 +77,7 @@ moment meanwhile.
 
 **Copies of your presets:** while the pedal is connected by the cable, the program keeps a copy of each preset on
 this computer, as the pedal stores it, with its scenes; the last five versions of each, a new one after each save.
-Nothing is loaded for it and nothing is heard. In Settings, **Earlier versions…** puts one back into its slot or into
+Nothing is loaded for it and nothing is heard. In **Settings**, **Presets**, **Earlier versions…** puts one back into its slot or into
 a free one.
 
 **Files:** the buttons above the list save one preset, or all of them, to a file, and load them
@@ -154,7 +154,7 @@ sorts what you searched for too.
 **Sharing yours:** export a preset to a file and give it to Patchstorage on its own page, in your
 browser, with your own account (**Share your own...**). The program sends nothing.
 
-**Backup:** in Settings, **Back up the pedal...** puts everything in one file: the presets, the captures
+**Backup:** in **Settings**, **Presets**, **Back up the pedal...** puts everything in one file: the presets, the captures
 and cabs with the slot each is in, and the settings. It loads each preset, so the sound is muted for a
 moment, and nothing on the pedal is changed. **Restore a backup...** puts back what you tick; what the
 pedal has already is not sent again, and what is not in the file stays unless you tick that it should be
@@ -243,7 +243,7 @@ the cable in for power, and over the cable when the pedal is not found over Blue
 
 The pedal can be a MIDI device over the USB cable: a program, or another device through a computer or a USB MIDI host,
 changes its presets, scenes and blocks, and follows what you change on the pedal. It is off at first. In the editor,
-**Settings**, **MIDI**: turn it **On**. The pedal leaves the computer for a moment and comes back with it; when the
+**Settings**, **Controls**, **MIDI**: turn it **On**. The pedal leaves the computer for a moment and comes back with it; when the
 editor does not find it again, the pedal turns it off by itself. **Save to pedal** keeps it on.
 
 | Message | |
@@ -299,10 +299,23 @@ The pedal as a sound card over the USB cable. What it plays goes to the computer
 backing track. The recording has the pedal's sound alone, without what the computer plays. The computer's volume sets how loud
 that is.
 
-In the editor, **Settings**, **USB audio**: **On**. The pedal leaves the computer for a moment and comes back as a sound card too;
+In the editor, **Settings**, **Connections**, **USB audio**: **On**. The pedal leaves the computer for a moment and comes back as a sound card too;
 when the editor does not find it again, the pedal turns it off by itself. It is off again when the pedal is switched off. On
 Windows it is **Microphone (Tank-M HyperRig)** among the inputs, and **Speakers (Tank-M HyperRig)** among the outputs. While a
 computer records, and while it plays, it takes a little of the room for blocks.
+
+## Bluetooth audio
+
+The pedal as a Bluetooth speaker for a phone: the music the phone plays comes out of the pedal, beside its own sound, to play
+along with a song or a backing track without a cable. Nothing has to be turned on in the editor.
+
+1. Hold A and B on the pedal for three seconds. Its lights pulse blue for one minute.
+2. Within that minute, in the phone's Bluetooth settings, choose **HyperRig** and four characters with the headphones symbol,
+   and accept the request to pair. The phone lists the pedal twice when it also sees it as a device to edit: the entry with the
+   headphones is the one for music.
+3. Play something on the phone. Its volume sets how loud the music is.
+
+A phone can only pair inside that minute. What was tried, and what was not, is in the [limits](#limits).
 
 ## Level volumes
 
@@ -359,10 +372,26 @@ delay. While Time is turned the pitch bends. At a Feedback of 100 the repeats go
 **Ensemble** (in Modulation): three voices of your sound, each a little late and a little out of tune, as in
 the string machines of the seventies. It is about as loud at every Mix.
 
+## Settings
+
+The gear at the top right opens six categories. Choose one instead of scrolling through all the settings.
+
+| Category | What is there |
+|---|---|
+| Sound | Global EQ, input filters, output limiter, tails and smooth scene changes |
+| Controls | Footswitches and lights, MIDI channels and message mapping |
+| Connections | USB audio, when the connected pedal supports it |
+| Presets | Back up or restore the pedal; earlier versions of presets on this computer |
+| App & help | Keyboard shortcuts, the tour, support links and TONE3000 account options when available |
+| Maintenance | Firmware installation, update and restore in the desktop program; audio-engine controls and diagnostics |
+
+**Save to pedal** and the unsaved-changes indicator stay visible in every category. Changing categories neither saves nor
+undoes your changes. Closing still offers to save, discard or continue editing. App-only options remain on this computer.
+
 ## Settings for every preset
 
-The gear at the top right. What is set there is heard in every preset, in bypass too, and at once; it
-is in no preset. **Save to pedal** keeps it when the pedal is switched off: until then the line beside
+In **Settings**, choose **Sound**. These controls are heard in every preset, in bypass too, and at once; they
+are in no preset. **Save to pedal** keeps them when the pedal is switched off: until then the line beside
 the button says *Unsaved changes*, and closing the window asks.
 
 | | |
@@ -469,8 +498,17 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 ## Limits
 
 - Windows only. The program is not signed.
-- **No Bluetooth audio.** Over Bluetooth only the program edits the pedal; there is no app
-  for phones and tablets yet. Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
+- **Bluetooth audio** was tried with one Android phone on one pedal: pairing, and its music at the output. Not tried: another
+  phone or an iPhone, a computer as the source, the phone coming back by itself after the pedal was off, a long session, the
+  editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for
+  music. How much later than the phone the music is heard was not measured, nor how much of the pedal's time the music
+  takes: a preset at the limit of what the pedal can do may be eased or crackle while music plays.
+- In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
+  them, in the simulator.
+- Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;
+  the app of this version was checked offline only, not with a phone and a pedal. There is no app for iPhone and iPad yet.
+- The second flash memory that some TANK-MINIs have (ID `0x856014`) is known to the loader and the installer from 1.1.0, in
+  simulation only: no such pedal was tried.
 - **MIDI** goes over the USB cable, to a computer or a USB MIDI host, and over Bluetooth; a controller plugged into
   the pedal itself is not heard. Over the cable it was tried with one computer and a MIDI monitor, over Bluetooth
   with one wireless controller.

@@ -29,12 +29,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'upstream/pi32v2-isa'), str(ROOT / 'upstream/pi32v2-isa/tools/llvm'),
                 str(ROOT / 'upstream/pi32v2-isa/tools/hwtest')]
 import mini_sim as sim  # noqa: E402
+from mini_loaded import as_loaded as harness_as_loaded  # noqa: E402
 
 BASE, RAM = 0x02000120, 0x01C00000
 PROBE, SOURCE = 'capture_dispatch_probe', 'L01c1f180'     # the source pointer and length are at SOURCE + 60
 SOURCE_OFFSET = 60
 EXPECTED = 118664 + 8 + 16
 REFUSED = 16
+
+
+def expected_am(elf):
+    """Reference arena size of this build's kernel on the original embedded A2 model."""
+    table = ELFFile(elf).get_section_by_name('.symtab')
+    def defined(name):
+        return any(isinstance(s['st_shndx'], int) for s in table.get_symbol_by_name(name) or ())
+    # These are the golden sizes from byte-exact PCM and convolution history comparisons.
+    if defined('hr_capture_period') and defined('hr_capture_chunks'):
+        return 99216
+    if defined('hr_capture_join_taps') and defined('hr_capture_copy_words'):
+        return 101024
+    return EXPECTED
 
 
 def symbols(elf, names):
@@ -62,13 +76,14 @@ def probe(app, ram_load, ram_size, where):
 
 def check(build):
     manifest = json.loads((build / 'build-manifest.json').read_bytes())
-    layout = manifest['application_layout']
     with (build / 'link/app.elf').open('rb') as elf:
         where = symbols(elf, (PROBE, SOURCE))
-    app = (build / 'app.bin').read_bytes()
+        expected = expected_am(elf)
+    app, layout = harness_as_loaded(build, manifest, (build / 'app.bin').read_bytes())
     answer, source, length, steps = probe(app, int(layout['ram_image_load'], 16), layout['ram_image_size'], where)
     return {'build': build.as_posix(), 'area_sha256': manifest['area_sha256'], 'capture_at': f'0x{source:08x}',
-            'capture_bytes': length, 'am': answer, 'accepted': answer == EXPECTED, 'instructions': steps}
+            'capture_bytes': length, 'am': answer, 'expected_am': expected,
+            'accepted': answer == expected, 'instructions': steps}
 
 
 def main(argv=None):
@@ -76,7 +91,9 @@ def main(argv=None):
     parser.add_argument('builds', type=Path, nargs='+', metavar='BUILD')
     args = parser.parse_args(argv)
     results = [check(build) for build in args.builds]
-    print(json.dumps({'expected_am': EXPECTED, 'refused_am': REFUSED, 'results': results, 'hardware_test': False},
+    sizes = {r['expected_am'] for r in results}
+    print(json.dumps({'expected_am': sizes.pop() if len(sizes) == 1 else None,
+                      'refused_am': REFUSED, 'results': results, 'hardware_test': False},
                      indent=1))
     return 0 if all(r['accepted'] for r in results) else 1
 

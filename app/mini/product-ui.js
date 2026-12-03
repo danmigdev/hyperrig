@@ -592,10 +592,10 @@ async function hrStarters() {
 const hrOther = { kind: null, installer: false };
 /* -1 when version a comes before b, 1 after, 0 the same, null when one of them is not a version of HyperRig. */
 function hrVersions(a, b) {
-  const of = v => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-dev\.(\d+))?$/.exec(String(v)); return m && [+m[1], +m[2], +m[3], m[4] === undefined ? Infinity : +m[4]]; };
+  const of = v => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-(dev|beta|rc)\.(\d+))?$/.exec(String(v)); return m && [+m[1], +m[2], +m[3], !m[4] ? 2 : m[4] === "rc" ? 1 : 0, +(m[5] || 0)]; };
   const x = of(a), y = of(b);
   if (!x || !y) return null;
-  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   return 0;
 }
 /* Once: the button of the bar is off while the pedal is let go and the installer opens; on again if the page stayed (its own question

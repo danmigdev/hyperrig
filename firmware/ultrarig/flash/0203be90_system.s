@@ -125,7 +125,11 @@ L0203c0bc:
     r5 = ultrarig_heap_start
     }
     r6 = r5 + r0
+.if MINI_PRODUCT
+    r10 = ultrarig_heap_end
+.else
     r10 = 29883296
+.endif
     r2 = 1
     if (r6 < r10) {
     r2 = 0
@@ -2510,7 +2514,11 @@ L0203d910:
     call storage_coordination_irq_leave  ; @call.xl
 L0203d92e:
     r0 = ultrarig_heap_start
+.if MINI_PRODUCT
+    r1 = ultrarig_heap_end
+.else
     r1 = 29883296
+.endif
     r0 = r1 - r0
     r0 = r0 - r3
     {pc, r9-r4} = [sp++]

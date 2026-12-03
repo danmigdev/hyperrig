@@ -20,6 +20,14 @@
     "prefix": "editor/",
     "directory": "build/hyperrig-mini-installer-v4-fast-01/editor"
   },
+  "firmware": {
+    "lock": "release/mini-firmware.lock.json",
+    "prefix": "firmware/",
+    "directory": "build/sealed-firmware"
+  },
+  "android": {
+    "certificate_sha256": "522da03967e456170850291fd9e29bf4a4e202a619aa17e4dd9efadef8958ee1"
+  },
   "python": [
     "pyelftools==0.33",
     "pillow==12.1.0",

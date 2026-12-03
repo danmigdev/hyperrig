@@ -185,6 +185,52 @@
     out.set(backup.subarray(USER, USER_END), USER);
     return out;
   }
+  /* Prepare a directory-only target inside the current application window. */
+  function expandApplicationTarget(now, originalEnd, expandedEnd) {
+    const current = describe(now);
+    need(current.whole && current.layout && current.layout.vm === originalEnd,
+      "layout", "the current application does not match the recorded original partition");
+    need(expandedEnd > originalEnd && expandedEnd <= APP_END_MAX && expandedEnd % SECTOR === 0,
+      "layout", "the recorded application expansion is invalid");
+    need(now.subarray(originalEnd, expandedEnd).every(n => n === 255),
+      "outside", "the area to expand is not empty");
+    const used = current.records.app_area_head.size;
+    const end = APP + Math.ceil(used / 32) * 32;
+    const plain = sfc(now.subarray(APP, end), KEY);
+    const vm = plain.subarray(96, 128), prct = plain.subarray(128, 160);
+    put(vm, 4, expandedEnd, 4);
+    put(vm, 8, VM_END - expandedEnd, 4);
+    put(vm, 0, crc16(vm.subarray(2)), 2);
+    put(prct, 8, expandedEnd, 4);
+    put(prct, 0, crc16(prct.subarray(2)), 2);
+    put(plain, 2, crc16(plain.subarray(32, used)), 2);
+    put(plain, 0, crc16(plain.subarray(2, 32)), 2);
+    const out = now.slice();
+    out.set(sfc(plain.subarray(0, 160), KEY), APP);
+    const verified = describe(out);
+    need(verified.whole && verified.layout && verified.layout.vm === expandedEnd,
+      "image", "the expanded application directory could not be made");
+    return out;
+  }
+  /* Restore an explicitly recorded expansion with its original whole backup. */
+  function restoreExpandedTarget(now, backup, originalEnd, expandedEnd) {
+    const was = describe(backup);
+    need(was.kind === "stock" && was.whole && was.layout && was.layout.vm === originalEnd,
+      "backup", "the backup does not match the recorded original partition");
+    need(expandedEnd > originalEnd && expandedEnd <= APP_END_MAX && expandedEnd % SECTOR === 0,
+      "layout", "the recorded application expansion is invalid");
+    need(same(unitBytes(now), unitBytes(backup)), "backup", "the backup belongs to another pedal");
+    need(backup.subarray(originalEnd, expandedEnd).every(n => n === 255),
+      "outside", "the expanded area was not empty before installation");
+    const current = describe(now);
+    const alreadyRestored = current.kind === "stock" && current.whole && current.layout &&
+      current.layout.vm === originalEnd && same(now.subarray(APP, expandedEnd), backup.subarray(APP, expandedEnd));
+    need(!current.records || current.layout && current.layout.vm === expandedEnd || alreadyRestored,
+      "layout", "the current directory does not match the recorded expansion");
+    const out = restoreTarget(now, backup, expandedEnd);
+    out.set(backup.subarray(originalEnd, expandedEnd), originalEnd);
+    return out;
+  }
   const writable = (a, end) => a >= APP && a < end || a >= USER && a < USER_END;
   /* Where the application's sectors that change end: past APP_END only a loader since 022 writes them. */
   function reach(now, target) {
@@ -210,6 +256,6 @@
   }
 
   const api = { CAPACITY, SECTOR, APP, APP_END, APP_END_MAX, USER, USER_END, VM_END, JEDEC, supportsJedec, KEY, LOADER_CRC, NAMES, UNIT_PARTS, FlashError, records, layoutOf, describe, unitBytes, unblock, storedCode,
-    bootDecision, firstRecord, withoutApplication, wayBack, areaFor, imageEnd, installTarget, restoreTarget, reach, plan, hex };
+    bootDecision, firstRecord, withoutApplication, wayBack, areaFor, imageEnd, installTarget, restoreTarget, expandApplicationTarget, restoreExpandedTarget, reach, plan, hex };
   if (typeof module === "object" && module.exports) module.exports = api; else root.HrFlash = api;
 })(typeof globalThis === "object" ? globalThis : this);

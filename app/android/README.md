@@ -1,18 +1,18 @@
 # HyperRig for Android
 
-Android 1.0.0 (`versionCode` 1000001) is an editor over BLE, compatible with unchanged pedal firmware 0.9.0.
-It does not enable Bluetooth music playback. Firmware installation and USB transport are not supported.
-This is an app-only release; its validation scope is documented below, separately from physical BLE/audio testing.
+Android 1.1.0 (`versionCode` 1010001) is an editor over BLE for a pedal that has HyperRig firmware 1.1.0.
+The app plays no music and does not install firmware; USB transport is not supported. From 1.1.0 the app is part of the same
+release as the firmware and the Windows program. What was checked for it is documented below, separately from physical
+BLE/audio testing.
 
-The signed APK is [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk),
-with `SHA256SUMS` and `provenance.json` in release `v1.0.0`. Windows, firmware and the checked editor bundle stay at
-[v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0). GitHub's **Latest** badge points to Android v1.0.0;
-use the explicit v0.9.0 links for firmware and Windows downloads.
+The signed APK is [HyperRig-1.1.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.1.0/HyperRig-1.1.0-Android.apk),
+with `SHA256SUMS` and `provenance.json` in release `v1.1.0`, beside the Windows program and the firmware. The app 1.0.0, for
+firmware 0.9.0, stays in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
 
 ## Install and connect
 
 Android 7.0 (API 24) or newer is required, with an up-to-date Android System WebView. TONE3000 sign-in needs a browser supporting
-Android Custom Tabs. The pedal must already run HyperRig firmware 0.9.0; use the Windows installer for firmware installation or recovery.
+Android Custom Tabs. The pedal must already run HyperRig firmware 1.1.0; use the Windows installer for firmware installation, update or recovery.
 
 1. Download the signed APK and compare it with `SHA256SUMS` from the same release. Open it using Android's normal installation flow.
 2. Turn Bluetooth on. Open HyperRig, tap Connect and grant the requested nearby-device permission. Android 11 and older may also request
@@ -25,13 +25,13 @@ unofficial/debug build. Updates signed by the same release key can be installed 
 
 ## Versions and provenance
 
-`release.json` separates the Android `version` and `version_code` from the compatible `editor_version`. The APK version does not require
-a firmware update. Keep the checked editor bundle and its firmware unchanged; Android-specific adaptations create new assets instead.
+`release.json` has the Android `version` and `version_code` and the `editor_version` the app is built for. From 1.1.0 the three
+belong to one release: the app's version and the editor's are the release's. Keep the checked editor bundle and its firmware
+unchanged; Android-specific adaptations create new assets instead.
 
-Increase `version_code` for every distributed APK, including betas, even when the version name stays the same. This release uses
-1000001; `--version-code` supplies an explicit later revision without changing the source configuration. Codes must be integers from 1
-to 2100000000. Do not reuse a code or lower it relative to an installed release. This is separate from semantic release numbering.
-Do not change the firmware `VERSION` or invoke the product `release.yml` workflow as firmware 1.0.0 to build this app.
+Increase `version_code` for every distributed APK, including betas, even when the version name stays the same. 1.0.0 used
+1000001 and 1.1.0 uses 1010001; `--version-code` supplies an explicit later revision without changing the source configuration.
+Codes must be integers from 1 to 2100000000. Do not reuse a code or lower it relative to an installed release.
 
 The APK contains `assets/public/android-build.json`, recording the app identity, original firmware/build identity, checked bundle hash,
 editor revision, builder/native-source hashes and derived web/license hashes. The builder checks these assets, the native BLE plugin declaration,
@@ -175,7 +175,12 @@ interrupted operations, export to real document providers, and a complete TONE30
 Patchstorage listing, preset download, preview and save. Record device/Android versions and the exact APK hash with each result,
 without publishing device identifiers or account information. Emulator results are not physical BLE or audio results.
 
-Validation for this release: 281 Python tests and 339 subtests passed, with two fixture-dependent skips; 128 Node mobile cases and
+Validation for 1.1.0: with the editor bundle of 1.1.0, the 37 tests of the Android builder and of the three adapters and the
+128 Node mobile cases passed, and the signed APK passed the builder's check of its contents, version, `versionCode` and
+certificate. The emulator checks below were not repeated for 1.1.0, and the app was not tried with a phone and a pedal that
+has firmware 1.1.0. These are offline checks: they say nothing of the radio.
+
+Validation for 1.0.0: 281 Python tests and 339 subtests passed, with two fixture-dependent skips; 128 Node mobile cases and
 12 native JVM tests passed. Android lint completed without errors (19 warnings). A fresh Android 16 emulator passed native startup,
 service registration, request rejection/size bounds, live Patchstorage listing/details/preset download with attribution, an actual
 SAF export independently retrieved from Downloads, save cancellation, and TONE3000 browser launch plus its matching-state cancellation
@@ -185,9 +190,11 @@ phone-to-pedal BLE/audio were not validated by these checks. Those limits are no
 
 ## Release assets
 
-After release checks and approval, retain the signed APK bytes unchanged under the asset name `HyperRig-1.0.0-Android.apk`.
-Prepare `SHA256SUMS` for the final assets and `provenance.json` recording the source commit, app version/code, compatible firmware 0.9.0,
-checked editor hash, embedded `android-build.json`, APK hash, public signer fingerprint and test scope. Do not copy private paths,
-credentials or account data into public provenance. `apk-check.json` records an artifact check, not hardware qualification.
-Publish only through the separate Android app-only release procedure in [Building a release](../../docs/RELEASE_BUILD.md#android-app-only-100).
-Building, checking or preparing these files does not publish them.
+From 1.1.0 the app is added to the draft of the release it belongs to, as
+[Building a release](../../docs/RELEASE_BUILD.md#the-android-app-of-a-release) describes: it is built from that release's editor
+archive, signed where the key is, and `tools/build_product_release.py android` checks it and puts it beside the other files as
+`HyperRig-X.Y.Z-Android.apk`, with the release's `provenance.json` and `SHA256SUMS` written again. The record has the app's
+version and code, the hash of the APK and of its embedded `android-build.json`, the hash of the editor bundle it was built
+from and the public fingerprint of the signing certificate. Do not copy private paths, credentials or account data into public
+provenance. `apk-check.json` records an artifact check, not hardware qualification. Building, checking or preparing these files
+does not publish them.

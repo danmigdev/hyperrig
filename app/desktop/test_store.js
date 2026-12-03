@@ -44,6 +44,13 @@ try {
   for (const bad of ['{"job":"install","state":"original"}', '{"job":"restore","state":"original"}', '{"job":"upgrade","state":"x"}']) assert.throws(() => s.keep(unit, bad), /note/, bad);
   for (const bad of ["", "null", "{}", '{"job":"format","state":"writing"}', '{"job":"install","state":"x"}', JSON.stringify({ job: "install", state: "writing", x: "y".repeat(5000) })]) assert.throws(() => s.keep(unit, bad), undefined, bad);
   assert.equal(s.note(unit).state, "written");
+  const expansion = { backup: name, originalEnd: 0x95000, expandedEnd: 0xa0000 };
+  const migration = { job: "restore", state: "writing", expansion };
+  s.keep(unit, JSON.stringify(migration));
+  assert.deepEqual(s.note(unit), migration);
+  for (const bad of [{ backup: "../wrong.bin" }, { expandedEnd: 0xa1000 }, { originalEnd: 0x95001 }])
+    assert.throws(() => s.keep(unit, JSON.stringify({ ...migration, expansion: { ...expansion, ...bad } })), /note/);
+  assert.deepEqual(s.note(unit), migration);
   /* a copy that was cut short, or lost its description, is not offered */
   fs.writeFileSync(path.join(folder, "pedals", unit, second), raw.subarray(0, 1000));
   assert.throws(() => s.load(unit, second), /size/);

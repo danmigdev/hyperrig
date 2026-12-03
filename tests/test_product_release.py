@@ -35,6 +35,15 @@ class Release(unittest.TestCase):
         self.assertEqual(editor.BASE, ROOT / lock['editor_base']['directory'])
         for name, wanted in editor.INPUTS.items():
             self.assertEqual(sealed['files'][lock['editor_base']['prefix'] + name]['sha256'], wanted)
+        self.assertRegex(lock['android']['certificate_sha256'], '^[0-9a-f]{64}$')
+        if 'firmware' in lock:                               # a release that ships a sealed firmware: tests/test_seal_mini_firmware.py has the rest
+            pin = lock['firmware']
+            seal = json.loads((ROOT / pin['lock']).read_bytes())
+            self.assertTrue(pin['directory'].startswith('build/') and pin['prefix'] == 'firmware/')
+            self.assertTrue(seal['tag'].startswith('build-inputs-') and seal['asset'].endswith('.zip') and seal['repository'] == sealed['repository'])
+            self.assertTrue(all(name.startswith(pin['prefix']) and re.fullmatch('[0-9a-f]{64}', f['sha256']) for name, f in seal['files'].items()))
+            workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+            self.assertEqual(workflow.count('--no-firmware'), 3)    # only the job parts fetches it: the others take the firmware of the parts
 
     def test_firmware_ci_installs_the_usb_audio_numeric_dependency(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
@@ -147,6 +156,79 @@ class Release(unittest.TestCase):
                 release.changes(missing, page)
         with self.assertRaisesRegex(ValueError, 'nothing for'):
             release.changes('1.0.0', '## 1.0.0\n\n## 0.9.0\n\nx\n')
+
+    def test_the_notes_of_a_release_with_the_app_say_so(self):
+        version = (ROOT / 'firmware/ultrarig/mini/product/VERSION').read_text(encoding='ascii').strip()
+        if '-' in version:
+            self.skipTest('a development version has no notes')
+        about = {'version': version, 'firmware': {'build_id': '0' * 16}, 'commit': '0' * 40}
+        app = {'version': version, 'version_code': 7, 'editor_version': version}
+        with mock.patch.object(release, 'android_release', return_value=None):
+            plain = release.notes(about)
+        with mock.patch.object(release, 'android_release', return_value=app):
+            both = release.notes(about)
+        self.assertNotIn('Android.apk', plain)
+        self.assertNotIn('the editor for Android', plain.split('\n', 1)[0])
+        self.assertIn(f'`HyperRig-{version}-Android.apk`: the editor for Android, signed.', both)
+        self.assertIn(f'`HyperRig-{version}-Android.apk` is the editor over Bluetooth', both)
+        for text in (plain, both):
+            self.assertNotRegex(text, r'\]\((?!https://)')
+        info = json.loads((ROOT / 'app/android/release.json').read_bytes())
+        self.assertEqual(release.android_release(info['version']), info)
+        self.assertIsNone(release.android_release('0.0.1'))
+
+    def app(self, out, **changed):
+        """A signed app and its check, as tools/build_android_editor.py leaves them, of the release made() made."""
+        with zipfile.ZipFile(out / 'HyperRig-0.2.0-editor.zip') as e:
+            bundle = e.read('editor/bundle.json')
+        built = {'application_id': 'com.hyperrig.editor', 'source_bundle_sha256': release.sha(bundle), 'area_sha256': release.sha(b'image'), 'firmware': {},
+                 **changed.pop('built', {})}
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, 'w') as z:
+            z.writestr('assets/public/android-build.json', json.dumps(built))
+            z.writestr('classes.dex', b'code')
+        apk = self.out / 'app-release.apk'
+        apk.write_bytes(raw.getvalue())
+        pin = json.loads(release.LOCK.read_bytes())['android']['certificate_sha256']
+        info = {'result': 'pass', 'build_type': 'release', 'apk_sha256': release.sha(raw.getvalue()), 'app_version': '0.2.0', 'version_code': 7,
+                'provenance_sha256': release.sha(json.dumps(built).encode()), 'release_signer_sha256': pin, 'tone3000_enabled': True,
+                'patchstorage_enabled': True, **changed}
+        check = self.out / 'apk-check.json'
+        check.write_text(json.dumps(info), encoding='ascii')
+        return apk, check
+
+    def test_the_android_app_is_added_when_it_is_of_the_release(self):
+        ours = {'version': '0.2.0', 'version_code': 7, 'editor_version': '0.2.0'}
+        out = self.made()
+        with mock.patch.object(release, 'android_release', return_value=ours):
+            for message, changed in (('not the one of its check', {'apk_sha256': '0' * 64}), ('not the one of its check', {'build_type': 'debug'}),
+                                     ('another version', {'app_version': '0.2.1'}), ('another version', {'version_code': 8}),
+                                     ('certificate of the lock', {'release_signer_sha256': 'f' * 64}),
+                                     ("not built from this release's editor archive", {'built': {'source_bundle_sha256': '0' * 64}}),
+                                     ("not built from this release's editor archive", {'built': {'area_sha256': '0' * 64}})):
+                with self.assertRaisesRegex(ValueError, message):
+                    release.android(out, *self.app(out, **changed))
+                self.assertEqual(release.attached(out), ['HyperRig-0.2.0-Windows-x64.zip', 'HyperRig-0.2.0-editor.zip', 'HyperRig-0.2.0-firmware.zip', 'provenance.json'])
+            done = release.android(out, *self.app(out))
+            self.assertEqual((done['result'], done['android']['file'], done['android']['version_code']), ('pass', 'HyperRig-0.2.0-Android.apk', 7))
+            self.assertIn('HyperRig-0.2.0-Android.apk', (out / 'SHA256SUMS').read_text(encoding='ascii'))
+            self.assertEqual(release.verify(out)['artifacts']['HyperRig-0.2.0-Android.apk']['sha256'], done['android']['apk_sha256'])
+            with self.assertRaisesRegex(ValueError, 'has its Android app already'):
+                release.android(out, *self.app(out))
+        with mock.patch.object(release, 'android_release', return_value=None):
+            for p in out.iterdir():
+                p.unlink()
+            out.rmdir()
+            out = self.made()
+            with self.assertRaisesRegex(ValueError, "not this version's"):
+                release.android(out, *self.app(out))
+
+    def test_an_app_that_the_record_does_not_have_is_refused(self):
+        out = self.made()
+        (out / 'HyperRig-0.2.0-Android.apk').write_bytes(b'an app')
+        (out / 'SHA256SUMS').write_text(''.join(f'{release.sha((out / n).read_bytes())}  {n}\n' for n in release.attached(out)), encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'the record does not have'):
+            release.verify(out)
 
     def test_the_checksums_name_what_is_attached(self):
         out = self.made()

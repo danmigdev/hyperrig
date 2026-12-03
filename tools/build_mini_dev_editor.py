@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 BASE = ROOT / 'build/hyperrig-mini-installer-v4-fast-01/editor'
-KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-50'
+KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-51'
 PAGE_FILE = 'tank-mini.html'      # of the v4 package: tankmini.html, a pinned input
 FS_ARGS_PAD = 169                  # spaces behind the condition of the block picker in fsArgs of that page
 FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'SNAP']    # of mini-v4-usb-01
@@ -68,6 +68,7 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-loudness.css', 'product-loudness.js', 'product-loudness-ui.js',      # the same volume for every preset
                  'product-profiles.css', 'product-profiles.js',      # guitar profiles, in a window of their own from the main row
                  'product-usbaudio.js',      # the USB port as a sound card, in the settings
+                 'product-settings.css', 'product-settings.js',      # settings grouped without changing their actions
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
                  'patchstorage/patchstorage-logo.png',      # Patchstorage's logo, on its button
                  'factory/HyperRig-Factory.hyperrig.json']      # the presets to start with, after a first install
@@ -678,6 +679,11 @@ PRODUCT_PAGE += [
 PRODUCT_PAGE += [
     ('\n  const l = reply(await Pedal.cmd("LVL", "LVL", 800), "LVL");\n',
      '\n  const lines = typeof hrPollCommand === "function" ? await hrPollCommand("LVL", "LVL", 800) : null;\n  if (lines === null) return;\n  const l = reply(lines, "LVL");\n'),
+]
+# Organize settings after the product scripts have added their controls; asynchronous desktop sections are observed too.
+PRODUCT_PAGE += [
+    ('<script src="product-globals.js"></script>', '<script src="product-globals.js"></script>\n<script src="product-settings.js"></script>'),
+    ('<link rel="stylesheet" href="product-profiles.css">', '<link rel="stylesheet" href="product-profiles.css">\n<link rel="stylesheet" href="product-settings.css">'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.
 PRODUCT_PAGE += [

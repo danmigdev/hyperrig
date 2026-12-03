@@ -29,6 +29,7 @@ from elftools.elf.elffile import ELFFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), *[str(ROOT / 'upstream/pi32v2-isa' / d) for d in ('tools/llvm', 'tools/hwtest', '')]]
 import mini_sim as sim  # noqa: E402
+from mini_loaded import as_loaded as harness_as_loaded  # noqa: E402
 from pi32v2isa import codec  # noqa: E402
 
 BASE, RAM = 0x02000120, 0x01C00000
@@ -102,7 +103,7 @@ class Wire:
 
     def __init__(self, build):
         self.manifest = json.loads((build / 'build-manifest.json').read_bytes())
-        self.app = (build / 'app.bin').read_bytes()
+        self.app, self.manifest['application_layout'] = harness_as_loaded(build, self.manifest, (build / 'app.bin').read_bytes())
         self.where = {}
         with (build / 'link/app.elf').open('rb') as elf:
             for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():

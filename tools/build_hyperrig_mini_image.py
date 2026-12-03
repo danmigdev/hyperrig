@@ -27,6 +27,12 @@
    starts its audio engine. The build stops when the bytes its source pointer names fail that check.
 5. The application area: the JLFS directory of mini/area.json, app.bin at 0x120, cfg_tool.bin (mini/cfg_tool.hex)
    after it, the CRCs, the SFC encoding of the used part, 0xFF up to the 516,096-byte application partition.
+6. A product build stores the RAM image compressed (--ram-pack, deflate by default): app.ld's RAM image gets a load address
+   outside the image and its trailing table follows the flash text; a section .packed behind the appended code holds the stream
+   (a head and the compressed image), and the start-up unpacks it (mini/product/unpack.c) where it copied it before. The link
+   first resolves the stream's trusted end with an equal-sized placeholder; replacing it with the stream must leave every
+   other section unchanged. The plain RAM image is written beside app.bin as ram-image.bin, for the checks, after the stream
+   was decoded back to it here.
 
 No image is read. The unchanged source gives the MINI v4 application area,
 d5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2 (--expect): there the application ends at
@@ -84,7 +90,20 @@ ENTRIES = ('hyperrig_mini_g_audio_pre_current_clock', 'hyperrig_mini_g_audio_pos
 
 # The embedded capture's source pointer and length in the RAM data: word 60 of the state at L01c1f180.
 CAPTURE_STATE, CAPTURE_OFFSET = 'L01c1f180', 60
-LINKED = ('.flash', '.ram', '.bss', '.tail', '.append')   # the output sections app.ld and mini/append.ld define
+LINKED = ('.flash', '.ram', '.bss', '.tail', '.append', '.packed')   # the output sections app.ld and mini/append.ld define
+PACKED_SECTIONS = ('.flash', '.tail', '.append', '.packed')   # app.bin of a product build: the RAM image is in .packed
+PACK_TAG, PACK_METHODS, PACK_HEAD = 0x4b505248, {'deflate': 1, 'lzss': 2}, 20     # mini/product/unpack.c
+RAM_LMA = 0x05000000                       # where a product link puts the plain RAM image: in no image, read by no code
+LINK_PACKED = [                            # (app.ld, append.ld) of the link directory, for a product build
+    ('app.ld', '  .ram 0x01c00000 : AT(ALIGN(ultrarig_flash_text_end, 4)) {', f'  .ram 0x01c00000 : AT(0x{RAM_LMA:08x}) {{'),
+    ('app.ld', '  .tail ALIGN(LOADADDR(.ram) + SIZEOF(.ram), 4) : AT(ALIGN(LOADADDR(.ram) + SIZEOF(.ram), 4)) { tail.o(.tail) }',
+     '  .tail ALIGN(ultrarig_flash_text_end, 4) : AT(ALIGN(ultrarig_flash_text_end, 4)) { tail.o(.tail) }'),
+    ('append.ld', '  /DISCARD/ : {',
+     '  /* The RAM image, compressed: mini/product/unpack.c. Data, read once at the start, behind the flash code. */\n'
+     '  .packed ALIGN(hyperrig_mini_append_end, 4) : AT(ALIGN(hyperrig_mini_append_end, 4)) { KEEP(packed/*.o(.packed)) }\n'
+     '  hyperrig_ram_packed = LOADADDR(.packed);\n'
+     '  hyperrig_ram_packed_end = LOADADDR(.packed) + SIZEOF(.packed);\n  /DISCARD/ : {'),
+]
 APPLICATION = ('.flash', '.ram', '.bss', '.tail')
 
 
@@ -252,6 +271,90 @@ def link_jieli(tools, link, objects, symbols):
     return (link / 'jieli.elf').read_bytes()
 
 
+def lzss(raw):
+    """LZSS of mini/product/unpack.c: a flag byte for eight items, low bit first, 1 a literal, 0 two bytes (distance - 1 in the
+    high 12 bits, length - 3 in the low 4); greedy, the longest match of the last 64 places with the same three bytes."""
+    out, i, n, index = bytearray(), 0, len(raw), {}
+    while i < n:
+        flags_at, flags = len(out), 0
+        out.append(0)
+        for k in range(8):
+            if i >= n:
+                break
+            best, at = 0, 0
+            for j in reversed(index.get(raw[i:i + 3], [])[-64:]):
+                if i - j > 4096:
+                    break
+                m = 0
+                while m < 18 and i + m < n and raw[j + m] == raw[i + m]:
+                    m += 1
+                if m > best:
+                    best, at = m, j
+            step = best if best >= 3 else 1
+            if best >= 3:
+                out += struct.pack('<H', (i - at - 1) << 4 | (best - 3))
+            else:
+                flags |= 1 << k
+                out.append(raw[i])
+            for q in range(i, i + step):
+                index.setdefault(raw[q:q + 3], []).append(q)
+            i += step
+        out[flags_at] = flags
+    return bytes(out)
+
+
+def unlzss(data, size):
+    out, p = bytearray(), 0
+    while len(out) < size:
+        flags = data[p]
+        p += 1
+        for k in range(8):
+            if len(out) >= size:
+                break
+            if flags >> k & 1:
+                out.append(data[p])
+                p += 1
+            else:
+                token = struct.unpack_from('<H', data, p)[0]
+                p += 2
+                for _ in range((token & 15) + 3):
+                    out.append(out[-((token >> 4) + 1)])
+    return bytes(out), p
+
+
+def pack_ram(raw, method):
+    """The stream of mini/product/unpack.c for a RAM image; decoded back here before it is used."""
+    if method == 'deflate':
+        z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+        data = z.compress(raw) + z.flush()
+        back = zlib.decompress(data, -15)
+    else:
+        data = lzss(raw)
+        back, used = unlzss(data, len(raw))
+        if used != len(data):
+            raise SystemExit('the LZSS stream does not end where the image does')
+    if back != raw:
+        raise SystemExit(f'the {method} stream does not give the RAM image back')
+    return struct.pack('<IB3xIII', PACK_TAG, PACK_METHODS[method], len(raw), len(data), zlib.crc32(raw)) + data
+
+
+def write_packed(tools, link, stream):
+    """link/packed/ram.o, the section .packed with the stream."""
+    (link / 'packed').mkdir(exist_ok=True)
+    lines = ['/* The RAM image, compressed (tools/build_hyperrig_mini_image.py, mini/product/unpack.c). Generated. */',
+             '.section .packed,"a",@progbits', '.p2align 2']
+    lines += ['.byte ' + ','.join(str(b) for b in stream[i:i + 32]) for i in range(0, len(stream), 32)]
+    (link / 'packed/ram.S').write_text('\n'.join(lines) + '\n', encoding='ascii')
+    tools.run([TOOLCHAIN + 'clang', '-target', 'pi32v2', '-mcpu=r3', '-c', (link / 'packed/ram.S').relative_to(ROOT).as_posix(),
+               '-o', (link / 'packed/ram.o').relative_to(ROOT).as_posix()])
+    return 'packed/ram.o'
+
+
+def section_bytes(elf_data, name):
+    sec = ELFFile(io.BytesIO(elf_data)).get_section_by_name(name)
+    return sec.data() if sec is not None else b''
+
+
 def check_sections(elf_data):
     """Every loaded byte of the link is in a section app.ld or mini/append.ld places."""
     stray = [s.name for s in ELFFile(io.BytesIO(elf_data)).iter_sections()
@@ -291,11 +394,15 @@ def compare(image, app, reference_path):
             'app_bin_bytes_change': len(app) - len(files['app.bin'])}
 
 
-def embedded_capture(app, layout, state):
+def embedded_capture(app, layout, state, ram=None):
     """Where the embedded capture is and whether the check the application's parser makes first holds: at least 44
-    bytes, and the CRC-32 of all but the last four in those four. state is the address of CAPTURE_STATE."""
-    at = int(layout['ram_image_load'], 16) - BASE + state - 0x01C00000 + CAPTURE_OFFSET
-    source, size = struct.unpack_from('<II', app, at)
+    bytes, and the CRC-32 of all but the last four in those four. state is the address of CAPTURE_STATE; ram the plain RAM
+    image when app.bin holds it compressed."""
+    if ram is None:
+        at = int(layout['ram_image_load'], 16) - BASE + state - 0x01C00000 + CAPTURE_OFFSET
+        source, size = struct.unpack_from('<II', app, at)
+    else:
+        source, size = struct.unpack_from('<II', ram, state - 0x01C00000 + CAPTURE_OFFSET)
     data = app[source - BASE:source - BASE + size] if BASE <= source else b''
     intact = 44 <= size == len(data) and zlib.crc32(data[:-4]) == struct.unpack('<I', data[-4:])[0]
     return {'address': f'0x{source:08x}', 'bytes': size, 'sha256': sha(data), 'intact': intact}
@@ -357,7 +464,17 @@ def main():
                              'when present); it is only read for the report')
     parser.add_argument('--product', action='store_true',
                         help='the HyperRig product changes (MINI_PRODUCT and mini/product); without it the area is v4')
+    parser.add_argument('--ram-pack', choices=sorted(PACK_METHODS), default='deflate',
+                        help='how a product build stores its RAM image (default deflate)')
+    parser.add_argument('--sdk-manifest', type=Path,
+                        help='experimental verified SDK objects and explicit placement; product only, no radio activation')
     args = parser.parse_args()
+    sdk = None
+    if args.sdk_manifest:
+        if not args.product:
+            parser.error('--sdk-manifest requires --product')
+        from mini_sdk_objects import SDKObjects
+        sdk = SDKObjects(ROOT / args.sdk_manifest)
     out, source = (ROOT / args.output).resolve(), (ROOT / args.source).resolve()
     if out.exists() or not out.is_relative_to(ROOT / 'build'):
         parser.error('use a fresh directory under build/')
@@ -366,6 +483,8 @@ def main():
     before = {p.relative_to(ROOT).as_posix(): sha(p.read_bytes()) for p in inputs}
     product = product_identity(source, {p.relative_to(source).as_posix(): sha(p.read_bytes()) for p in inputs}) \
         if args.product else None
+    if sdk:
+        product = product[0], sha((product[1] + '\n' + sdk.identity).encode('ascii'))[:16]
     tools = Toolchain(args.distro)
     fallbacks = []
     build_app(source, out / 'app-first', 'mini', fallbacks=fallbacks, placeholder=BASE,
@@ -379,26 +498,72 @@ def main():
     for name in (*APP_OBJECTS, 'app.ld'):
         shutil.copyfile(out / 'app-first' / name, link / name)
     shutil.copyfile(source / 'mini/append.ld', link / 'append.ld')
+    packed = []
+    if product:
+        for name, old, new in LINK_PACKED:
+            text = (link / name).read_text(encoding='ascii')
+            if text.count(old) != 1:
+                raise SystemExit(f'{name}: expected once: {old!r}')
+            (link / name).write_text(text.replace(old, new), encoding='ascii')
+        packed = [write_packed(tools, link, struct.pack('<IB3xIII', 0, 0, 0, 0, 0))]
+    if sdk:
+        sdk.place(link)
     globals_ = global_names(link)
     bindings, application = bindings_of(source, first), symbols_of(first, APPLICATION)
+    if sdk:
+        sdk.check_application(application)
     for attempt in range(3):
         for group in ('audio', 'guard', 'c'):
             shutil.rmtree(link / group, ignore_errors=True)
         objects = compile_appended(tools, source, link, bindings, product)
+        private = sdk.bindings(application) if sdk else {}
+        if sdk:
+            sdk.check_providers(link, [*APP_OBJECTS, *objects])
+            objects += [o['name'] for o in sdk.objects]
         imports = {k: v for k, v in imports_of(link, objects, application).items() if k not in globals_}
-        given = {**imports, **{k: b['address'] for k, b in bindings.items() if b['kind'] == 'ld'}}
-        elf = link_upstream(link, objects, given)
+        given = {**imports, **{k: b['address'] for k, b in bindings.items() if b['kind'] == 'ld'}, **private}
+        elf = link_upstream(link, objects + packed, given)
         now, application = bindings_of(source, elf), symbols_of(elf, APPLICATION)
-        if now == bindings and all(application.get(k) == v for k, v in imports.items()):
+        if now == bindings and all(application.get(k) == v for k, v in imports.items()) and (not sdk or sdk.bindings(application) == private):
             break
         bindings = now
     else:
         raise SystemExit('the addresses of the application do not settle when the appended code is linked')
     check_sections(elf)
-    full = image_of(elf, SECTIONS + ('.append',))
-    if image_of(link_jieli(tools, link, objects, given), SECTIONS + ('.append',)) != full:
-        raise SystemExit("JieLi's ld gives other bytes than the upstream linker")
-    app = image_of(elf)
+    ram = ram_pack = None
+    if product:
+        ram = section_bytes(elf, '.ram')
+        stream = pack_ram(ram, args.ram_pack)
+        # Resolve the trusted end address with an equal-sized placeholder before fixing the flash code's bytes.
+        packed = [write_packed(tools, link, bytes(len(stream)))]
+        sized = link_upstream(link, objects + packed, given)
+        for name in ('.flash', '.ram', '.tail'):
+            if section_bytes(sized, name) != section_bytes(elf, name):
+                raise SystemExit(f'sizing the stream moved {name}')
+        packed = [write_packed(tools, link, stream)]
+        before_pack = sized
+        elf = link_upstream(link, objects + packed, given)
+        for name in ('.flash', '.ram', '.tail', '.append'):
+            if section_bytes(elf, name) != section_bytes(before_pack, name):
+                raise SystemExit(f'the stream moved {name}: the link with it must keep everything else')
+        if section_bytes(elf, '.packed') != stream:
+            raise SystemExit('the section .packed is not the stream')
+        full = image_of(elf, PACKED_SECTIONS)
+        jieli = link_jieli(tools, link, objects + packed, given)
+        if image_of(jieli, PACKED_SECTIONS) != full:
+            raise SystemExit("JieLi's ld gives other bytes than the upstream linker")
+        if sdk and (section_bytes(jieli, '.ram') != ram or layout_of(jieli) != layout_of(elf)):
+            raise SystemExit("JieLi's ld gives a different SDK RAM image or application layout")
+        app = image_of(elf, ('.flash', '.tail'))
+        ram_pack = {'method': args.ram_pack, 'image_bytes': len(ram), 'stream_bytes': len(stream),
+                    'saved_bytes': len(ram) - len(stream), 'image_crc32': f'0x{zlib.crc32(ram):08x}',
+                    'stream_at': f"0x{ELFFile(io.BytesIO(elf)).get_section_by_name('.packed')['sh_addr']:08x}"}
+    else:
+        full = image_of(elf, SECTIONS + ('.append',))
+        if image_of(link_jieli(tools, link, objects, given), SECTIONS + ('.append',)) != full:
+            raise SystemExit("JieLi's ld gives other bytes than the upstream linker")
+        app = image_of(elf)
+    sdk_report = sdk.verify_link(elf, symbols_of(elf, APPLICATION), out) if sdk else None
     application_layout = layout_of(elf)
     found = {s.name: s['st_value'] for s in ELFFile(io.BytesIO(elf)).get_section_by_name('.symtab').iter_symbols()
              if s.name in ENTRIES and s['st_shndx'] != 'SHN_UNDEF'}
@@ -412,7 +577,7 @@ def main():
         print(f"warning: {item['at']} loads the fixed address {item['value']}, which is not in mini/bindings.json "
               "and will not follow the application: use a binding or a name", file=sys.stderr)
     state = symbols_of(elf, APPLICATION).get(CAPTURE_STATE)
-    capture = embedded_capture(full, application_layout, state) if state else {'intact': False}
+    capture = embedded_capture(full, application_layout, state, ram) if state else {'intact': False}
     if not capture['intact']:
         raise SystemExit(f'the embedded capture is damaged: the audio engine would not start ({capture})')
     area = json.loads((source / 'mini/area.json').read_bytes())
@@ -424,6 +589,8 @@ def main():
     if {p.relative_to(ROOT).as_posix(): sha(p.read_bytes()) for p in inputs} != before:
         raise SystemExit('a source changed during the build')
     (out / 'app.bin').write_bytes(full)
+    if ram is not None:
+        (out / 'ram-image.bin').write_bytes(ram)
     (out / 'hyperrig-mini.app-area.bin').write_bytes(image)
     manifest = {'component': 'hyperrig-mini-application-area', 'flashable': False, 'device_access': False,
                 'hardware_test': False, 'audio_test': False,
@@ -432,6 +599,8 @@ def main():
                 'application_from_source_sha256': sha(app), 'linked_by': ['upstream ld', "JieLi's ld"],
                 'link_passes': attempt + 1,
                 'application_layout': application_layout, 'appended': appended_record(elf),
+                **({'ram_pack': ram_pack} if ram_pack else {}),
+                **({'experimental_sdk': sdk_report} if sdk else {}),
                 'appended_entries': {k: f'0x{v:08x}' for k, v in entries.items()},
                 'imports': {k: f'0x{v:08x}' for k, v in imports.items()},
                 'c_sources': sorted(o.split('/', 1)[1] for o in objects if o.startswith('c/')),

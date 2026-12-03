@@ -11,6 +11,9 @@ UltraRig's code. What is in a release, whose it is and under which licence is in
 | [m-bootloader](https://github.com/jvitkauskas/m-bootloader) | The USB part of the loader, the form of a stored loader, facts about the chip; MIT |
 | [AC79 SDK](https://github.com/amitv87/fw-AC79_AIoT_SDK), a mirror of JieLi's | Reference for the SDK functions of the application, named below; Apache License 2.0 |
 | [JieLi's toolchain](https://jl-update.oss-cn-shenzhen.aliyuncs.com/jieli-linux-toolchains-20260730.1.tar.xz) | The compiler and a second linker, used as tools |
+| [AC79 SDK V1.2.13](https://github.com/msr002/fw-AC79_AIoT_SDK), commit `64afb30b`, a mirror of JieLi's | From 1.1.0: its Bluetooth libraries (`btstack.a`, `btctrler.a` and what they need of `system.a`, `cpu.a`, `crypto_toolbox_Osize.a`, `lib_ccm_aes.a`, `wl_rf_common.a`), linked into the firmware for Bluetooth audio; Apache License 2.0 |
+| [BTstack](https://github.com/bluekitchen/btstack) v1.6.1, `3rd-party/bluedroid/decoder` only | From 1.1.0: the SBC decoder of Bluedroid, changed; Apache License 2.0 (The Android Open Source Project, Open Interface North America) |
+| [LZMA SDK](https://www.7-zip.org/sdk.html) 25.01 | From 1.1.0: its LZMA decoder, changed, with which the firmware unpacks its own RAM part at the start; public domain |
 
 The code of UltraRig keeps PolyForm Noncommercial 1.0.0 and its Required Notice
 ([LICENSE.md](../third_party/ultrarig/LICENSE.md), [NOTICE.md](../third_party/ultrarig/NOTICE.md)). The
@@ -22,6 +25,12 @@ under the same licence ([LICENSE.md](../LICENSE.md)).
 No firmware, software, capture or impulse response of M-VAVE or Sinco is in HyperRig. Facts about the
 TANK-MINI (pins, converter channels, the update service, the places in the flash) are about the
 hardware only.
+
+The firmware of 1.1.0 is not compiled from this repository alone. Its Bluetooth audio links the SDK's
+Bluetooth libraries, the SBC decoder and HyperRig's own code around them into the application, and those
+parts and the way they are linked are not here yet. That firmware was built outside the repository and is a
+sealed input of the release, pinned by its SHA-256 ([how a release is built](RELEASE_BUILD.md#the-sealed-firmware-of-110)).
+What this repository builds by itself is the same application without Bluetooth audio.
 
 ## SDK and library code
 

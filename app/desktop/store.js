@@ -66,6 +66,13 @@ function store(folder, { now = () => new Date() } = {}) {
  * throughOriginal) is "upgrade", and "original" while the original is on the pedal for a moment. */
 function noteOk(value) {
   return !!value && typeof value === "object" && ["install", "restore", "upgrade"].includes(value.job) &&
-    (["writing", "written"].includes(value.state) || value.state === "original" && value.job === "upgrade");
+    (["writing", "written"].includes(value.state) || value.state === "original" && value.job === "upgrade") &&
+    (value.expansion === undefined || expansionOk(value.expansion));
+}
+function expansionOk(value) {
+  return !!value && typeof value === "object" && typeof value.backup === "string" && NAME.test(value.backup) &&
+    (value.phase === undefined || ["directory", "payload"].includes(value.phase)) && Number.isInteger(value.originalEnd) && Number.isInteger(value.expandedEnd) &&
+    value.originalEnd >= 0x82000 && value.expandedEnd <= 0xa0000 &&
+    value.originalEnd < value.expandedEnd && value.originalEnd % 4096 === 0 && value.expandedEnd % 4096 === 0;
 }
 module.exports = { store, noteOk, StoreError, SIZE };

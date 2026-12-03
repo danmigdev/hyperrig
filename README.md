@@ -26,6 +26,8 @@ based on UltraRig.
   ([MIDI reference](docs/MIDI_REFERENCE.md)).
 - **A sound card too.** Over the USB cable the pedal's sound is an input of the computer, to record
   it, and what the computer plays comes out of the pedal beside it, to play along.
+- **Music over Bluetooth.** A phone's music comes out of the pedal beside the guitar: a backing track
+  without a cable.
 - **On stage.** A stage view with tiles you can read from two metres, in rows you set up yourself,
   and Quick EQ.
 - **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of
@@ -44,28 +46,28 @@ based on UltraRig.
 
 ## Start
 
-### Windows and pedal firmware 0.9.0
+### Windows and the pedal's firmware
 
-1. Download [HyperRig-0.9.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v0.9.0/HyperRig-0.9.0-Windows-x64.zip)
+1. Download [HyperRig-1.1.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.1.0/HyperRig-1.1.0-Windows-x64.zip)
    and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
 3. Follow the [installation guide](INSTALLATION.md).
 
-The unchanged firmware, Windows program and checked editor bundle remain in
-[release v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0).
+### Android
 
-### Android 1.0.0
-
-The Android app is a BLE editor for a pedal already running HyperRig firmware 0.9.0.
-It includes Browse TONE3000 and Browse Patchstorage, native file exports and connection recovery.
-It does not install firmware, provide USB transport or enable Bluetooth music playback;
+The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.1.0: update the pedal with the
+Windows program first. It includes Browse TONE3000 and Browse Patchstorage, native file exports and connection
+recovery. It does not install firmware, has no USB transport and plays no music;
 **Level volumes** still needs the desktop editor over USB.
 
-Download [HyperRig-1.0.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.0.0/HyperRig-1.0.0-Android.apk).
-`SHA256SUMS` and `provenance.json` are included in [release v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
-GitHub marks v1.0.0 as **Latest**. This is an app-only release, not firmware 1.0.0;
-the current firmware and Windows packages remain at v0.9.0.
-See the [Android guide](app/android/README.md) for installation, build instructions and the exact validation scope.
+Download [HyperRig-1.1.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.1.0/HyperRig-1.1.0-Android.apk).
+See the [Android guide](app/android/README.md) for installation, build instructions and what was checked.
+
+Everything of a version is in one release:
+[release v1.1.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.1.0) has the program, the app, the
+firmware by itself, `SHA256SUMS` and `provenance.json`. Earlier ones stay where they were: firmware and program
+0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the Android app 1.0.0 for that
+firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
 
 ## What it was tried on
 
@@ -93,7 +95,8 @@ whose it is. HyperRig is not affiliated with M-VAVE, with UltraRig's author or w
 
 ## For developers
 
-- [How a release is built](docs/RELEASE_BUILD.md), from source, byte for byte the same anywhere.
+- [How a release is built](docs/RELEASE_BUILD.md): the loader, the editor and the program from source, byte for byte the same anywhere.
+  The firmware of 1.1.0 is a sealed input until its Bluetooth parts are in the repository.
 - The firmware: [its source](docs/ULTRARIG_SOURCE.md), [what HyperRig adds](docs/MINI_PRODUCT.md),
   [the acoustic block](docs/MINI_ACOUSTIC.md), [the harmonizer](docs/MINI_HARMONIZER.md), [MIDI](docs/MINI_MIDI.md), [the same volume](docs/MINI_LOUDNESS.md), [the loader](firmware/mini_stage/README.md).
 - [The editor](docs/MINI_DEV_EDITOR.md), [the desktop program](docs/DESKTOP_EDITOR.md),

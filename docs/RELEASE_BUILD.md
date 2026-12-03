@@ -1,8 +1,10 @@
 # Building a release
 
-Firmware/Windows releases and Android app-only releases use separate version numbers and build paths.
-For Android 1.0.0 with unchanged firmware 0.9.0, use [Android app-only 1.0.0](#android-app-only-100).
-Do not change the firmware `VERSION`, rebuild tested firmware or run `release.yml` as firmware 1.0.0 for this app release.
+From 1.1.0 a release is one version of everything: the firmware and the loader, the Windows program with the
+editor, and the Android app. The workflow builds all of it but the app, which is signed on the computer that holds
+its key and added to the draft ([the Android app of a release](#the-android-app-of-a-release)). The firmware of
+1.1.0 itself is a sealed input ([the sealed firmware of 1.1.0](#the-sealed-firmware-of-110)). The app-only release
+of Android 1.0.0, for firmware 0.9.0, is described [at the end](#android-app-only-100) as it was made.
 
 ## Firmware and Windows
 
@@ -20,6 +22,7 @@ version that is not the one in
 | `HyperRig-X.Y.Z-Windows-x64.zip` | The program: the editor, the installer, and in it the firmware and the loader |
 | `HyperRig-X.Y.Z-firmware.zip` | The firmware and the loader by themselves, with their records and licences |
 | `HyperRig-X.Y.Z-editor.zip` | The editor's checked bundle (`editor/`, with `bundle.json`), byte for byte the editor in the program: what `tools/build_android_editor.py --bundle` takes |
+| `HyperRig-X.Y.Z-Android.apk` | The Android app of the same version, signed; added to the draft after the workflow |
 | `provenance.json` | The commit, the inputs, the checksums of the firmware, the loader and the archives |
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
 
@@ -29,6 +32,45 @@ byte: that shows that nothing of the application was changed outside the option.
 same commit gives the same firmware and loader on Windows with WSL and on a fresh Linux clone.
 
 The program is not signed. The checksums say that a file is whole, not who made it.
+
+## The sealed firmware of 1.1.0
+
+The firmware of 1.1.0 has Bluetooth audio. Its Bluetooth parts (the Bluetooth libraries of JieLi's AC79 SDK
+V1.2.13, the SBC decoder, HyperRig's own code around them) and the way they are linked into the application are not
+in the repository yet. For this release the firmware was built outside it, and the release takes it as a sealed
+input, as it takes the editor's base:
+
+- [`release/mini-firmware.lock.json`](../release/mini-firmware.lock.json) pins the archive
+  `HyperRig-MINI-firmware-1.1.0-inputs-01.zip`, an asset of the draft release `build-inputs-mini-firmware-1.1.0`, by
+  its SHA-256 and by the SHA-256 of each file in it. `release/product.lock.json` names that lock under `firmware`.
+- [`tools/seal_mini_firmware.py`](../tools/seal_mini_firmware.py) made the archive from the built firmware and checks
+  it: the application area is this commit's packaging of the linked application, the RAM image is the one of the
+  link, the version and the build id are in the image, and no file names a path of the computer it was built on.
+  The record of a sealed firmware (`build-manifest.json`) names no file of its build; it has one digest over them.
+- `parts` checks the unpacked input again, against its pins and with the same checks, before anything uses it. It
+  still builds the firmware of the commit twice and compares the two, and the MINI v4 area still has to come out
+  byte for byte. That firmware has no Bluetooth audio and is not shipped. `parts.json` and `provenance.json` say
+  which firmware is in the release (`firmware_sealed`) and which was only built (`firmware_of_the_commit`).
+- The loader, the editor and the program are built from the commit as before, and the battery runs on the sealed
+  firmware. The checks model the application as this repository builds it, and a few of their rows do not hold on
+  the sealed firmware: [`tools/run_checks.py`](../tools/run_checks.py) names each with why (`SEALED_FIRMWARE`: two
+  rows of the Bluetooth controllers' check about Forget, the rows of the capture switch that compare the
+  engine's memory byte by byte, and the rows that compare the time Swell and the harmonizer take with what the
+  firmware counts for them, which they exceed by about one percent because that firmware's own code is compiled
+  for size). On a sealed firmware such a check holds only when it ran to its end and no other
+  row failed, and the run's summary lists the rows; on a firmware built here nothing is excused.
+
+So for 1.1.0 "the same commit gives the same firmware" holds for the firmware of the commit, not for the one that
+is shipped: that one is the same because it is pinned. When the Bluetooth parts are in the repository, the
+`firmware` entry leaves the lock and the firmware of a release is compiled from its commit again.
+
+To seal a built firmware (a folder with `hyperrig-mini.app-area.bin`, `build-manifest.json`, `app.bin`,
+`ram-image.bin` and `link/app.elf`), then attach the archive to a draft release and commit the lock:
+
+```
+python -B tools/seal_mini_firmware.py seal --firmware FOLDER --output build/sealed --asset NAME.zip --tag TAG
+python -B tools/seal_mini_firmware.py check --firmware build/sealed-firmware --version X.Y.Z
+```
 
 ## What it is made from
 
@@ -42,7 +84,9 @@ repository; `fetch` downloads it and checks it, and checks what is there already
 - the editor's base, sealed in `HyperRig-MINI-v4-inputs-02.zip`, an asset of the draft release
   `build-inputs-mini-v4-02` (by SHA-256, file by file:
   [`release/mini-v4-inputs.lock.json`](../release/mini-v4-inputs.lock.json));
-- Electron (by SHA-256, in `tools/build_desktop_editor.py`).
+- Electron (by SHA-256, in `tools/build_desktop_editor.py`);
+- for 1.1.0, the sealed firmware (by SHA-256, file by file:
+  [`release/mini-firmware.lock.json`](../release/mini-firmware.lock.json)).
 
 No stock firmware, device dump, preset or signing key is among them. The notices that go with the
 files are [`release/NOTICE.md`](../release/NOTICE.md) and the texts it names; the builder refuses a
@@ -59,7 +103,7 @@ On Windows, with WSL (Ubuntu) and its `gcc`, Node.js, and Microsoft Edge for the
 
 ```
 python -m pip install pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 numpy==2.4.2 websocket-client pytest
-python -B tools/build_product_release.py fetch --editor-base HyperRig-MINI-v4-inputs-02.zip
+python -B tools/build_product_release.py fetch --editor-base HyperRig-MINI-v4-inputs-02.zip --firmware HyperRig-MINI-firmware-1.1.0-inputs-01.zip
 python -B tools/build_product_release.py parts --version 0.3.0 --output build/release-parts
 python -B tools/build_product_release.py finish --version 0.3.0 --parts build/release-parts --output build/release-0.3.0 --tone3000-key FILE
 python -B tools/build_product_release.py verify --output build/release-0.3.0
@@ -149,7 +193,28 @@ needs M-VAVE's packages and runs here only. With **Attach the files to a draft r
 only those who may write to the repository see; a person looks at it and publishes it. A release
 or a draft of the same version that is there already is not touched.
 
+## The Android app of a release
+
+The app is built from the editor archive of the same release and signed with the existing key, which is on one
+computer and never in the workflow. So it is added to the draft the workflow made:
+
+1. Download the draft's files into a fresh folder under `build/` and run `verify` on it.
+2. Extract `HyperRig-X.Y.Z-editor.zip` and build the release app from its `editor/` folder, with the signing
+   variables set as for 1.0.0 ([External release signing](../app/android/README.md#external-release-signing)):
+   `python tools/build_android_editor.py --bundle PATH/editor --output build/android-release --release --tone3000-key FILE`.
+   [`app/android/release.json`](../app/android/release.json) has the version, the `versionCode`, which rises with
+   every app that is given out, and the editor's version, which is the release's.
+3. `python -B tools/build_product_release.py android --output build/DRAFT --apk build/android-release/HyperRig-X.Y.Z-release.apk --check build/android-release/apk-check.json`
+   checks that the app is of this version, was built from that folder's editor archive and is signed with the
+   certificate whose SHA-256 is in `release/product.lock.json`; then it adds `HyperRig-X.Y.Z-Android.apk` and writes
+   `provenance.json` and `SHA256SUMS` again.
+4. Upload the app and the two files that changed to the draft, look at it, and publish.
+
+Offline checks, emulator checks and a phone with a pedal are different things: record each as what it was.
+
 ## Android app-only 1.0.0
+
+This is how the app-only release of 1.0.0 was made, for firmware 0.9.0. From 1.1.0 the app follows the section above.
 
 The Android release is app version **1.0.0**, `versionCode` **1000001**, compatible with unchanged firmware **0.9.0**.
 [`app/android/release.json`](../app/android/release.json) controls the app version independently of the firmware `VERSION`.

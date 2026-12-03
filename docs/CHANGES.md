@@ -4,6 +4,28 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 1.1.0
+
+From this release on there is one HyperRig version: the firmware and the loader, the Windows program with the editor, and the
+Android app are released together.
+
+- **Bluetooth audio.** The pedal plays the music of a phone over Bluetooth, mixed with the guitar at its output: a backing
+  track without a cable. Hold A and B for three seconds and, within the minute, choose **HyperRig** with the headphones symbol
+  in the phone's Bluetooth settings. The phone's volume sets how loud the music is ([manual](MANUAL.md#bluetooth-audio)).
+- **Settings in six categories.** Sound, Controls, Connections, Presets, App & help and Maintenance, instead of one long
+  list. **Save to pedal** and the line that says what is unsaved stay in view in each ([manual](MANUAL.md#settings)).
+- **A second flash memory.** Some TANK-MINIs have another flash chip (ID `0x856014`), on which the installer stopped with
+  *This pedal is different*. The loader and the installer now know it. A chip they do not know is named with its ID, and
+  nothing is written to it ([issue 8](https://github.com/danmigdev/hyperrig/issues/8)). This is not confirmed on such a pedal yet.
+- **Android app 1.1.0** (`versionCode` 1010001): the editor over Bluetooth with this release's pages, for a pedal that has
+  HyperRig 1.1.0. As before it installs no firmware and plays no music ([Android guide](../app/android/README.md)).
+- **How this firmware is built.** Its Bluetooth parts and the way they are linked are not in the repository yet. The firmware of
+  this release was built outside it and is a sealed input of the release, pinned by its SHA-256; the loader, the editor and the
+  program are built from the commit ([building a release](RELEASE_BUILD.md#the-sealed-firmware-of-110)).
+
+Bluetooth audio was tried on one TANK-MINI with one Android phone: pairing, and music at the output. What was not tried is
+in the manual's [limits](MANUAL.md#limits).
+
 ## Android 1.0.0 (app-only)
 
 This entry covers the Android app (`versionCode` 1000001), compatible with unchanged pedal firmware 0.9.0.

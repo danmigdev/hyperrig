@@ -7,8 +7,13 @@
 ; capture_container_install: 0x02008586..0x020087cc, module capture-container (install)
 .type capture_container_install,@function
 capture_container_install:
+.if MINI_PRODUCT
+    goto hr_capture_enter  ; @goto.l
+hr_capture_entered:
+.else
     [--sp] = {rets, r15-r4}
     sp += -28
+.endif
     r7 = r3
     r4 = r2
     r5 = r1
@@ -120,9 +125,14 @@ L0200867c:
     call block_pool_maintain
     r6 = r0
     goto L020086a4
+.if MINI_PRODUCT
+L02008698:
+    goto hr_capture_fallback
+.else
 L02008698:
     r6 += -99
     goto L0200874c
+.endif
 L0200869c:
     r6 = -2
 L0200869e:
@@ -196,10 +206,16 @@ L02008740:
     call storage_coordination_gate
     r0 = 0
     call storage_control_activity
+.if MINI_PRODUCT
+L0200874c:
+    goto hr_capture_exit  ; @goto.l
+    nop
+.else
 L0200874c:
     r0 = r6
     sp += 28
     {pc, r15-r4} = [sp++]
+.endif
 L02008752:
     r0 = sp + 11
     r1 = sp + 4
@@ -225,8 +241,14 @@ L02008752:
 L02008792:
     r6 = -3
     goto L020086d8
+.if MINI_PRODUCT
+L02008796:
+    goto hr_capture_maybe_copy  ; @goto.l
+hr_capture_original_commit:
+.else
 L02008796:
     r0 = [r13+676]
+.endif
     if (r12 != r15) goto L020087ac
     if (r0 == 0) goto L020087ac
     call L0203d218  ; @call.xl

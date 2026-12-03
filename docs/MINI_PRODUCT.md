@@ -229,6 +229,12 @@ Nothing is written to the flash. A missing, damaged or foreign loader gives `STA
 - **A HyperRig that freezes:** the watchdog resets it, and the third start in a row that does not get
   healthy asks the ROM for the update mode (UltraRig's own guard, unchanged).
 - **The last resort:** any of the three switches held at power-on leads to the ROM's update mode.
+- **A RAM image that does not unpack:** the application's RAM code and data are stored compressed (DEFLATE)
+  behind its flash code, and the start unpacks them where it copied them before, checked by their length and
+  CRC-32 before any of it runs (`mini/product/unpack.c`). The link supplies the input bounds; a damaged stream
+  cannot enlarge them, and extra or missing bytes are refused. One that does not hold leads to the ROM's update mode.
+  This saves about 60 KB without changing the partition or reducing the heap. The sealed firmware of 1.1.0 stores its RAM
+  part the same way with LZMA instead (the decoder of the LZMA SDK); that start ran on one pedal.
 
 These are shown in the simulator. On a pedal the left switch was seen to lead to the update mode.
 
@@ -281,6 +287,7 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 | MIDI: every message both ways, the settings and how they are kept; your own messages; the USB device with both functions | `tools/check_mini_midi.py`, `check_mini_midi_map.py`, `check_mini_usb.py` |
 | The measure of loudness, what ends it, the gains that are stored | `tools/check_mini_loudness.py` |
 | The embedded capture, the guards of the start | `tools/check_mini_embedded_capture.py`, `check_mini_entry_guard.py`, `check_mini_boot_guard.py` |
+| The RAM image unpacked at the start, and damaged ones | `tools/check_mini_packed.py` |
 
 They run the built application in the pi32v2 simulator ([`tools/mini_sim.py`](../tools/mini_sim.py)),
 with the store of presets, Bluetooth and the link to the editor recorded instead of run. The sound,

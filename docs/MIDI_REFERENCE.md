@@ -10,7 +10,7 @@ program to read are in [`midi-reference.json`](midi-reference.json). How a playe
 ### Over the USB cable
 
 - A class-compliant USB MIDI 1.0 device: one port (one cable), in and out, beside the editor's serial port. No driver.
-- Off until it is turned on in the editor (**Settings**, **MIDI**, **On**); **Save to pedal** keeps it on. When it is turned
+- Off until it is turned on in the editor's MIDI settings (**On**); **Save to pedal** keeps it on. When it is turned
   on, the pedal leaves the computer for a moment and comes back with the MIDI port.
 - On a Windows computer the port shows as **Tank-M HyperRig**.
 - A computer, or a USB MIDI host (a box that hosts a USB device), reaches it. A controller plugged straight into the pedal's

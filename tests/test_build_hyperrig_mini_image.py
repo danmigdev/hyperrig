@@ -3,7 +3,9 @@ stock partition records verbatim, and refuses an application that does not fit. 
 are read from the linked application, every binding of the tree resolves, and a fixed address of the appended code at
 no binding is reported."""
 import json
+import random
 import struct
+import zlib
 import sys
 import tempfile
 import unittest
@@ -13,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'upstream/pi32v2-isa'))
-from build_hyperrig_mini_image import BASE, bindings_of, literal_loads, package, unbound_constants  # noqa: E402
+from build_hyperrig_mini_image import BASE, PACK_HEAD, PACK_METHODS, PACK_TAG, bindings_of, literal_loads, package, pack_ram, unlzss, unbound_constants  # noqa: E402
+from mini_loaded import as_loaded  # noqa: E402
 from hyperrig.jieli import unpack_app  # noqa: E402
 from pi32v2_form_asm import assemble  # noqa: E402
 
@@ -41,6 +44,45 @@ class Packaging(unittest.TestCase):
     def test_application_too_large_is_refused(self):
         with self.assertRaises(SystemExit):
             package(b'\0' * AREA['partition_bytes'], b'c', AREA)
+
+
+class PackedRam(unittest.TestCase):
+    def test_both_formats_round_trip_and_describe_the_image(self):
+        rng = random.Random(1130)
+        for raw in (b'', b'x', b'A' * 513, bytes(range(256)) * 20, rng.randbytes(4097)):
+            for method, code in PACK_METHODS.items():
+                with self.subTest(method=method, size=len(raw)):
+                    stream = pack_ram(raw, method)
+                    tag, got, size, length, crc = struct.unpack('<IB3xIII', stream[:PACK_HEAD])
+                    self.assertEqual((tag, got, size, length, crc),
+                                     (PACK_TAG, code, len(raw), len(stream) - PACK_HEAD, zlib.crc32(raw)))
+                    data = stream[PACK_HEAD:]
+                    if method == 'deflate':
+                        self.assertEqual(zlib.decompress(data, -15), raw)
+                    else:
+                        self.assertEqual(unlzss(data, size), (raw, len(data)))
+
+    def test_legacy_harness_load_is_unchanged(self):
+        manifest = {'application_layout': {'ram_image_load': '0x02001000', 'ram_image_size': 3}}
+        app, layout = as_loaded('unused', manifest, b'legacy')
+        self.assertEqual((app, layout), (b'legacy', manifest['application_layout']))
+        self.assertIsNot(layout, manifest['application_layout'])
+
+    def test_packed_harness_requires_the_matching_plain_image(self):
+        raw = b'plain RAM image'
+        manifest = {'application_layout': {'ram_image_load': '0x05000000', 'ram_image_size': len(raw)},
+                    'ram_pack': {'image_bytes': len(raw), 'image_crc32': hex(zlib.crc32(raw))}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'ram-image.bin'
+            path.write_bytes(raw)
+            app, layout = as_loaded(directory, manifest, b'flash')
+            self.assertEqual(app, b'flash\0\0\0' + raw)
+            self.assertEqual(layout['ram_image_load'], f'0x{BASE + 8:08x}')
+            self.assertEqual(manifest['application_layout']['ram_image_load'], '0x05000000')
+            for wrong in (raw[:-1], b'x' + raw[1:]):
+                path.write_bytes(wrong)
+                with self.assertRaisesRegex(ValueError, 'does not match'):
+                    as_loaded(directory, manifest, b'flash')
 
 
 class Bindings(unittest.TestCase):

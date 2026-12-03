@@ -138,6 +138,14 @@ def build(source, out, target='g', symbols=None, fallbacks=None, placeholder=Non
     for name in UNITS:
         (out / f'{name}.o').write_bytes(assemble(source / f'{name}.s', target, fallbacks, options))
     shutil.copyfile(source / 'app.ld', out / 'app.ld')
+    iis_layout = source / 'mini/product/iis_dma.ld'
+    if target == 'mini' and 'MINI_PRODUCT' in options and iis_layout.is_file():
+        script = out / 'app.ld'
+        original = script.read_text(encoding='ascii')
+        ceiling = 'ultrarig_heap_end = 0x01c7fba0;'
+        if original.count(ceiling) != 1:
+            raise ValueError('The MINI product layout must specify one physical heap ceiling')
+        script.write_text(original.replace(ceiling, iis_layout.read_text(encoding='ascii')), encoding='ascii')
     symbols = dict(symbols or {})
     if placeholder is not None:
         symbols.update({name: placeholder for name in outside_names(out) if name not in symbols})

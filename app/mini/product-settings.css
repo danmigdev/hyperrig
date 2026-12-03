@@ -1,0 +1,20 @@
+/* Keep navigation and saving within reach while the chosen settings scroll. */
+#settings .hrsettings-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; flex: none;
+  position: sticky; top: -16px; z-index: 2; padding: 12px 0; background: var(--panel); }
+#settings .hrsettings-choice { min-width: 0; min-height: 44px; padding: 6px 4px; border: 1px solid var(--line2);
+  border-radius: var(--hr-r); background: var(--bg2); color: var(--dim); font: 600 14px/1.2 var(--ft); cursor: pointer; }
+#settings .hrsettings-choice:hover { color: var(--text); border-color: var(--rig); }
+#settings .hrsettings-choice[aria-pressed="true"] { color: var(--rig); border-color: var(--rig); background: var(--panel2); }
+#settings .hrsettings-choice:focus-visible { outline: 2px solid var(--rig); outline-offset: 2px; }
+#settings .hrsettings-off { display: none !important; }
+#settings .hrall { margin-top: 0; }
+#settings .hrsettings-empty { color: var(--dim); font-size: 14px; line-height: 1.5; }
+#settings .hrsettings-empty[hidden] { display: none; }
+#settings .dfoot { position: sticky; bottom: -16px; z-index: 3; flex: none; flex-wrap: wrap; margin-bottom: -16px;
+  padding: 12px 0 16px; background: var(--panel); gap: 10px; }
+#settings .dfoot .gdnote { color: var(--amber); font-size: 14px; }
+#settings .dbox > section { flex-shrink: 0; }
+body.ph #settings section:has(#kbdShort) { display: none; }
+@media (max-width: 380px) {
+  #settings .hrsettings-choice { font-size: 13px; }
+}

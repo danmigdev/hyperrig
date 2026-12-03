@@ -5,20 +5,30 @@ assembler of pi32v2-isa, the tools of m-bootloader, the editor's base (sealed, r
 tools/build_desktop_editor.py. The firmware is built twice and must be the same; with the product option off it must be the MINI v4
 area, byte for byte. The tree must be clean and firmware/ultrarig/mini/product/VERSION must be the version that is asked for.
 
+A release whose lock has "firmware" ships a sealed firmware instead (release/mini-firmware.lock.json, made and checked by
+tools/seal_mini_firmware.py): one built outside the repository, pinned by its SHA-256 and by that of each of its files. 1.1.0 is the
+first: its Bluetooth parts are not in the repository yet. The firmware of the commit is then still built twice and compared, and
+the MINI v4 area still has to come out byte for byte, but what goes into the program and the archives is the sealed one, after
+parts has checked it against its pins and against this commit's own packaging.
+
 Usage, from the repository root:
-    python -B tools/build_product_release.py fetch [--editor-base HyperRig-MINI-v4-inputs-02.zip]
+    python -B tools/build_product_release.py fetch [--editor-base HyperRig-MINI-v4-inputs-02.zip] [--firmware SEALED.zip]
     python -B tools/build_product_release.py parts --version X.Y.Z --output build/release-parts      (Linux, or Windows with WSL)
     python -B tools/build_product_release.py finish --version X.Y.Z --parts build/release-parts --output build/release-X.Y.Z
         [--tone3000-key FILE]                                                                         (Windows: the program's file)
     python -B tools/build_product_release.py verify --output build/release-X.Y.Z
     python -B tools/build_product_release.py draft --output build/release-X.Y.Z                      (the workflow only: GitHub)
-fetch downloads what is missing and checks it; a part that is there is checked too. The editor's base comes from --editor-base, or with
-GitHub's gh from the draft release that keeps it. finish makes
+    python -B tools/build_product_release.py android --output build/release-X.Y.Z --apk FILE --check apk-check.json
+fetch downloads what is missing and checks it; a part that is there is checked too. The editor's base comes from --editor-base, and a
+sealed firmware from --firmware, or with GitHub's gh from the draft release that keeps each. finish makes
     HyperRig-X.Y.Z-Windows-x64.zip   the program: editor, installer, firmware and loader in it, with HyperRig's platform on Patchstorage
     HyperRig-X.Y.Z-firmware.zip      the firmware and the loader by themselves, with their records and licences
     HyperRig-X.Y.Z-editor.zip        the editor's checked bundle, the one in the program: what tools/build_android_editor.py takes
     provenance.json, SHA256SUMS, NOTES.md
 draft puts them into a draft release of GitHub, which nobody sees until a person publishes it, and runs only in the workflow.
+android adds the signed Android app of the same version to a folder of those files (HyperRig-X.Y.Z-Android.apk), after checking
+that it was built from that folder's editor archive, and writes the record and the checksums again. The app is signed on the
+computer that holds its key, never in the workflow, so this runs there, on the files of the draft.
 """
 from __future__ import annotations
 
@@ -142,6 +152,27 @@ def fetch_editor_base(lock, archive):
     return 'as sealed'
 
 
+def fetch_firmware(lock, archive):
+    """The sealed firmware of a release that ships one, unpacked where parts looks for it; every file as its pin has it."""
+    pin, target = lock['firmware'], ROOT / lock['firmware']['directory']
+    seal = json.loads((ROOT / pin['lock']).read_bytes())
+    if not target.is_dir():
+        if not archive:                                   # an asset of a draft release, as the editor's base is
+            holder = ROOT / 'build/release-inputs'
+            if not (holder / seal['asset']).is_file():
+                holder.mkdir(parents=True, exist_ok=True)
+                run('gh', 'release', 'download', seal['tag'], '--repo', seal['repository'], '--pattern', seal['asset'], '--dir', holder)
+            archive = holder / seal['asset']
+        for name, raw in sealed_files(Path(archive).read_bytes(), seal, pin['prefix']).items():
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+    for name, wanted in seal['files'].items():
+        raw = (target / name[len(pin['prefix']):]).read_bytes()
+        require(len(raw) == wanted['bytes'] and sha(raw) == wanted['sha256'], f'{name} of the sealed firmware differs')
+    return 'as sealed'
+
+
 def fetch_electron():
     from tools import build_desktop_editor as desktop
     pin = desktop.ELECTRON['win32-x64']
@@ -153,12 +184,14 @@ def fetch_electron():
     return desktop.ELECTRON['version']
 
 
-def fetch(editor_base=None, electron=True, base=True):
+def fetch(editor_base=None, electron=True, base=True, firmware=None, sealed=True):
     lock = json.loads(LOCK.read_bytes())
     out = {'toolchain': fetch_toolchain(lock)}
     out.update({path: fetch_repository(path, pin) for path, pin in lock['repositories'].items()})
     if base:                                              # the checks of the firmware and the loader do without it
         out['editor_base'] = fetch_editor_base(lock, editor_base)
+    if sealed and 'firmware' in lock:                     # only parts needs it: what follows takes the firmware from the parts
+        out['firmware'] = fetch_firmware(lock, firmware)
     if electron:
         out['electron'] = fetch_electron()
     return out
@@ -192,24 +225,54 @@ def area_of(directory):
     return image, record
 
 
+def take_sealed(pin, version, target):
+    """The sealed firmware, as fetch left it, put where the firmware of the parts is: each file as its pin has it, and the whole
+    as tools/seal_mini_firmware.py checks it. Returns what the parts record of it."""
+    from tools import seal_mini_firmware as seals
+    held, seal = ROOT / pin['directory'], json.loads((ROOT / pin['lock']).read_bytes())
+    require(held.is_dir(), 'the sealed firmware is not here: fetch gets it')
+    files = seals.read(held)
+    require({pin['prefix'] + name for name in files} == set(seal['files']), 'the sealed firmware has other files than its lock')
+    for name, raw in files.items():
+        wanted = seal['files'][pin['prefix'] + name]
+        require(len(raw) == wanted['bytes'] and sha(raw) == wanted['sha256'], f'{name} of the sealed firmware differs')
+    found = seals.check(files, version)
+    require(found['product'] == seal['product'] and found['area_sha256'] == seal['area_sha256'], 'the sealed firmware is not the one of its lock')
+    for name, raw in files.items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    return {'asset': seal['asset'], 'tag': seal['tag'], 'sha256': seal['sha256'], 'files_of_the_build': found['files_of_the_build'],
+            'files_sha256': found['files_sha256']}
+
+
 def parts(version, output):
     commit, out = source(version), fresh(output)
     rel = out.relative_to(ROOT).as_posix()
-    for name, option in (('firmware', ['--product']), ('firmware-again', ['--product']), ('v4', ['--expect', V4_AREA])):
+    lock = json.loads(LOCK.read_bytes())
+    sealed = lock.get('firmware')
+    built = 'firmware-of-the-commit' if sealed else 'firmware'          # with a sealed firmware the commit's own is built and compared, not shipped
+    for name, option in ((built, ['--product']), (built + '-again', ['--product']), ('v4', ['--expect', V4_AREA])):
         tool('build_hyperrig_mini_image', '--output', f'{rel}/{name}', *option)
-    (image, record), (again, _) = area_of(out / 'firmware'), area_of(out / 'firmware-again')
+    (image, record), (again, _) = area_of(out / built), area_of(out / (built + '-again'))
     require(image == again, 'the firmware is not the same when it is built again')
     require(record['product']['version'] == version, 'the firmware is another version')
+    more = {}
+    if sealed:
+        more = {'firmware_sealed': take_sealed(sealed, version, out / 'firmware'),
+                'firmware_of_the_commit': {'area_sha256': record['area_sha256'], 'build_id': record['product']['build_id'], 'shipped': False}}
+        image, record = area_of(out / 'firmware')
     tool('build_mini_stage', '--output', f'{rel}/loader')
     tool('build_mini_stage', '--output', f'{rel}/loader-again')
     loader = json.loads((out / 'loader/report.json').read_bytes())
     require(loader['package_sha256'] == json.loads((out / 'loader-again/report.json').read_bytes())['package_sha256'], 'the loader is not the same when it is built again')
     tool('build_mini_dev_editor', '--output', f'{rel}/editor', '--area', f'{rel}/firmware')
-    for name in ('firmware-again', 'loader-again', 'v4'):
+    for name in (built + '-again', 'loader-again', 'v4', *([built] if sealed else [])):
         shutil.rmtree(out / name)
     about = {'schema': 1, 'kind': 'hyperrig-release-parts', 'version': version, 'commit': commit, 'firmware': record['product'], 'area_sha256': record['area_sha256'],
-             'loader': loader['build'], 'loader_package_sha256': loader['package_sha256'], 'built_twice': ['firmware', 'loader'], 'v4_area_without_the_option': V4_AREA,
-             'inputs': json.loads(LOCK.read_bytes()), 'device_io': False}
+             'loader': loader['build'], 'loader_package_sha256': loader['package_sha256'],
+             'built_twice': ['firmware of the commit' if sealed else 'firmware', 'loader'], 'v4_area_without_the_option': V4_AREA,
+             'inputs': lock, 'device_io': False, **more}
     (out / 'parts.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
     return about
 
@@ -227,8 +290,8 @@ FIRMWARE_README = '''HyperRig {version}: the firmware and the loader of the M-VA
 Most people want the program instead, HyperRig-{version}-Windows-x64.zip: it puts this firmware on the
 pedal, saves what is on it first, and brings the original back.
 
-firmware/hyperrig-mini.app-area.bin   the application area, 0x4000 to 0x82000 of the flash
-firmware/build-manifest.json          how it was built: sources, tools, addresses
+firmware/hyperrig-mini.app-area.bin   the application area, 0x4000 to 0x{end:x} of the flash
+firmware/build-manifest.json          {record}
 loader/stage-package.bin              the loader as the original firmware takes it
 loader/report.json                    how it was built
 licenses/                             the notices and licences; noncommercial use only
@@ -266,19 +329,29 @@ def linked(text, docs):
     return re.sub(r'\]\((?![a-z][a-z0-9+.-]*:|#|/|\.\./)([^)\s]+)\)', lambda m: f']({docs}/docs/{m.group(1)})', text)
 
 
+def android_release(version):
+    """The Android app's release when it is this version's: one release then has the program and the app together."""
+    info = json.loads((ROOT / 'app/android/release.json').read_bytes())
+    return info if info['version'] == version else None
+
+
 def notes(about):
     version, docs = about['version'], f"https://github.com/danmigdev/hyperrig/blob/v{about['version']}"
-    return ('Firmware, editor and installer for the **M-VAVE TANK-MINI**.\n\n'
+    app = android_release(version)
+    return (f"Firmware, editor and installer for the **M-VAVE TANK-MINI**{', and the editor for Android' if app else ''}.\n\n"
             f'**New in {version}**\n\n{linked(changes(version), docs)}\n\n'
             f'**To install it** you need a TANK-MINI with the original firmware **011** and a Windows PC. Download `HyperRig-{version}-Windows-x64.zip`, extract the whole of it, '
             f'start `HyperRig.exe` and follow the [installation guide]({docs}/INSTALLATION.md). Then the [manual]({docs}/docs/MANUAL.md); what is not there and what was not tried is in '
             f'its [limits]({docs}/docs/MANUAL.md#limits).\n\n'
             f'**To update** a pedal that has an older HyperRig, start the new program and connect the pedal: it offers **Update now**, and your presets stay '
             f'([how]({docs}/INSTALLATION.md#update)).\n\n'
-            'Installing it replaces the firmware of the pedal, at your own risk and without any warranty. The whole pedal is saved on your computer first, and the original comes back from that '
+            + (f'**On Android,** `HyperRig-{version}-Android.apk` is the editor over Bluetooth for a pedal that has HyperRig {version}: it installs no firmware and plays no music '
+               f'([Android guide]({docs}/app/android/README.md)). Update the pedal with the Windows program first.\n\n' if app else '')
+            + 'Installing it replaces the firmware of the pedal, at your own risk and without any warranty. The whole pedal is saved on your computer first, and the original comes back from that '
             'copy. It was tried on one TANK-MINI. The program is not signed: Windows may ask before it starts.\n\n'
-            f'- `HyperRig-{version}-Windows-x64.zip`: the program: editor, installer, firmware.\n'
-            f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
+            + f'- `HyperRig-{version}-Windows-x64.zip`: the program: editor, installer, firmware.\n'
+            + (f'- `HyperRig-{version}-Android.apk`: the editor for Android, signed.\n' if app else '')
+            + f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
             f'- `HyperRig-{version}-editor.zip`: the editor\'s files, as in the program, to build the Android editor from; most people do not need it.\n'
             '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
             f"Noncommercial use only: [licence]({docs}/LICENSE.md), [notice]({docs}/release/NOTICE.md). Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
@@ -299,7 +372,10 @@ def finish(version, parts_dir, output, key=None):
     program = {f'HyperRig/{p.relative_to(folder).as_posix()}': p.read_bytes() for p in folder.rglob('*') if p.is_file()}
     archive(out / f'HyperRig-{version}-Windows-x64.zip', program)
     inner = made / 'editor/editor'
-    files = {'README.txt': FIRMWARE_README.format(version=version, build=record['product']['build_id'], commit=commit).replace('\n', '\r\n').encode(),
+    how = ('its record: checksums and addresses (built outside the repository, sealed)' if about.get('firmware_sealed')
+           else 'how it was built: sources, tools, addresses')
+    files = {'README.txt': FIRMWARE_README.format(version=version, build=record['product']['build_id'], commit=commit, end=0x4000 + len(image),
+                                                  record=how).replace('\n', '\r\n').encode(),
              'firmware/hyperrig-mini.app-area.bin': image, 'firmware/build-manifest.json': (made / 'firmware/build-manifest.json').read_bytes(),
              **{f'loader/{n}': (made / 'loader' / n).read_bytes() for n in ('stage-package.bin', 'report.json')},
              **{f'licenses/{n}': (ROOT / p).read_bytes() for n, p in LICENSES.items()},
@@ -346,6 +422,12 @@ def verify(output):
         require('HyperRig/licenses/NOTICE.md' in names and 'licenses/NOTICE.md' in f.namelist(), 'the notice is missing')
         with zipfile.ZipFile(out / f"HyperRig-{about['version']}-editor.zip") as e:
             editor_bundle(e, about, z)
+    apps = [n for n in attached(out) if n.lower().endswith('.apk')]
+    app = about.get('android')
+    require(apps == ([app['file']] if app else []), 'an Android app that the record does not have')
+    if app:
+        require(app['file'] == f"HyperRig-{about['version']}-Android.apk" and sums[app['file']] == app['apk_sha256'] == about['artifacts'][app['file']]['sha256'],
+                'the Android app is not the one of the record')
     return {'result': 'pass', 'version': about['version'], 'commit': about['commit'], 'firmware': about['firmware'], 'artifacts': about['artifacts'], 'device_io': False}
 
 
@@ -364,6 +446,39 @@ def editor_bundle(e, about, program):
     pages = {n[len(web):]: d for n, d in meta['files'].items() if n.startswith(web)}
     shipped = {n[len(inside):]: sha(program.read(n)) for n in program.namelist() if n.startswith(inside) and not n.endswith('/')}
     require(pages and pages == shipped, 'the editor archive is not the editor of the program')
+
+
+def android(output, apk, check):
+    """Add the signed Android app of this version to a folder of a release's files: the app tools/build_android_editor.py built
+    and checked (its apk-check.json) from this folder's editor archive, signed with the certificate the lock names. The record
+    and the checksums are written again, and the folder verified as before."""
+    out = (ROOT / output).resolve()
+    verify(output)
+    about = json.loads((out / 'provenance.json').read_bytes())
+    require('android' not in about, 'this folder has its Android app already')
+    version, pin = about['version'], json.loads(LOCK.read_bytes()).get('android') or {}
+    release, info, raw = android_release(version), json.loads(Path(check).read_bytes()), Path(apk).read_bytes()
+    require(release and release['editor_version'] == version, "app/android/release.json is not this version's")
+    require(info.get('result') == 'pass' and info.get('build_type') == 'release' and info.get('apk_sha256') == sha(raw), 'the app is not the one of its check')
+    require(info.get('app_version') == version and info.get('version_code') == release['version_code'], 'the app is another version')
+    require(pin.get('certificate_sha256') and info.get('release_signer_sha256') == pin['certificate_sha256'], 'the app is not signed with the certificate of the lock')
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        embedded = z.read('assets/public/android-build.json')
+    built = json.loads(embedded)
+    with zipfile.ZipFile(out / f'HyperRig-{version}-editor.zip') as e:
+        bundle = e.read('editor/bundle.json')
+    require(sha(embedded) == info.get('provenance_sha256') and built.get('source_bundle_sha256') == sha(bundle) and built.get('area_sha256') == about['area_sha256']
+            and built.get('firmware') == about['firmware'], "the app was not built from this release's editor archive")
+    name = f'HyperRig-{version}-Android.apk'
+    (out / name).write_bytes(raw)
+    about['android'] = {'file': name, 'apk_sha256': sha(raw), 'bytes': len(raw), 'application_id': built.get('application_id'), 'version_code': info['version_code'],
+                        'certificate_sha256': info['release_signer_sha256'], 'embedded_record_sha256': info['provenance_sha256'], 'editor_bundle_sha256': sha(bundle),
+                        'tone3000': bool(info.get('tone3000_enabled')), 'patchstorage': bool(info.get('patchstorage_enabled')), 'signed_in_the_workflow': False,
+                        'device_tested': False}
+    about['artifacts'][name] = {'sha256': sha(raw), 'bytes': len(raw)}
+    (out / 'provenance.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
+    (out / 'SHA256SUMS').write_bytes(''.join(f'{sha((out / n).read_bytes())}  {n}\n' for n in attached(out)).encode())
+    return {**verify(output), 'android': about['android']}
 
 
 def draft(output):
@@ -385,9 +500,11 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     one = commands.add_parser('fetch')
     one.add_argument('--editor-base', type=Path)
+    one.add_argument('--firmware', type=Path, help='the archive of the sealed firmware, when the release ships one')
     one.add_argument('--no-electron', action='store_true')
     one.add_argument('--no-editor-base', action='store_true', help="without the editor's sealed base: enough for the checks of the firmware")
-    for name in ('parts', 'finish', 'verify', 'draft'):
+    one.add_argument('--no-firmware', action='store_true', help='without the sealed firmware: what follows parts takes the firmware from the parts')
+    for name in ('parts', 'finish', 'verify', 'draft', 'android'):
         one = commands.add_parser(name)
         one.add_argument('--output', type=Path, required=True)
         if name in ('parts', 'finish'):
@@ -395,10 +512,15 @@ def main(argv=None):
         if name == 'finish':
             one.add_argument('--parts', type=Path, required=True)
             one.add_argument('--tone3000-key', type=Path)
+        if name == 'android':
+            one.add_argument('--apk', type=Path, required=True)
+            one.add_argument('--check', type=Path, required=True, help="the apk-check.json of tools/build_android_editor.py's release build")
     args = parser.parse_args(argv)
     try:
         if args.command == 'fetch':
-            result = fetch(args.editor_base, not args.no_electron, not args.no_editor_base)
+            result = fetch(args.editor_base, not args.no_electron, not args.no_editor_base, args.firmware, not args.no_firmware)
+        elif args.command == 'android':
+            result = android(args.output, args.apk, args.check)
         elif args.command == 'parts':
             result = parts(args.version, args.output)
         elif args.command == 'finish':

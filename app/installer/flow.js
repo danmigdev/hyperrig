@@ -15,6 +15,7 @@
 (function (root) {
   const node = typeof module === "object" && module.exports;
   const F = node ? require("./flash.js") : root.HrFlash, P = node ? require("./pedal.js") : root.HrPedal, V = node ? require("./views.js") : root.HrViews;
+  const W = node ? require("./wire.js") : root.HrWire;
   const KNOWN_STOCK = ["011"];       // what an installation was seen to work from, on a pedal
   /* Windows calls the stock firmware's port USB-Midi, and M-VAVE's updater's as well: who is there is found out by asking. */
   const LOADER_PORT = /^HyperRig Update/i, MAYBE = /TANK|HyperRig|USB[- ]?(?:MIDI|Audio)|ota-|MIDI function/i;
@@ -26,10 +27,10 @@
   const WIDE_FROM = "0.6.0-dev.1";
   /* -1 when version a of HyperRig comes before b, 1 after, 0 the same, null when one of them is not a version. */
   function order(a, b) {
-    const of = v => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-(?:dev|beta)\.(\d+))?$/.exec(String(v)); return m && [+m[1], +m[2], +m[3], m[4] === undefined ? Infinity : +m[4]]; };
+    const of = v => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-(dev|beta|rc)\.(\d+))?$/.exec(String(v)); return m && [+m[1], +m[2], +m[3], !m[4] ? 2 : m[4] === "rc" ? 1 : 0, +(m[5] || 0)]; };
     const x = of(a), y = of(b);
     if (!x || !y) return null;
-    for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
     return 0;
   }
   class Trouble extends Error { constructor(kind, text) { super(text || kind); this.kind = kind; } }
@@ -181,6 +182,14 @@
         result = await this.inLoader(id, (loader, hello) => this.work("upgrade", loader, hello), { job: "upgrade" });
         if (result && result.through) throw new Trouble("failed", "the pedal did not take the new loader");
       }
+      if (result && result.expansionUnit) {
+        await this.gone(id);
+        // A directory-only write leaves a bootable application. The reset can boot it.
+        const next = await this.appears(x => x.what === "loader" || x.what === "stock" || x.what === "hyperrig", this.times.loader);
+        id = await this.enter(next, p);
+        result = await this.inLoader(id, (loader, hello) => this.work("install", loader, hello, result.expansionUnit));
+        if (result && result.expansionUnit) throw new Trouble("failed", "the expanded directory was not committed");
+      }
       return result;
     }
     /* Into the loader, from wherever the pedal is. */
@@ -283,16 +292,17 @@
     }
 
     /* What stops before anything was changed leaves the pedal to its firmware again. */
-    async work(job, loader, hello) {
-      try { return await this.carryOut(job, loader, hello); } catch (e) {
+    async work(job, loader, hello, expectedUnit) {
+      try { return await this.carryOut(job, loader, hello, expectedUnit); } catch (e) {
         if (!this.changed && hello.whole) await loader.leave(1).catch(() => {});
         throw e;
       }
     }
-    async carryOut(job, loader, hello) {
+    async carryOut(job, loader, hello, expectedUnit) {
       this.log("loader: " + JSON.stringify(hello));
       let now = await loader.readAll(this.progress(job, "save", 0.06, 0.4));
       const unit = await this.unitName(F.UNIT_PARTS.map(([a, n]) => now.subarray(a, a + n)));
+      if (expectedUnit && unit !== expectedUnit) throw new Trouble("backup", "a different pedal appeared after the directory update");
       const is = F.describe(now), note = await this.env.store.note(unit), interrupted = note && note.state === "writing" ? note : null;
       if (job === "install" && note && note.job === "upgrade" && note.state !== "written") job = "upgrade";        // it goes on
       this.log(`unit ${unit}: ${is.kind} ${is.version || ""}, whole ${is.whole}, VM at ${is.layout && is.layout.vm.toString(16)}, note ${note && note.state}`);
@@ -312,8 +322,42 @@
       /* what the flash shall hold; how far the loader writes the application */
       const wide = hello.window !== null && hello.window !== undefined;
       let target, version, end = F.APP_END;
+      let expansion = note && note.expansion;
       if (job === "install" || job === "upgrade") {
+        const configuredEnd = this.assets.appExpansionEnd;
+        if (!expansion && configuredEnd && is.layout && F.imageEnd(this.assets.image) > is.layout.vm) {
+          if (!wide || is.kind !== "stock" || !is.whole || !kept)
+            throw new Trouble("layout", "expansion requires a compatible loader and a complete stock backup");
+          expansion = { backup: kept, originalEnd: is.layout.vm, expandedEnd: configuredEnd, phase: "directory" };
+        }
         let head = is.layout ? now.subarray(F.APP, F.APP + F.SECTOR) : null;
+        if (expansion) {
+          if (!wide) throw new Trouble("layout", "this loader cannot use the recorded expansion");
+          const original = await this.loadBackup(unit, expansion.backup);
+          if (!original) throw new Trouble("backup", "the backup recorded for the expansion is missing or damaged");
+          const prepared = F.expandApplicationTarget(original, expansion.originalEnd, expansion.expandedEnd);
+          const preparedHead = prepared.subarray(F.APP, F.APP + F.SECTOR);
+          /* Check the new image before the directory write. */
+          F.areaFor(this.assets.image, preparedHead);
+          if (expansion.phase === "directory") {
+            if (is.layout && is.layout.vm !== expansion.originalEnd && is.layout.vm !== expansion.expandedEnd)
+              throw new Trouble("layout", "the current directory does not match the recorded expansion");
+            if (!W.same(now.subarray(F.APP + F.SECTOR, expansion.expandedEnd),
+                        original.subarray(F.APP + F.SECTOR, expansion.expandedEnd)))
+              throw new Trouble("backup", "the original application changed during the directory update");
+            const directory = now.slice();
+            directory.set(preparedHead, F.APP);
+            await this.writeAll("install", unit, loader, now, directory, expansion.originalEnd, is,
+              { backup: expansion.backup, expansion }, "Preparing the application partition");
+            expansion = { ...expansion, phase: "payload" };
+            await this.env.store.keep(unit, { job: "install", state: "writing", backup: expansion.backup, expansion });
+            await loader.leave(3);
+            return { expansionUnit: unit };
+          }
+          if (expansion.phase !== "payload" || is.layout && is.layout.vm !== expansion.expandedEnd)
+            throw new Trouble("layout", "the recorded application expansion is not ready");
+          if (!head) head = preparedHead;
+        }
         for (const b of head ? [] : [interrupted && interrupted.backup, ...backups.filter(x => x.kind === "stock" || x.kind === "hyperrig").map(x => x.name)].filter(Boolean)) {
           const old = await this.loadBackup(unit, b);
           if (old && F.describe(old).layout) { head = old.subarray(F.APP, F.APP + F.SECTOR); break; }
@@ -331,14 +375,24 @@
           job = "upgrade";
         }
       } else {
-        const original = (await this.env.store.backups(unit)).filter(b => b.kind === "stock").sort((a, b) => a.time > b.time ? -1 : 1)[0], old = original && await this.loadBackup(unit, original.name);
-        if (!old) throw new Trouble("backup", "no stock backup of this pedal");
-        if (wide) end = F.describe(old).layout.vm;
-        target = F.restoreTarget(now, old, end);
-        version = F.describe(old).version;
+        if (expansion) {
+          if (!wide) throw new Trouble("layout", "this loader cannot restore the recorded expansion");
+          const original = await this.loadBackup(unit, expansion.backup);
+          if (!original) throw new Trouble("backup", "the backup recorded for the expansion is missing or damaged");
+          end = expansion.expandedEnd;
+          target = F.restoreExpandedTarget(now, original, expansion.originalEnd, end);
+          if (is.layout && is.layout.vm === expansion.originalEnd) end = expansion.originalEnd;
+          version = F.describe(original).version;
+        } else {
+          const original = (await this.env.store.backups(unit)).filter(b => b.kind === "stock").sort((a, b) => a.time > b.time ? -1 : 1)[0], old = original && await this.loadBackup(unit, original.name);
+          if (!old) throw new Trouble("backup", "no stock backup of this pedal");
+          if (wide) end = F.describe(old).layout.vm;
+          target = F.restoreTarget(now, old, end);
+          version = F.describe(old).version;
+        }
       }
-      await this.writeAll(job, unit, loader, now, target, end, is, { backup: job === "upgrade" ? note.backup : kept || interrupted && interrupted.backup || null, version, loader: hello.build });
-      await this.env.store.keep(unit, { job, state: "written", version, time: new Date(this.env.now()).toISOString() }).catch(() => {});
+      await this.writeAll(job, unit, loader, now, target, end, is, { backup: expansion && job === "restore" ? expansion.backup : job === "upgrade" ? note.backup : kept || interrupted && interrupted.backup || null, version, loader: hello.build, ...(expansion ? { expansion } : {}) });
+      await this.env.store.keep(unit, { job, state: "written", version, ...(expansion && job !== "restore" ? { expansion } : {}), time: new Date(this.env.now()).toISOString() }).catch(() => {});
       this.changed = false;
       this.progress(job, "check", 0.88, 1, "Starting your pedal")(0.7);
       await loader.leave(1);

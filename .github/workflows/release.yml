@@ -1,6 +1,9 @@
 name: Build release artifacts
 
 # Builds a release of HyperRig for the TANK-MINI from a commit of main: firmware and loader from source, editor, desktop program.
+# A release whose lock names a sealed firmware (release/product.lock.json: 1.1.0) ships that one, fetched and checked by the job
+# parts; the firmware of the commit is built and compared there all the same. The Android app is not built here: it is signed
+# where its key is and added to the draft afterwards.
 # Started by hand only. It never publishes: at most it prepares a draft release, for a person to look at and publish, and only
 # when every check of the release ran here and held (jobs checks and checks-program).
 # docs/RELEASE_BUILD.md
@@ -58,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/build_product_release.py fetch --no-electron
-      - name: Build the firmware and the loader, twice, and the editor
+      - name: Build the firmware and the loader, twice, take the sealed firmware when there is one, and build the editor
         run: python tools/build_product_release.py parts --version "$RELEASE_VERSION" --output build/release-parts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -69,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: editor-base
-          path: build/release-inputs/*.zip
+          path: build/release-inputs/HyperRig-MINI-v4-inputs-02.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -96,7 +99,7 @@ jobs:
       - name: Install the pinned packages
         run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26
       - name: Fetch the pinned inputs
-        run: python tools/build_product_release.py fetch --editor-base build/inputs/HyperRig-MINI-v4-inputs-02.zip
+        run: python tools/build_product_release.py fetch --editor-base build/inputs/HyperRig-MINI-v4-inputs-02.zip --no-firmware
       - name: Build the program and the archives
         shell: bash
         env:
@@ -136,7 +139,7 @@ jobs:
       - name: Install the pinned packages
         run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 pytest==9.1.1 numpy==2.4.2
       - name: Fetch the pinned inputs (the simulator of pi32v2-isa, the tools of m-bootloader)
-        run: python tools/build_product_release.py fetch --no-electron --no-editor-base
+        run: python tools/build_product_release.py fetch --no-electron --no-editor-base --no-firmware
       - name: The checks of the firmware and the loader, and the tests
         run: >-
           python -B tools/run_checks.py --fresh --no-trace --firmware build/release-parts/firmware --loader build/release-parts/loader
@@ -178,7 +181,7 @@ jobs:
       - name: Install the pinned packages
         run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 websocket-client==1.9.0
       - name: Fetch the pinned inputs
-        run: python tools/build_product_release.py fetch --editor-base build/inputs/HyperRig-MINI-v4-inputs-02.zip
+        run: python tools/build_product_release.py fetch --editor-base build/inputs/HyperRig-MINI-v4-inputs-02.zip --no-firmware
       - name: The page check, the program built from the parts, and its checks
         shell: bash
         env:

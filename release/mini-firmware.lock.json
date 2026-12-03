@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "kind": "hyperrig-sealed-firmware",
+  "repository": "danmigdev/hyperrig",
+  "tag": "build-inputs-mini-firmware-1.1.0",
+  "asset": "HyperRig-MINI-firmware-1.1.0-inputs-01.zip",
+  "bytes": 1953706,
+  "sha256": "ff929561f35527df8f8b87dede3a4fc4c900bc24767d7968b6ac8b29d2f1f3d3",
+  "product": {
+    "version": "1.1.0",
+    "build_id": "393d4ae661072bb6"
+  },
+  "area_sha256": "d993b4027074b0726dab27705bad450bac0db2183a6c33dd650706978bdf6a4d",
+  "files": {
+    "firmware/app.bin": {
+      "bytes": 593202,
+      "sha256": "3dcd3b4b2e937f820d61247f69fe9634ca50a5a06d3a632b0de9db487cd52f10"
+    },
+    "firmware/build-manifest.json": {
+      "bytes": 11089,
+      "sha256": "946b44ea16a0a336a3f59bbdc1d80d336381dd53d13b69cbee9d536310738a2d"
+    },
+    "firmware/hyperrig-mini.app-area.bin": {
+      "bytes": 593920,
+      "sha256": "d993b4027074b0726dab27705bad450bac0db2183a6c33dd650706978bdf6a4d"
+    },
+    "firmware/link/app.elf": {
+      "bytes": 1568992,
+      "sha256": "febdfda3a5e68aee3c8cd059fc45c4176f5e2871f89e26ba48ec9655cfd0b0fc"
+    },
+    "firmware/ram-image.bin": {
+      "bytes": 213585,
+      "sha256": "40def31f65ace6fa51d8c53946c7e79bdbe5b8c9d28f5d873783028801178a95"
+    }
+  }
+}

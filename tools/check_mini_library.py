@@ -37,6 +37,7 @@ from elftools.elf.elffile import ELFFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
+from mini_loaded import as_loaded as harness_as_loaded  # noqa: E402
 import mini_sim as sim  # noqa: E402
 
 BASE, RAM, LINE_AT = 0x02000120, 0x01C00000, 0x01C7E000
@@ -83,8 +84,7 @@ class Pedal:
     def __init__(self, build, flash):
         self.build = Path(build)
         manifest = json.loads((self.build / 'build-manifest.json').read_bytes())
-        self.layout = manifest['application_layout']
-        self.app = (self.build / 'app.bin').read_bytes()
+        self.app, self.layout = harness_as_loaded(self.build, manifest, (self.build / 'app.bin').read_bytes())
         with (self.build / 'link/app.elf').open('rb') as elf:
             self.where = {s.name: s['st_value'] for s in ELFFile(elf).get_section_by_name('.symtab').iter_symbols() if s.name}
         self.flash = flash

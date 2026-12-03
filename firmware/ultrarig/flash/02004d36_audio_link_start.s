@@ -296,8 +296,12 @@ L02005076:
     r0 = h[r9+r6<<1] (u)
     r1 = r4.b0 (u)
     r0 *= r1
+.if MINI_PRODUCT
+    call hyperrig_mini_iis_buffer_for_frames  ; @call.xl
+.else
     r0 = r0 << 3
     call L0203c15c  ; @call.xl
+.endif
     [r9+r5<<2] = r0
     r2 = -1
     if (r0 == 0) goto L02005120

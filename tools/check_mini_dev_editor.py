@@ -2866,7 +2866,7 @@ def long_delay(page):
       return r; })()""")
     answer, held, sent, said = out['first']
     require(1220 <= int(answer.split()[-1]) <= 1230 and held == int(answer.split()[-1]), f'the longest delay: {out["first"]}')
-    sent = [c for c in sent if c.split()[0] not in ('LVL', 'EVT', 'HRST', 'PREC', 'AMPK')]   # what the page asks by itself meanwhile (copies of presets, the amp's knobs)
+    sent = [c for c in sent if c.split()[0] not in ('LVL', 'EVT', 'HRST', 'PREC', 'AMPK', 'GTR')]   # what the page asks by itself meanwhile (copies of presets, the amp's knobs, the guitar in use)
     require(all(c.startswith('FXP 7 0 ') for c in sent) and len(sent) <= 9, f'the search: {sent}')
     require(len(said) == 1 and 'longest delay that fits here is 1.2' in said[0], f'what is said: {said}')
     require(out['again'][0] == answer and out['again'][1] == [] and out['again'][2] == [], f'asked again at once: {out["again"]}')
@@ -2909,6 +2909,7 @@ def midi(page, quiet, output):
         page.wait(quiet, 'a quiet page')
         cdp.evaluate('document.getElementById("setBtn").click()')
         page.wait('document.getElementById("settings").classList.contains("on") && !!hrMidi.is && !document.getElementById("hrMidiMap").disabled', 'the MIDI settings', 15)
+        settings_category(page, 'controls')
         cdp.evaluate('document.getElementById("hrMidi").scrollIntoView()')
 
     def dialog(title):
@@ -3116,6 +3117,12 @@ def captures(page, quiet, output):
     return out
 
 
+def settings_category(page, name):
+    selector = f'#settings [data-hr-settings="{name}"]'
+    if page.cdp.evaluate(f'!!document.querySelector({json.dumps(selector)})'):
+        page.cdp.click(selector)
+
+
 def meter_disconnect(page, quiet, output):
     """An unplug during the permitted LVL poll must not reject an unobserved background task."""
     cdp = page.cdp
@@ -3131,6 +3138,60 @@ def meter_disconnect(page, quiet, output):
     cdp.evaluate('__pedal.silent = null; void connect()')
     page.wait(quiet + ' && !!lvlTimer', 'reconnected after interrupted LVL', 60)
     return {'cancelled_commands': ['LVL'], 'reconnected': True, 'new_page_errors': 0}
+
+
+def settings_navigation(page, quiet, output):
+    """Categories preserve controls and live changes, including late desktop sections and narrow layouts."""
+    cdp = page.cdp
+    if not cdp.evaluate('!!document.querySelector(".hrsettings-nav")'):
+        return {'available': False}
+    page.wait(quiet, 'a quiet page')
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); document.getElementById("setBtn").click()')
+    page.wait('!!hrMidi.is && ' + quiet, 'the settings read')
+    settings_category(page, 'connections')
+    cdp.evaluate('HR_UAC.is = null; hrUacShow()')
+    page.wait('!document.querySelector(".hrsettings-empty").hidden', 'unsupported connection settings explained')
+    require(not cdp.evaluate('!!document.getElementById("hrUac").getClientRects().length'), 'unsupported USB audio shown')
+    # The simulated pedal has no UAC transport: exercise its supported UI with a parsed protocol response, without sending a command.
+    cdp.evaluate('HR_UAC.is = hrUacParse(["UAC 0 0 0 0 0 0 0 0 0 0"]); hrUacShow()')
+    page.wait('document.querySelector(".hrsettings-empty").hidden', 'supported connection settings shown')
+    groups = {'sound': ['geq', 'hpf', 'spill'], 'controls': ['fsBtn', 'hrMidi'], 'connections': ['hrUac'],
+              'presets': ['hrBook', 'hrCopies'], 'app': ['kbdShort', 'tourBtn'], 'maintenance': ['audioBtn', 'reportBtn']}
+    cdp.evaluate('window.__settingsBefore = gdLinesG().join("\\n"); window.__settingsControls = [...document.querySelectorAll("#settings input, #settings select")];')
+    sent = cdp.evaluate('__pedal.sent.length')
+    for group, ids in groups.items():
+        settings_category(page, group)
+        seen = cdp.evaluate('(' + json.dumps(ids) + ').map(id => !!document.getElementById(id).getClientRects().length)')
+        require(all(seen), f'{group} has hidden controls: {dict(zip(ids, seen))}')
+        require(cdp.evaluate('document.querySelectorAll(".hrsettings-choice[aria-pressed=true]").length') == 1, 'more than one selected category')
+        require(cdp.evaluate('gdLinesG().join("\\n") === __settingsBefore && __settingsControls.every(e => e.isConnected)'), 'navigation replaced state or controls')
+        cdp.screenshot(output / f'settings-{group}.png')
+    require(not [c for c in cdp.evaluate('__pedal.sent')[sent:] if c == 'GSAVE' or re.match(r'^(?:GEQ|HPF|LIM|SPILL|GLIDE|SPUR|MIDI|GTR|UAC) ', c)], 'category navigation changed the pedal')
+    cdp.evaluate('(() => { const s = document.createElement("section"); s.id = "hrSettingsLateCheck"; s.innerHTML = "<h3>Late section</h3><button>Test action</button>"; document.querySelector("#settings .dfoot").before(s); })()')
+    page.wait('!!document.querySelector("#hrSettingsLateCheck button").getClientRects().length', 'a late maintenance section')
+    settings_category(page, 'sound')
+    require(not cdp.evaluate('!!document.getElementById("hrSettingsLateCheck").getClientRects().length'), 'late section escaped its category')
+    cdp.evaluate('document.getElementById("hrSettingsLateCheck").remove()')
+    cdp.evaluate('document.querySelector("[data-hr-settings=sound]").focus()')
+    cdp.call('Input.dispatchKeyEvent', {'type': 'keyDown', 'key': 'ArrowRight', 'code': 'ArrowRight'})
+    page.wait('document.activeElement.dataset.hrSettings === "controls" && document.activeElement.getAttribute("aria-pressed") === "true"', 'keyboard category selection')
+    cdp.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'ArrowRight', 'code': 'ArrowRight'})
+    for width in (360, 768, 1360):
+        cdp.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': 850, 'deviceScaleFactor': 1, 'mobile': False})
+        time.sleep(0.3)
+        settings_category(page, 'sound')
+        size = cdp.evaluate('(() => { const b = document.querySelector("#settings .dbox"), f = document.querySelector("#settings .dfoot").getBoundingClientRect(); return {overflow: b.scrollWidth > b.clientWidth + 1, save: f.top >= 0 && f.bottom <= innerHeight + 1}; })()')
+        require(not size['overflow'] and size['save'], f'settings at {width}px: {size}')
+        cdp.screenshot(output / f'settings-sound-{width}.png')
+        if cdp.evaluate('document.body.classList.contains("ph")'):
+            settings_category(page, 'app')
+            require(not cdp.evaluate('!!document.getElementById("kbdShort").closest("section").getClientRects().length'), 'an empty keyboard section is shown on the phone')
+            require(cdp.evaluate('!!document.getElementById("tourBtn").getClientRects().length'), 'help is hidden on the phone')
+            cdp.screenshot(output / f'settings-app-{width}.png')
+            settings_category(page, 'sound')
+    cdp.evaluate('document.getElementById("setX").click(); delete window.__settingsBefore; delete window.__settingsControls;')
+    page.wait('!document.getElementById("settings").classList.contains("on")', 'settings closed')
+    return {'groups': list(groups), 'widths': [360, 768, 1360], 'late_section': True, 'keyboard': True, 'navigation_writes': 0}
 
 
 def global_settings(page, quiet, output):
@@ -3164,6 +3225,10 @@ def global_settings(page, quiet, output):
     page.wait(at + '.geq[2] === -2 && ' + quiet, 'another band')
     now = shown()
     require(now['knobs'] == [3, 0, -2, 0, 0] and now['on'] and now['can'] and now['flat'] and now['note'] and now['hot'], f'an EQ in use, not saved: {now}')
+    settings_category(page, 'app')
+    require(cdp.evaluate('gdDirty && !document.querySelector("#settings .gdnote").hidden && !!document.getElementById("gsave").getClientRects().length'), 'unsaved changes disappeared in another category')
+    settings_category(page, 'sound')
+    require(shown()['knobs'] == [3, 0, -2, 0, 0], 'switching category discarded live values')
     top()
     cdp.screenshot(output / 'settings-eq.png')
     choose('hrEqOn')
@@ -3623,6 +3688,7 @@ def part_settings(page, steps, product, output):
     quiet = QUIET
     if product:
         steps['saving'] = saving(page, quiet)
+        steps['settings_navigation'] = settings_navigation(page, quiet, output)
         steps['global_settings'] = global_settings(page, quiet, output)
         steps['calibration'] = calibration(page, quiet, output)
         steps['controls'] = controls(page, quiet, output)

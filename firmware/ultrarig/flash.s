@@ -12,6 +12,9 @@
 .ifndef MINI_PRODUCT
 .set MINI_PRODUCT, 0
 .endif
+.ifndef MINI_CLASSIC_BONDS
+.set MINI_CLASSIC_BONDS, 0
+.endif
 .section .flash,"ax",@progbits
 ultrarig_flash_start:
 .global L0201ac0a
@@ -629,3 +632,67 @@ ultrarig_flash_start:
 .include "flash/020503d2_system.s"
 .include "flash/020543a6_system.s"
 .include "flash/0205677a_system.s"
+.if MINI_PRODUCT
+; The configuration passes lane-frames. Two DMA halves use eight bytes
+; per lane-frame. This storage is owned by IIS for the life of the boot.
+hyperrig_mini_iis_buffer_for_frames:
+    r1 = 256
+    if (r0 > r1) goto hyperrig_mini_iis_buffer_invalid
+    if (r0 == 0) goto hyperrig_mini_iis_buffer_invalid
+    r0 = hyperrig_mini_iis_dma_start
+    rts
+hyperrig_mini_iis_buffer_invalid:
+    r0 = 0
+    rts
+.endif
+
+.if MINI_PRODUCT
+.global preset_application_header
+.global preset_application_asset_identity
+.global L02040614
+.global L0204074c
+hr_capture_enter:
+    [--sp] = {rets, r15-r4}
+    sp += -28
+    r6 = 0
+    b[sp+8] = r6
+    goto hr_capture_entered
+hr_capture_exit:
+    r0 = b[sp+8] (u)
+    if (r0 == 0) goto hr_capture_finished
+    r0 = r13 + 3748
+    call L0204074c
+hr_capture_finished:
+    r0 = r6
+    sp += 28
+    {pc, r15-r4} = [sp++]
+hr_capture_fallback:
+    r0 = capture_container_read
+    r6 = -100
+    if (r4 == r0) goto hr_capture_slot
+    goto L0200874c
+hr_capture_slot:
+    r0 = r7
+    r1 = r5
+    call hr_capture_slot_view  ; @call.xl
+    r6 = r0
+    ifs (r0 >= 0) goto hr_capture_acquired
+    goto L0200874c
+hr_capture_acquired:
+    r12 = r0
+    r0 = 1
+    b[sp+8] = r0
+    r4 = 0
+    goto L020085ca
+hr_capture_maybe_copy:
+    r0 = [r13+676]
+    r1 = b[sp+8] (u)
+    if (r1 != 0) goto hr_capture_copy
+    goto hr_capture_original_commit
+hr_capture_copy:
+    r1 = r12
+    r2 = r5
+    call effect_parameter_support_memmove
+    r0 = [r13+676]
+    goto L020087ac
+.endif

@@ -72,7 +72,11 @@ phase3_p14_chip_entry:
     ssp = L01c360b8
 .endif
     call L0200042e  ; @call.xl
+.if MINI_PRODUCT
+    r3 = ultrarig_bss_start
+.else
     r3 = L01c2030c
+.endif
     r1 = 0
     r2 = ultrarig_bss_size
     r2 = r2 >> 2
@@ -81,6 +85,17 @@ L020001ac:
     [r3++=4] = r1
     }
     if (r2 != 0) goto L020001ac
+; HyperRig MINI, product option: the RAM image is stored compressed and unpacked here, checked whole before any of it runs; when
+; it does not hold, the pedal goes to the ROM's update mode, as the entry guard does (mini/product/unpack.c).
+.if MINI_PRODUCT
+    r0 = ultrarig_ram_start
+    r1 = ultrarig_ram_image_size
+    call hyperrig_unpack_ram  ; @call.xl
+    if (r0 == 0) goto hyperrig_ram_unpacked
+    goto hyperrig_mini_entry_recovery_to_rom  ; @goto.l
+.global hyperrig_ram_unpacked
+hyperrig_ram_unpacked:
+.else
     r4 = ultrarig_ram_start
     r1 = ultrarig_ram_image_load
     r2 = ultrarig_ram_image_size
@@ -91,6 +106,7 @@ L020001c6:
     [r4++=4] = r3
     }
     if (r2 != 0) goto L020001c6
+.endif
     call L02000484  ; @call.xl
     r3 = r0
     r0 = 67109152

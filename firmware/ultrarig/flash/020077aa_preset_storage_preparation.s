@@ -45,6 +45,12 @@ preset_storage_preparation_preset_write:
     r5 = r1
 .if MINI_PRODUCT
     r10 = r0
+.if MINI_CLASSIC_BONDS
+    call hr_classic_store_lock  ; @call.xl
+    r7 = -100
+    if (r0 != 0) goto Lhr_classic_unlocked_return
+    r0 = r10
+.endif
     call hyperrig_own_refuses  ; @call.xl
     r7 = -1
     if (r0 != 0) goto L02007960
@@ -99,7 +105,11 @@ Lhr_payload_known:
     if (r7 == 0) goto L0200791c
     r0 = r7
     r1 = r5
+.if MINI_CLASSIC_BONDS
+    call hr_classic_copy_sibling  ; @call.xl
+.else
     call preset_storage_preparation_record_copy
+.endif
     r7 = r0
     ifs (r7 >= 0) goto L0200791e
     goto L0200793c
@@ -127,7 +137,11 @@ L02007896:
     r7 = 0
     if (r0 == 0) goto L020078c4
     r1 = r11
+.if MINI_CLASSIC_BONDS
+    call hr_classic_copy_sibling  ; @call.xl
+.else
     call preset_storage_preparation_record_copy
+.endif
     r7 = r0
     ifs (r7 < 0) goto L0200793c
 L020078c4:
@@ -199,6 +213,10 @@ L0200793c:
     r1 = r4
     call storage_coordination_notify
 L02007960:
+.if MINI_CLASSIC_BONDS
+    call hr_classic_store_unlock  ; @call.xl
+Lhr_classic_unlocked_return:
+.endif
     r0 = r7
     sp += 4
     {pc, r14-r4} = [sp++]
