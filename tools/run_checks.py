@@ -109,9 +109,10 @@ def failed_rows(text):
     return [line[5:] for line in lines if line.startswith('FAIL ')] if ended else None
 
 
-def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1):
+def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1, bluetooth=None):
     """The steps. given: outputs built already, {'firmware' | 'editor' | 'program': folder}: their builds are left out and the checks
-    take them as they are (the release workflow, on the parts it built)."""
+    take them as they are (the release workflow, on the parts it built). bluetooth: the firmware with Bluetooth audio built
+    already, which the program carries beside the product firmware, as a release's program does."""
     given = given or {}
     fw, ed, program = given.get('firmware', FW), given.get('editor', ED), given.get('program', PROGRAM)
     need = lambda *names: [n for n in names if n not in given]
@@ -127,7 +128,8 @@ def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1)
               Step('installer', ['tools/check_installer.py', loader], trees=['firmware/mini_stage', 'app/installer']),
               Step('editor', ['tools/build_mini_dev_editor.py', '--output', ED, '--area', fw], build=True, needs=need('firmware'), outputs=[ED]),
               Step('program', ['tools/build_desktop_editor.py', '--bundle', ed, '--output', PROGRAM, '--firmware', fw, '--loader', loader,
-                               *(['--tone3000-key', key] if key and (ROOT / key).is_file() else []), '--patchstorage-platform', '12712'],
+                               *(['--tone3000-key', key] if key and (ROOT / key).is_file() else []), '--patchstorage-platform', '12712',
+                               *(['--firmware-bt', bluetooth] if bluetooth else [])],
                    build=True, needs=need('editor', 'firmware'), outputs=[PROGRAM],
                    trees=['app/desktop']),
               Step('dev_editor', ['tools/check_mini_dev_editor.py', '--bundle', ed, '--output', 'build/rc/CHECK-dev-editor', '--jobs', str(editor_jobs)],
@@ -410,12 +412,13 @@ def main(argv=None):
     parser.add_argument('--loader', default=LOADER)
     parser.add_argument('--tone3000-key', default='../tone3000-key.txt')
     parser.add_argument('--firmware', help='a product firmware built already (its build is left out)')
+    parser.add_argument('--firmware-bt', help='the firmware with Bluetooth audio built already: the program carries it too')
     parser.add_argument('--editor', help='an editor bundle built already')
     parser.add_argument('--program', help='a desktop program built already')
     parser.add_argument('--editor-jobs', type=int, default=4, help='pages at once in the page check')
     a = parser.parse_args(argv)
     given = {k: v for k, v in (('firmware', a.firmware), ('editor', a.editor), ('program', a.program)) if v}
-    steps = battery(a.loader, a.tone3000_key, given, a.editor_jobs)
+    steps = battery(a.loader, a.tone3000_key, given, a.editor_jobs, a.firmware_bt)
     import fnmatch
     only = [n for pattern in a.only or [] for n in steps if fnmatch.fnmatchcase(n, pattern)]          # fw:* is every firmware check
     unknown = [x for x in a.only or [] if not any(fnmatch.fnmatchcase(n, x) for n in steps)]

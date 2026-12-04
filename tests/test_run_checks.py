@@ -89,6 +89,9 @@ class Reuse(unittest.TestCase):
         self.assertEqual(rc.closure(steps, ['desktop_editor']), ['firmware', 'editor', 'program', 'desktop_editor'])
         for s in steps.values():
             self.assertTrue(all(n in steps for n in s.needs), s.name)
+        self.assertNotIn('--firmware-bt', steps['program'].argv)
+        both = rc.battery(given={'firmware': 'build/f', 'editor': 'build/e'}, bluetooth='build/f-bt')['program'].argv
+        self.assertEqual(both[both.index('--firmware-bt') + 1], 'build/f-bt', 'the program of the checks carries both, as a release does')
 
     def test_only_the_bluetooth_firmware_is_excused_and_only_its_named_rows(self):
         rows = {n: v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()}
