@@ -121,6 +121,21 @@ int hyperrig_console(const char *word, const char *rest)
         bond_records_and_prints_print_b("HRBYE ok\n");
         return 1;
     }
+#ifdef HYPERRIG_BT_AUDIO                              /* the firmware with Bluetooth audio: its Classic host and SBC counters */
+    if (same(word, "BTAUDIO")) {
+        extern const volatile unsigned char boot[60], hci_scan_control;
+        extern const volatile unsigned hr_audio_owner_probe[];
+        extern const unsigned char gbredr_local_dev[];
+        extern int phase3_p9_vm_init_check(void);
+        int error = *(const volatile int *)(boot + 56);
+        bond_records_and_prints_print_b(
+            "BTAUDIO phase=%u err=%d scan=%u name='%s' playing=%u pkt=%u samples=%u vm=%u\n",
+            (unsigned)boot[0], error, (unsigned)(hci_scan_control & 3),
+            gbredr_local_dev + 7, hr_audio_owner_probe[2], hr_audio_owner_probe[4],
+            hr_audio_owner_probe[8], (unsigned)phase3_p9_vm_init_check());
+        return 1;
+    }
+#endif
     if (same(word, "HRID")) {
         bond_records_and_prints_print_b("HRID 1 %s %s banks=3\n", HYPERRIG_VERSION, HYPERRIG_BUILD);
         return 1;

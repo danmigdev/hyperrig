@@ -1,0 +1,260 @@
+{
+ "imports": {
+  "CRC16": {
+   "symbol": "L02001776",
+   "offset": 0
+  },
+  "L02006902": {
+   "symbol": "L02006902",
+   "offset": 0
+  },
+  "L02041866": {
+   "symbol": "L02041866",
+   "offset": 0
+  },
+  "L02041abe": {
+   "symbol": "L02041abe",
+   "offset": 0
+  },
+  "L02042da0": {
+   "symbol": "L02042da0",
+   "offset": 0
+  },
+  "bond_records_and_prints_bond_read": {
+   "symbol": "bond_records_and_prints_bond_read",
+   "offset": 0
+  },
+  "boundary_hooks_activity_note": {
+   "symbol": "boundary_hooks_activity_note",
+   "offset": 0
+  },
+  "boundary_hooks_att_write": {
+   "symbol": "boundary_hooks_att_write",
+   "offset": 0
+  },
+  "bt_event_notify": {
+   "symbol": "phase3_p15_bt_event_notify",
+   "offset": 0
+  },
+  "chip_crc16": {
+   "symbol": "L02001776",
+   "offset": 0
+  },
+  "console_helpers_ble_name": {
+   "symbol": "console_helpers_ble_name",
+   "offset": 0
+  },
+  "console_helpers_key_left": {
+   "symbol": "console_helpers_key_left",
+   "offset": 0
+  },
+  "console_helpers_key_window": {
+   "symbol": "console_helpers_key_window",
+   "offset": 0
+  },
+  "console_helpers_now_ms": {
+   "symbol": "console_helpers_now_ms",
+   "offset": 0
+  },
+  "crc_get_32bit": {
+   "symbol": "L0202507a",
+   "offset": 0
+  },
+  "doe": {
+   "symbol": "L0201eec0",
+   "offset": 0
+  },
+  "get_chip_id": {
+   "symbol": "L0201d056",
+   "offset": 0
+  },
+  "hr_bt_resident_import_aes_irq_enter": {
+   "symbol": "storage_coordination_irq_enter",
+   "offset": 0
+  },
+  "hr_bt_resident_import_aes_irq_leave": {
+   "symbol": "storage_coordination_irq_leave",
+   "offset": 0
+  },
+  "hr_bt_resident_import_aes_lock_byte": {
+   "symbol": "L01c2683c",
+   "offset": 0
+  },
+  "hr_bt_resident_import_clear_effect": {
+   "symbol": "L02040804",
+   "offset": 0
+  },
+  "hr_bt_resident_import_create_zero": {
+   "symbol": "L0203fdba",
+   "offset": 0
+  },
+  "hr_bt_resident_import_current_task_name": {
+   "symbol": "L0203e742",
+   "offset": 0
+  },
+  "hr_bt_resident_import_delay_ticks": {
+   "symbol": "L0203feb8",
+   "offset": 0
+  },
+  "hr_bt_resident_import_free": {
+   "symbol": "L0203d218",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_cpu_lock_count": {
+   "symbol": "L01c1fc4c",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_disabled": {
+   "symbol": "L01c00e62",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_enter": {
+   "symbol": "storage_coordination_irq_enter",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_leave": {
+   "symbol": "storage_coordination_irq_leave",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_register": {
+   "symbol": "storage_platform_register",
+   "offset": 0
+  },
+  "hr_bt_resident_import_irq_unregister": {
+   "symbol": "phase3_p13_unrequest_irq",
+   "offset": 0
+  },
+  "hr_bt_resident_import_local_irq_disable": {
+   "symbol": "heap_access_lock_enter",
+   "offset": 0
+  },
+  "hr_bt_resident_import_local_irq_enable": {
+   "symbol": "heap_access_lock_leave",
+   "offset": 0
+  },
+  "hr_bt_resident_import_malloc": {
+   "symbol": "L0203c15c",
+   "offset": 0
+  },
+  "hr_bt_resident_import_mutex_create_effect": {
+   "symbol": "L0203fb92",
+   "offset": 0
+  },
+  "hr_bt_resident_import_mutex_delete_effect": {
+   "symbol": "L020410c4",
+   "offset": 0
+  },
+  "hr_bt_resident_import_mutex_post_effect": {
+   "symbol": "L0204074c",
+   "offset": 0
+  },
+  "hr_bt_resident_import_mutex_wait": {
+   "symbol": "L02040614",
+   "offset": 0
+  },
+  "hr_bt_resident_import_pend": {
+   "symbol": "L02040d34",
+   "offset": 0
+  },
+  "hr_bt_resident_import_post_effect": {
+   "symbol": "L020403ee",
+   "offset": 0
+  },
+  "hr_bt_resident_import_ram_free": {
+   "symbol": "L0203e658",
+   "offset": 0
+  },
+  "hr_bt_resident_import_ram_malloc_5740": {
+   "symbol": "L0203e3bc",
+   "offset": 0
+  },
+  "hr_bt_resident_import_sys_timer_add": {
+   "symbol": "L0201c816",
+   "offset": 0
+  },
+  "hr_bt_resident_import_sys_timer_del": {
+   "symbol": "L0201c622",
+   "offset": 0
+  },
+  "hr_bt_resident_import_task_create_null": {
+   "symbol": "L0203fd12",
+   "offset": 0
+  },
+  "hr_bt_resident_import_task_create_registered_null": {
+   "symbol": "phase3_p3_task_create",
+   "offset": 0
+  },
+  "hr_bt_resident_import_taskq_post": {
+   "symbol": "L02040bae",
+   "offset": 0
+  },
+  "hr_bt_resident_import_taskq_wait": {
+   "symbol": "L0204048e",
+   "offset": 0
+  },
+  "hr_bt_resident_import_timer_current_task": {
+   "symbol": "L0204178c",
+   "offset": 0
+  },
+  "keep_BT_CMPUK1": {
+   "symbol": "L01c26890",
+   "offset": 1408
+  },
+  "keep_BT_CMPUK2": {
+   "symbol": "L01c26890",
+   "offset": 1412
+  },
+  "keep_BT_CMPUK3": {
+   "symbol": "L01c26890",
+   "offset": 1416
+  },
+  "keep_BT_OFSI": {
+   "symbol": "L01c26890",
+   "offset": 1420
+  },
+  "keep_BT_OFSQ": {
+   "symbol": "L01c26890",
+   "offset": 1424
+  },
+  "low_power_exit_request": {
+   "symbol": "phase3_p11_low_power_exit_request",
+   "offset": 0
+  },
+  "low_power_request": {
+   "symbol": "phase3_p11_low_power_request",
+   "offset": 0
+  },
+  "os_taskq_post_type": {
+   "symbol": "L02040bae",
+   "offset": 0
+  },
+  "phase3_p11_low_power_hw_unsleep_lock": {
+   "symbol": "phase3_p11_low_power_hw_unsleep_lock",
+   "offset": 0
+  },
+  "phase3_p11_low_power_hw_unsleep_unlock": {
+   "symbol": "phase3_p11_low_power_hw_unsleep_unlock",
+   "offset": 0
+  },
+  "phase3_p13_get_min_precesion": {
+   "symbol": "phase3_p13_get_min_precesion",
+   "offset": 0
+  },
+  "phase3_p13_timer1_run": {
+   "symbol": "phase3_p13_timer1_run",
+   "offset": 0
+  },
+  "phase3_p9_vm_write": {
+   "symbol": "phase3_p9_vm_write",
+   "offset": 0
+  },
+  "power_is_poweroff_post": {
+   "symbol": "phase3_p6_power_is_poweroff_post",
+   "offset": 0
+  },
+  "sys_timer_set_user_data": {
+   "symbol": "L02025c7a",
+   "offset": 0
+  }
+ }
+}

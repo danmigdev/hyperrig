@@ -23,4 +23,18 @@ application symbols that become global, because the Bluetooth parts or the
 product code call them. The other targets (MINI v4, the G) keep assembling the
 tree beside this one, which this tree does not change.
 
+The rest is for the link of the whole firmware
+(`tools/build_mini_bt_image.py`):
+
+- `app.ld` and `append.ld`: its link scripts. They place the Bluetooth parts'
+  code that runs from RAM in the RAM image and the rest behind the appended
+  code, the decoder's objects (`sdk/objectNNN.o`) as `tools/mini_sdk_objects.py`
+  places them, the radio's buffers with `.bss.bredr_exchange` in its DMA
+  window, and name the tables kept once (`tools/mini_bt_share.py`);
+- [`imports.json`](imports.json): the application's functions and data that
+  the Bluetooth parts call by their own names, each an application symbol
+  (and an offset);
+- `ring.c`: the ring of the split capture worker that this tree's capture code
+  calls.
+
 Required Notice: Copyright (c) 2026 Manuel Aguirre (https://polyformproject.org/licenses/noncommercial/1.0.0)
