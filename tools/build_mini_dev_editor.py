@@ -98,7 +98,7 @@ POLICY = [
      '    rules.families.forEach(c => familyCommands.add(c)); rules.queries.forEach(c => query.add(c));\n'
      '    if (profile.development.product) rules.productFamilies.forEach(c => familyCommands.add(c));\n'
      '  }\n'
-     '  const product = () => developmentBuild() && profile.development.product || null;\n'
+     '  const product = () => developmentBuild() && (profile.development.products || profile.development.product) || null;\n'
      '  const acceptBuild = lines => rules.build(lines, product());\n'),
     ('  function resetIdentity() { identified = false;', '  function resetIdentity() { rules.forget(); identified = false;'),
     ('    const result = inspectPong(pong, transport); identified', '    rules.forget(); const result = inspectPong(pong, transport); identified'),
@@ -230,7 +230,7 @@ PRODUCT_PAGE = [
     ('  if (!miniIdentity.ok) { toast(miniIdentity.reason, "err"); await Pedal.disconnect(); return new Error(miniIdentity.reason); }\n',
      '  if (!miniIdentity.ok) { toast(miniIdentity.reason, "err"); await Pedal.disconnect(); return new Error(miniIdentity.reason); }\n'
      '  { const b = HyperRigMini.acceptBuild(await Pedal.cmd("HRID", "HRID", 1500));\n'
-     '    if (!b.same) Log.ev("build_differs", b); hrOtherBuild(b.same ? null : b, HyperRigMini.product()); }\n'),
+     '    if (!b.same) Log.ev("build_differs", b); hrOtherBuild(b.same ? null : b, [].concat(HyperRigMini.product() || [])[0] || null); }\n'),
     ('const fmSlot = (bank, f) => (bank - 1) * 4 + f;', 'const fmSlot = (bank, f) => (bank - 1) * 3 + f;'),
     ('/ fm=(\\d),(\\d),(\\d),(\\d)/', '/ fm=(\\d),(\\d),(\\d+),(\\d)/'),
     ('mode=(\\w+) bank=(\\d) bypass=(\\d)/', 'mode=(\\w+) bank=(\\d+) bypass=(\\d)/'),
@@ -914,6 +914,8 @@ def profile_of(base_profile, area):
                      'device_binary_hash_attestation': False})
     if area.get('product'):
         profile['development']['product'] = area['product']
+        if area.get('also'):                             # the other firmwares of the release, which the person may choose instead
+            profile['development']['products'] = [area['product'], *(a['product'] for a in area['also'])]
     return profile
 
 
@@ -977,10 +979,18 @@ def files_of(area, base=BASE):
     return out
 
 
-def build(output, area_directory):
+def build(output, area_directory, also=()):
+    """also: the folders of the release's other firmwares (the one with Bluetooth audio): the same version, each accepted as
+    the editor's own. The editor's identity, record and limits stay those of the first."""
     output = Path(output).resolve()
     require(output.is_relative_to(ROOT / 'build') and not output.exists(), 'use a fresh directory under build/')
     area = area_of(area_directory)
+    others = [area_of(d) for d in also]
+    for other in others:
+        require(area.get('product') and other.get('product') and other['product']['version'] == area['product']['version']
+                and other['product'] != area['product'], 'the other firmwares must be product builds of the same version')
+    if others:
+        area['also'] = [{'area_sha256': o['area_sha256'], 'record_sha256': o['record_sha256'], 'product': o['product']} for o in others]
     files = files_of(area)
     for name, raw in files.items():
         path = output / name
@@ -1007,6 +1017,8 @@ def check(output):
     require(profile['hardware_verified'] is False and profile['development']['commands_qualified_on_this_build'] is False
             and profile['capabilities']['write'] is False
             and profile['development'].get('product') == meta['area'].get('product')
+            and profile['development'].get('products') == ([meta['area']['product'], *(a['product'] for a in meta['area']['also'])]
+                                                          if meta['area'].get('also') else None)
             and profile['family_capabilities'] == families_of(meta['area']), 'the profile claims more than it may')
     return {'result': 'pass', 'directory': str(output), 'revision': meta['revision'], 'files': len(meta['files']),
             'area_sha256': meta['area']['area_sha256'], 'families': FAMILIES + added_of(meta['area']), 'hardware_qualified': False,
@@ -1019,11 +1031,13 @@ def main(argv=None):
     action.add_argument('--output', type=Path)
     action.add_argument('--check', type=Path)
     parser.add_argument('--area', type=Path)
+    parser.add_argument('--also', type=Path, action='append', default=[],
+                        help="another firmware of the release that the editor takes as its own (the one with Bluetooth audio)")
     args = parser.parse_args(argv)
     if args.output:
         if not args.area:
             parser.error('--output needs --area')
-        result = build(args.output, args.area)
+        result = build(args.output, args.area, args.also)
     else:
         result = check(args.check)
     print(json.dumps(result, indent=2))

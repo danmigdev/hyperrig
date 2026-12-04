@@ -295,6 +295,27 @@ HyperRigMini.acceptBuild([right]); HyperRigMini.resetIdentity(); HyperRigMini.ac
 for(const c of changes) assert.equal(allowed(c),false,'after the identity was reset: '+c);
 ''', self.payload())
 
+    def test_an_editor_of_two_firmwares_changes_on_either_and_no_other(self):
+        other = {'version': '0.2.0-dev.1', 'build_id': 'fedcba9876543210'}
+        area = {**self.area, 'also': [{'area_sha256': 'b' * 64, 'record_sha256': 'c' * 64, 'product': other}]}
+        files = editor.files_of(area)
+        profile = json.loads(files['editor/profile.json'])
+        self.assertEqual(profile['development']['product'], self.PRODUCT)
+        self.assertEqual(profile['development']['products'], [self.PRODUCT, other])
+        node(HEAD + r'''
+const changes=['GAIN 0 0','BPM 1200','PNEW','GSAVE'];
+for(const id of ['0123456789abcdef','fedcba9876543210']){
+  HyperRigMini.acceptPong(input.pong,'usb-cdc');
+  assert.equal(HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 '+id+' banks=3']).same,true,id);
+  HyperRigMini.observeReply('LVL',['LVL in=-240 out=-253 g=0/0 b=1200 p=-1'],false,'usb-cdc');
+  for(const c of changes) assert.equal(allowed(c),true,id+' '+c);
+}
+HyperRigMini.acceptPong(input.pong,'usb-cdc');
+assert.equal(HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdee banks=3']).same,false);
+for(const c of changes) assert.equal(allowed(c),false,'another build: '+c);
+assert.equal(HyperRigMini.product().length,2);
+''', {**self.payload(), 'profile': profile, 'source': files['editor/web/mini-profile.js'].decode('utf-8')})
+
     def test_over_bluetooth_what_goes_over_usb_but_what_the_firmware_keeps_to_the_cable(self):
         node(HEAD + r'''
 const right=['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3'], key='0123456789abcdef0123456789abcdef', air=c=>allowed(c,'ble-nus');

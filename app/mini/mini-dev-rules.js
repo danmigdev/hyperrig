@@ -146,14 +146,16 @@
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB"]);
 
   /* A product build (docs/MINI_PRODUCT.md) says which build it is. An editor made for one permits changes only to the
-   * build it was made for: product is its {version, build_id}, or null for an editor of another build from source. */
+   * builds it was made for: product is its {version, build_id}, a list of them (the firmwares of one release that the
+   * person chooses from: with and without Bluetooth audio), or null for an editor of another build from source. */
   let answered = null;
   function build(lines, product) {
     const m = Array.isArray(lines) && lines.length >= 1 && /^HRID 1 (\S+) ([0-9a-f]{16}) banks=3$/.exec(lines[0]);
     answered = m ? {version: m[1], build_id: m[2]} : null;
     return {known: !!m, same: same(product), version: m ? m[1] : null, build_id: m ? m[2] : null};
   }
-  const same = product => !!(product && answered && answered.version === product.version && answered.build_id === product.build_id);
+  const one = p => !!(p && answered && answered.version === p.version && answered.build_id === p.build_id);
+  const same = product => (Array.isArray(product) ? product.some(one) : one(product));
   const forget = () => { answered = null; };
 
   /* The link itself, on the build this editor was made for. The page asks the pedal for the key that this computer keeps:
