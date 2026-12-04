@@ -1,0 +1,32 @@
+{
+ "flash": [
+  "L02035124",
+  "L02035810",
+  "L0203c15c",
+  "L0203d218",
+  "L02040614",
+  "L0204074c",
+  "audio_pause_crc32",
+  "bond_records_and_prints_bond_write",
+  "capture_journal_compare",
+  "capture_metadata_erased",
+  "effect_enable_memset",
+  "effect_parameter_support_memmove",
+  "mode_and_settings_global_check",
+  "mode_and_settings_page_check",
+  "mode_and_settings_record_read",
+  "phase3_p3_task_create",
+  "phase3_p9_vm_init_check",
+  "phase3_p9_vm_read",
+  "preset_storage_address",
+  "preset_storage_checksum",
+  "preset_storage_preparation_prepare",
+  "preset_storage_preparation_record_copy",
+  "preset_storage_preparation_replace_pair",
+  "settings_store_block_write",
+  "settings_store_compaction",
+  "storage_control_control",
+  "storage_control_read"
+ ],
+ "ram": []
+}
