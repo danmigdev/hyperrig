@@ -1,0 +1,124 @@
+{
+ "repository": "https://github.com/bluekitchen/btstack",
+ "tag": "v1.6.1",
+ "commit": "2b49e57bd1fae85ac32ac1f41cdb7c794de335f6",
+ "path": "3rd-party/bluedroid/decoder",
+ "files": {
+  "include/oi_assert.h": {
+   "sha256": "86b18b1f42635615700d50e0bd181672c1a0093b552fcdc3619f98d1227f2a16",
+   "git_blob_sha1": "bf385dd599b582ace524b5cfc674b2e4d400bc11"
+  },
+  "include/oi_bitstream.h": {
+   "sha256": "f4668f2e9284271647564e9e20a7e37e4f80e4c636f4895e1d2a2d447eec5ff9",
+   "git_blob_sha1": "daafca83768ad5cd98bbd67e5a5c7aa548be5450"
+  },
+  "include/oi_bt_spec.h": {
+   "sha256": "7ee77fdacda11cb0cd8d09d5a06dd9c25a1473ded62bac1f1f3b85441c276fff",
+   "git_blob_sha1": "b98a5821dd4083270e8adcf1ebd04128e79287df"
+  },
+  "include/oi_codec_sbc.h": {
+   "sha256": "e665bad40a9edd881586b4892e4fd85ec0f886be0cfd05c3692a7ee2e49239de",
+   "git_blob_sha1": "1f2724918cf80a7cdb264de606cda85b841c6a11"
+  },
+  "include/oi_codec_sbc_private.h": {
+   "sha256": "8af2a6139472e2bd9bc4f6ae5f7b3d9d8af8239771a9d8b6c0c76525d8370ba0",
+   "git_blob_sha1": "6c35beb856442d80abbb101e8f0b48276437d5d4"
+  },
+  "include/oi_common.h": {
+   "sha256": "2418056716ff28a82a5bb35f5821f6f0ae84780db4717a12fbc322418749559e",
+   "git_blob_sha1": "c4169f932c6d4bcbb225a9650b7c17b3f06e29ec"
+  },
+  "include/oi_cpu_dep.h": {
+   "sha256": "d9f6b9daddd075b20c5d3b8f5ebba03de592f1b596f259edcbbae36c9cbe9b89",
+   "git_blob_sha1": "c5e96ca4fff3f5b07e185e1f22fdfd4e201675af"
+  },
+  "include/oi_modules.h": {
+   "sha256": "2dc352e9abc522f3e296eda9c7e4db5436556bdc575c7d760a16dd2c26a4a8fd",
+   "git_blob_sha1": "a0b68dd09fd3e28de39d7a2d8f042c8d1568db62"
+  },
+  "include/oi_osinterface.h": {
+   "sha256": "b729680022b581c987b2bd062511f704c6ddf2b159d4a250630fa13b444f3a1b",
+   "git_blob_sha1": "786804190015aa7eb7188f9f9baaa9f82b25926e"
+  },
+  "include/oi_status.h": {
+   "sha256": "5b2c06f1d5eec0d06544795d4634dfec363eddef82e182b6089dfc8a291a3e65",
+   "git_blob_sha1": "868d8dc44a1c6139824e4c309cdedc705047e233"
+  },
+  "include/oi_stddefs.h": {
+   "sha256": "bfbd94af22019e78412789712af9927f644f2167201f281c6e8b7367d9163f21",
+   "git_blob_sha1": "ec8c45312fe70bcd3c5b1857220c2327dac746da"
+  },
+  "include/oi_string.h": {
+   "sha256": "8d1c70a91e223177a91df29219132611175101cc12be5adad9962634c66230ce",
+   "git_blob_sha1": "1b12b5ab81e3d34a2db899144fe5e5eabb51e3db"
+  },
+  "include/oi_time.h": {
+   "sha256": "e8fa7509bc19bc0bbd7263166be02ebf44a90060c9acc06647dda1364d1dbbe7",
+   "git_blob_sha1": "40b8dfc4d73b04271bd33e95a4e78dc2b7f5ed5c"
+  },
+  "include/oi_utils.h": {
+   "sha256": "e3599534351fdb46244e607a3f7bd679328078481a949eaa5fe20f61253173ec",
+   "git_blob_sha1": "5272259bbe683ab5badf8fafe94d9a1747f32d1b"
+  },
+  "srce/alloc.c": {
+   "sha256": "c0da554738ba8b54963c3b9793699dae74b7d0a1e40cfbc570cac84d52427e06",
+   "git_blob_sha1": "6e0c73eb8af15b0197539bda613f231eec001f47"
+  },
+  "srce/bitalloc-sbc.c": {
+   "sha256": "8d7f6c994cb4bf25db3b2d470783f38370de6ab0f46c9f7ede7d37584b0b9cf8",
+   "git_blob_sha1": "d3e2113e899a1a9f2c1f45fe9053daef853de6bc"
+  },
+  "srce/bitalloc.c": {
+   "sha256": "da7b6418d021d41f0ec423fdbfc9db078abf14d1714301ee8977008ed1e18d40",
+   "git_blob_sha1": "e95d1ea2a8625b44c975999d0a4424c970e29c73"
+  },
+  "srce/bitstream-decode.c": {
+   "sha256": "a54b07404b75f6d94455418272582264fbd62a26159626318c3935ec15ddc5f0",
+   "git_blob_sha1": "7eb2a90c6616aa44efcfb4feb377918912a6bcc1"
+  },
+  "srce/decoder-oina.c": {
+   "sha256": "a6afedb26a370a76d50e39ff56315041aa40e93b01db80e38fde4ea84396577b",
+   "git_blob_sha1": "93d05ea5f040f37dbb1549350cc9a3c0f13c1e3a"
+  },
+  "srce/decoder-private.c": {
+   "sha256": "fd50a42072fef9fdf48d72c112b0c40815306a13a7ac0460f69d2b2adb605dfe",
+   "git_blob_sha1": "f9d2f414d1c9f971acc7faea835547dc4f023307"
+  },
+  "srce/decoder-sbc.c": {
+   "sha256": "0948cad4a91325a85aa725d4900531076324aa64e4753699cbceb4f3ab62da7c",
+   "git_blob_sha1": "065b55c6201ac27a40d59b974a523adac7271d53"
+  },
+  "srce/dequant.c": {
+   "sha256": "dbf2731020e3aaf72b35be82a9fbfd06717c0e53311e6372957717e85a0dc327",
+   "git_blob_sha1": "5c81101ab2bde75fc685afd33ea95ba6527547b2"
+  },
+  "srce/framing-sbc.c": {
+   "sha256": "4abb96e9421b4ae28d85587ae70332028c5419b808c87e0d0950fb503023e238",
+   "git_blob_sha1": "20169f54e6d7b678c07e028e18c979d1e2fc071d"
+  },
+  "srce/framing.c": {
+   "sha256": "7f3db4f5904697284c372704ff24d8348fe756057b53f65b10a58367471814bb",
+   "git_blob_sha1": "30cc74fde6e105d61f13402bf9a2f7cd39709815"
+  },
+  "srce/oi_codec_version.c": {
+   "sha256": "176e470a87914e82ea2928500f028af779bcebefd99b5fe6be838cf1b03ba605",
+   "git_blob_sha1": "838738be68497eec0d92ba40ca72a935d4ccc62c"
+  },
+  "srce/readsamplesjoint.inc": {
+   "sha256": "d90b27b0613fce0a17ca1822ad1e1a2b846cf5884ae81ed021130e6495b52573",
+   "git_blob_sha1": "875a394975577b343f53b1702d3833bd182ee5bd"
+  },
+  "srce/synthesis-8-generated.c": {
+   "sha256": "20782085d5635b2db6fd6ce02e7e6849a05c963eb0744a834417fdabb3465c9a",
+   "git_blob_sha1": "91b9101ba4686d03896c63ff5c04142e25c5fdd9"
+  },
+  "srce/synthesis-dct8.c": {
+   "sha256": "423c962619882a8c54fe4bb5dc5fdbc9bbfd13e1d3d5b10a704780ce75a26203",
+   "git_blob_sha1": "75b2c934c8659b97cc7623c5b22aa2277a2bd324"
+  },
+  "srce/synthesis-sbc.c": {
+   "sha256": "6e20cc92b6af725aadde19e0a172d3b05363023ef019c416bb5a559a7d46d4e4",
+   "git_blob_sha1": "6b2223df5879cbd242f2b237011e830743d3548f"
+  }
+ }
+}
