@@ -280,7 +280,8 @@ function stockFlash(unit) {
     steps.copy = copies[0];
     await run.press("home");
     await run.until("!!document.querySelector('#actions button[data-act=restore]')", "restoring is offered");
-    assert.deepEqual((await run.state()).actions, ["editor", "restore"]);
+    /* the program carries two firmwares, so Change firmware sits beside Open the editor */
+    assert.deepEqual((await run.state()).actions, ["editor", "install", "restore"]);
     await run.press("restore");
     await run.answer();
     await run.title("The original is back", 120);
