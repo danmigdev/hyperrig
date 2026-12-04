@@ -26,6 +26,13 @@ h2 { margin: 0; font: 900 clamp(34px, 5vw, 48px)/.95 var(--fd); text-transform: 
 .text { margin: 12px 0 0; max-width: 46ch; color: var(--dim); font-size: 15px; }
 .text:empty { display: none; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.choose { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 18px; padding: 10px 14px 12px; max-width: 46ch; }
+.choose legend { color: var(--dim); font-size: 13px; padding: 0 6px; }
+.choose label { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 8px 0; cursor: pointer; }
+.choose label + label { border-top: 1px solid var(--line); }
+.choose input { margin: 4px 0 0; grid-row: span 2; }
+.choose b { color: var(--text); font-size: 15px; }
+.choose span { color: var(--dim); font-size: 13px; }
 .actions:empty { display: none; }
 .do .big { width: 100%; }
 dialog .actions { margin-top: 28px; }

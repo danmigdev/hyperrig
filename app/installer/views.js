@@ -14,24 +14,35 @@
   const EDITOR = { id: "editor", label: "Open the editor" }, AGAIN = { id: "again", label: "Try again" }, CONTINUE = { id: "continue", label: "Continue" };
   const LEAVE = { id: "leave", label: "Not now", weight: "quiet" }, SAVE = { id: "save", label: "Only save a copy", weight: "quiet" };
 
+  /* The firmwares of this program that the person chooses from, each with what it means for them: [{ id, label, text }], and
+   * which is chosen. A screen that installs or updates shows them; with one firmware there is nothing to choose. */
+  function choice(variants, chosen) {
+    if (!Array.isArray(variants) || variants.length < 2) return null;
+    return { chosen, options: variants.map(v => ({ id: v.id, label: v.label, text: v.text })) };
+  }
+  const SWITCH = { id: "install", label: "Change firmware", weight: "quiet",
+    ask: { title: "Change the firmware?", yes: "Change", text: "It takes about two minutes. Your presets, captures and IRs stay on the pedal." } };
+
   function view(screen, title, text = "", more = {}) {
     if (!SCREENS.includes(screen)) throw new Error("unknown screen " + screen);
-    const { over = "", pedal = "", actions = [], safe = "", step, progress } = more;
+    const { over = "", pedal = "", actions = [], safe = "", step, progress, choose = null } = more;
     const out = { screen, title, text, over, pedal, actions, safe };
+    if (choose) out.choose = choose;
     if (screen === "work") { out.step = STEPS.indexOf(step); out.progress = Math.min(1, Math.max(0, progress || 0)); }
     return out;
   }
   const search = () => view("search", "Plug in your TANK-MINI", "Connect it to this computer with a USB cable and switch it on. Use a port on the computer itself, not a hub.");
-  const stock = version => view("ready", "Ready for HyperRig", "Your TANK-MINI has its original firmware.", { over: "TANK-MINI connected", pedal: "Original " + version, actions: [INSTALL, SAVE], safe: SAFE });
+  const stock = (version, choose = null) => view("ready", "Ready for HyperRig", "Your TANK-MINI has its original firmware.", { over: "TANK-MINI connected", pedal: "Original " + version, actions: [INSTALL, SAVE], safe: SAFE, choose });
   const untried = version => view("other", "This version is not known yet", `Your TANK-MINI has the original firmware ${version}. HyperRig is installed from 011: put 011 on it with M-Upgrade, then come back.`, { over: "TANK-MINI connected", pedal: "Original " + version });
-  function hyperrig(version, { newer = null, ahead = null, entry = true, backup = true, through = false } = {}) {
+  /* choose: the firmwares of the program (choice()); other: the pedal has one of them, and another can be chosen instead. */
+  function hyperrig(version, { newer = null, ahead = null, entry = true, backup = true, through = false, choose = null, other = false } = {}) {
     const restore = entry && backup ? [RESTORE] : [];
     if (!entry) return view("ready", "HyperRig is on your pedal", "This build is older than this program can update. Use the installer it came with once; after that, this one does it.", { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [EDITOR] });
     if (ahead) return view("ready", "Your pedal is ahead of this program", `Your pedal has HyperRig ${version}; this program has ${ahead}. Use the newest program.`, { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [{ ...EDITOR, weight: "quiet" }, ...restore.map(r => ({ ...r, label: "Restore the original" }))] });
-    if (newer) return view("ready", "An update is ready", newer === version ? `This program has another build of HyperRig ${version}.` : `Your pedal has HyperRig ${version}. Version ${newer} is here.`, { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [through ? THROUGH : UPDATE, { ...EDITOR, weight: "quiet" }, ...restore.map(r => ({ ...r, label: "Restore the original" }))] });
-    return view("ready", "HyperRig is on your pedal", "Everything is up to date.", { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [EDITOR, ...restore] });
+    if (newer) return view("ready", "An update is ready", newer === version ? `This program has another build of HyperRig ${version}.` : `Your pedal has HyperRig ${version}. Version ${newer} is here.`, { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [through ? THROUGH : UPDATE, { ...EDITOR, weight: "quiet" }, ...restore.map(r => ({ ...r, label: "Restore the original" }))], choose });
+    return view("ready", "HyperRig is on your pedal", "Everything is up to date.", { over: "TANK-MINI connected", pedal: "HyperRig " + version, actions: [EDITOR, ...(other && choose ? [SWITCH] : []), ...restore], choose: other ? choose : null });
   }
-  const waiting = (backup = false) => view("ready", "Your pedal waits", "It is in update mode, with its firmware as it was.", { over: "TANK-MINI connected", actions: [INSTALL, ...(backup ? [RESTORE] : []), SAVE, LEAVE], safe: SAFE });
+  const waiting = (backup = false, choose = null) => view("ready", "Your pedal waits", "It is in update mode, with its firmware as it was.", { over: "TANK-MINI connected", actions: [INSTALL, ...(backup ? [RESTORE] : []), SAVE, LEAVE], safe: SAFE, choose });
   const WORK = { install: { save: "Saving your pedal", install: "Writing HyperRig", check: "Checking every byte" }, restore: { save: "Saving your pedal", install: "Writing the original", check: "Checking every byte" },
     save: { save: "Saving your pedal", install: "Saving your pedal", check: "Starting your pedal" }, upgrade: { save: "Saving your pedal", install: "Writing HyperRig", check: "Checking every byte" } };
   const working = (job, step, progress, title = null) => view("work", title || WORK[job][step], "", { over: { install: "Installing", restore: "Restoring", save: "Saving", upgrade: "Updating" }[job], step, progress });
@@ -72,6 +83,6 @@
   }
   const updater = name => view("other", "M-Upgrade is at work", `The pedal answers as ${name}: an update of the original firmware is not finished. Finish it with M-Upgrade, then come back.`, { over: "Connected" });
 
-  const api = { SCREENS, STEPS, TROUBLE, search, stock, untried, hyperrig, waiting, working, done, saved, resume, trouble, updater };
+  const api = { SCREENS, STEPS, TROUBLE, choice, search, stock, untried, hyperrig, waiting, working, done, saved, resume, trouble, updater };
   if (typeof module === "object" && module.exports) module.exports = api; else root.HrViews = api;
 })(typeof globalThis === "object" ? globalThis : this);

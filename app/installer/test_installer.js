@@ -314,6 +314,21 @@ test("what the loader cannot write is never planned", () => {
 });
 
 /* ---- with the loader ---- */
+test("which firmware a pedal is offered first, and the choice on the screen", () => {
+  const { variantFor } = require("./flow.js");
+  const variants = [{ id: "standard", label: "HyperRig", text: "a", build: "1111111111111111" }, { id: "bluetooth", label: "With Bluetooth audio", text: "b", build: "2222222222222222" }];
+  assert.equal(variantFor(variants, { build: "2222222222222222", version: "1.1.1" }), "bluetooth", "its own build");
+  assert.equal(variantFor(variants, { build: "1111111111111111", version: "1.1.1" }), "standard");
+  for (const v of ["1.1.0", "1.1.0-rc.15"]) assert.equal(variantFor(variants, { build: "x", version: v }), "bluetooth", v);
+  for (const v of ["1.0.0", "0.9.0", "1.1.1", "odd"]) assert.equal(variantFor(variants, { build: "x", version: v }), "standard", v);
+  assert.equal(variantFor(variants, { what: "stock" }), "standard");
+  assert.equal(variantFor([], {}), null);
+  assert.equal(V.choice(variants.slice(0, 1), "standard"), null, "one firmware: nothing to choose");
+  assert.deepEqual(V.choice(variants, "bluetooth"), { chosen: "bluetooth", options: [{ id: "standard", label: "HyperRig", text: "a" }, { id: "bluetooth", label: "With Bluetooth audio", text: "b" }] });
+  assert.equal(V.stock("011", V.choice(variants, "standard")).choose.options.length, 2);
+  assert.equal(V.hyperrig("1.1.1", {}).choose, undefined, "up to date and nothing else to choose");
+});
+
 const [ENGINE, LOADER, ONLY] = process.argv.slice(2);
 const assets = LOADER ? (() => {
   const read = n => new Uint8Array(fs.readFileSync(path.join(LOADER, n)));
@@ -755,6 +770,30 @@ if (ENGINE && assets) {
     const state = await engine.talk("O");
     assert.equal(state[0] | state[1] << 8, 0, "nothing was erased or programmed");
     assert.ok(count > 0);
+  });
+
+  test("two firmwares: the one the pedal has is offered, the other can be chosen, and what is chosen is written", async () => {
+    const before = stockFlash(), pedal = await pedalWith(before), computer = new Computer();
+    await installed(computer, pedal);
+    const plain = area({ text: "HyperRig auth", size: 0x76000 }), bt = area({ text: "HyperRig auth", size: 0x75000 });
+    const variants = [{ id: "standard", label: "HyperRig", text: "All the memory.", build: "1111456789abcdef", image: plain },
+      { id: "bluetooth", label: "HyperRig with Bluetooth audio", text: "Music from a phone.", build: "2222456789abcdef", image: bt }];
+    const own = { ...assets, version: "1.1.1", build: variants[0].build, image: plain, variants };
+    pedal.set.hrid = "HRID 1 1.1.1 1111456789abcdef banks=3";
+    const run = computer.program(pedal, { own });
+    await run.installer.home();
+    assert.deepEqual([run.last().title, run.last().actions.map(a => a.label), run.last().choose.chosen],
+      ["HyperRig is on your pedal", ["Open the editor", "Change firmware", "Restore the original firmware"], "standard"]);
+    pedal.set.hrid = "HRID 1 1.1.1 2222456789abcdef banks=3";
+    await run.installer.act("install", { variant: "bluetooth" });
+    assert.equal(run.last().screen, "done", run.lines.join("\n"));
+    assert.ok(W.same((await pedal.flash()).subarray(F.APP, F.APP_END), F.areaFor(bt, before.subarray(F.APP))), "the chosen image is on the pedal");
+    await run.installer.home();
+    assert.deepEqual([run.last().title, run.last().choose.chosen], ["HyperRig is on your pedal", "bluetooth"]);
+    pedal.set.hrid = "HRID 1 1.1.0 3333456789abcdef banks=3";
+    await run.installer.home();
+    assert.deepEqual([run.last().title, run.last().choose.chosen], ["An update is ready", "bluetooth"], "1.1.0 had Bluetooth audio");
+    assert.ok(await run.installer.act("install", { variant: "nothing" }) === undefined && run.installer.chosen === "bluetooth", "an unknown firmware is not taken");
   });
 
   test("a HyperRig that is a MIDI device too is known by its serial port, updated, and gives the original back", async () => {

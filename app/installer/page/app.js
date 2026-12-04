@@ -13,7 +13,8 @@
     // Pressed: the screen's buttons are off at once, until the screen of what comes of it; the core may first talk to the pedal for a while.
     const buttons = enabled => document.querySelectorAll("#actions button").forEach(b => { b.disabled = !enabled; });
     buttons(false);
-    installer.act(name).catch(e => log("act: " + (e && e.stack || e))).finally(() => { if (!installer.busy) buttons(true); });
+    const picked = document.querySelector('#chooseList input[name="variant"]:checked');
+    installer.act(name, { variant: picked ? picked.value : null }).catch(e => log("act: " + (e && e.stack || e))).finally(() => { if (!installer.busy) buttons(true); });
   }
   function button(a, first) {
     const b = document.createElement("button");
@@ -54,6 +55,17 @@
       $("meterFill").style.width = p + "%";
       $("meter").setAttribute("aria-valuenow", p);
     }
+    if (!before || JSON.stringify(before.choose) !== JSON.stringify(v.choose)) {
+      const list = $("chooseList"), c = v.choose;
+      $("choose").hidden = !c;
+      list.replaceChildren(...(c ? c.options : []).map(o => {
+        const label = document.createElement("label"), input = document.createElement("input"), name = document.createElement("b"), what = document.createElement("span");
+        input.type = "radio"; input.name = "variant"; input.value = o.id; input.checked = o.id === c.chosen;
+        name.textContent = o.label; what.textContent = o.text;
+        label.append(input, name, what);
+        return label;
+      }));
+    }
     if (!before || JSON.stringify(before.actions) !== JSON.stringify(v.actions)) {
       if ($("ask").open) $("ask").close();
       $("actions").replaceChildren(...(v.actions || []).map((a, i) => button(a, i === 0)));
@@ -93,11 +105,20 @@
     keep: async (unit, note) => { await good(await fetch(at("keep", { unit }), { method: "POST", body: JSON.stringify(note) })); },
   };
   const sha256 = async data => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)), b => b.toString(16).padStart(2, "0")).join("");
+  /* The firmware of the program, checked file by file: the loader, and one image, or several to choose from (about.variants:
+   * [{ id, label, text, build, image }], the first the one written when nothing else is chosen). */
   async function firmware() {
     const about = await (await good(await fetch("firmware/firmware.json", { cache: "no-store" }))).json(), out = { version: about.version, build: about.build, loader: about.loader, stored: about.stored };
-    for (const [name, key] of [["image.bin", "image"], ["stage-package.bin", "pack"], ["stage-code.bin", "code"]]) {
-      out[key] = await bytes(await fetch("firmware/" + name, { cache: "no-store" }));
-      if (await sha256(out[key]) !== about.sha256[name]) throw new Error("firmware/" + name);
+    const load = async name => {
+      const raw = await bytes(await fetch("firmware/" + name, { cache: "no-store" }));
+      if (await sha256(raw) !== about.sha256[name]) throw new Error("firmware/" + name);
+      return raw;
+    };
+    for (const [name, key] of [["image.bin", "image"], ["stage-package.bin", "pack"], ["stage-code.bin", "code"]]) out[key] = await load(name);
+    if (Array.isArray(about.variants) && about.variants.length) {
+      out.variants = [];
+      for (const v of about.variants) out.variants.push({ id: v.id, label: v.label, text: v.text, build: v.build, image: v.image === "image.bin" ? out.image : await load(v.image) });
+      out.build = out.variants[0].build;
     }
     return out;
   }

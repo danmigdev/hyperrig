@@ -38,9 +38,23 @@
   const REFUSALS = { 5: "mismatch", 6: "mismatch", 8: "noway" };          // what the loader itself answered
   const kindOf = e => e instanceof Trouble ? e.kind : e && e.code === "loader" ? REFUSALS[e.status] || "failed" : e && KINDS[e.code] || (e && e.name === "NotAllowedError" ? "busy" : "failed");
 
+  /* The firmwares of a program, when it has more than one (assets.variants: [{ id, label, text, build, image }], the same version
+   * and loader): which one a pedal that has a HyperRig gets by default. Its own build when it is one of them; 1.1.0 and the
+   * candidates before it had Bluetooth audio, and nothing else; a HyperRig before 1.1.0 had no Bluetooth audio. */
+  function variantFor(variants, situation) {
+    if (!Array.isArray(variants) || !variants.length) return null;
+    const same = variants.find(v => situation && v.build === situation.build);
+    if (same) return same.id;
+    const bt = variants.find(v => v.id === "bluetooth"), plain = variants.find(v => v.id === "standard") || variants[0];
+    const v = situation && situation.version;
+    if (bt && v && /^1\.1\.0(?:-rc\.\d+)?$/.test(v)) return bt.id;
+    return plain.id;
+  }
+
   class Installer {
     constructor(env, assets, { show, log = () => {}, times = {} }) {
       Object.assign(this, { env, assets, show, log });
+      this.chosen = assets.variants && assets.variants.length ? assets.variants[0].id : null;
       this.times = { look: 700, loader: 45000, back: 45000, settle: 400, pedal: {}, ...times };
       this.busy = false;
       this.stopped = false;
@@ -101,19 +115,32 @@
         } catch (e) { this.log("look: " + (e && e.stack || e)); }
       }
     }
+    /* The firmware to write: one of the program's, as chosen; its image and build become what a job writes and checks. */
+    choose(id) {
+      const variants = this.assets.variants || [];
+      const v = variants.find(x => x.id === id);
+      if (!v) return false;
+      this.chosen = v.id;
+      Object.assign(this.assets, { image: v.image, build: v.build, variant: v.id });
+      return true;
+    }
+    choice() { return V.choice(this.assets.variants, this.chosen); }
     async home(plugged = false) {
       this.situation = await this.look();
       const s = this.situation;
       this.log("connected: " + JSON.stringify(s));
+      if (this.assets.variants && this.assets.variants.length) this.choose(variantFor(this.assets.variants, s));
       if (this.holding && plugged && s.what !== "loader") return;
       this.holding = false;
       if (s.what === "none") return this.show(V.search());
       if (s.what === "updater") return this.show(V.updater(s.name));
-      if (s.what === "stock") return this.show(KNOWN_STOCK.includes(s.version) ? V.stock(s.version) : V.untried(s.version));
+      if (s.what === "stock") return this.show(KNOWN_STOCK.includes(s.version) ? V.stock(s.version, this.choice()) : V.untried(s.version));
       if (s.what === "hyperrig") {
-        const other = s.build !== this.assets.build, ahead = other && order(s.version, this.assets.version) === 1;
+        const ours = (this.assets.variants || []).some(v => v.build === s.build);
+        const other = s.build !== this.assets.build && !ours, ahead = other && order(s.version, this.assets.version) === 1;
         const through = F.imageEnd(this.assets.image) > F.APP_END && order(s.version, WIDE_FROM) === -1;
-        return this.show(V.hyperrig(s.version, { newer: other && !ahead ? this.assets.version : null, ahead: ahead ? this.assets.version : null, entry: s.entry, through }));
+        return this.show(V.hyperrig(s.version, { newer: other && !ahead ? this.assets.version : null, ahead: ahead ? this.assets.version : null, entry: s.entry, through,
+          choose: ahead ? null : this.choice(), other: ours }));
       }
       let found;
       try { found = await this.inLoader(s.id, async (loader, hello) => ({ hello, ...await this.noteOf(loader) })); }
@@ -123,12 +150,14 @@
         return this.show(V.trouble(e.kind, { again: e.kind === "flashprobe" }));
       }
       if (!found.hello.whole) { this.show(V.resume(found.note && found.note.state === "writing" ? found.note.job : "install")); return; }
-      this.show(V.waiting(found.backups.some(b => b.kind === "stock")));
+      this.show(V.waiting(found.backups.some(b => b.kind === "stock"), this.choice()));
     }
 
     /* ---- the buttons ---- */
-    async act(action) {
+    /* variant: the firmware the person chose on the screen, when the program has more than one. */
+    async act(action, { variant = null } = {}) {
       if (this.busy) return;
+      if (variant && !this.choose(variant)) return;
       if (action === "install" || action === "restore" || action === "save") return this.run(action);
       if (action === "continue") return this.run(null);
       if (action === "again" || action === "home") { this.holding = false; return this.home(); }
@@ -450,6 +479,6 @@
     }
   }
 
-  const api = { Installer, Trouble, KNOWN_STOCK, WIDE_FROM, kindOf, order };
+  const api = { Installer, Trouble, KNOWN_STOCK, WIDE_FROM, kindOf, order, variantFor };
   if (node) module.exports = api; else root.HrFlow = api;
 })(typeof globalThis === "object" ? globalThis : this);
