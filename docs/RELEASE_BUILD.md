@@ -227,8 +227,8 @@ python -B tools/make_screenshots.py --bundle build/release-parts/editor --progra
 
 **Actions > Build release artifacts > Run workflow**, on `main`, with the version. The files are
 in the run. The checks run there too, on what the run built:
-- the firmware's, on both firmwares, the loader's and the tests on Ubuntu (job `checks`), each firmware's in two
-  shards of about the same time, four checks at a time;
+- the firmware's, on both firmwares, the loader's and the tests on Ubuntu (job `checks`), each firmware's in five
+  shards of about the same time, two checks at a time (four at a time ran each check half as fast on those runners);
 - the page check (job `checks-pages`) and the program's (job `checks-program`) on Windows with its Microsoft Edge.
 
 Each of these jobs keeps its passes between runs (GitHub's cache of the repository, `build/check-cache`), and a pass is

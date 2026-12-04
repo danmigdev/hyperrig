@@ -19,19 +19,24 @@ without the playback; a pedal in mono; full scale; setting 0; the ticks of the m
 What it cannot tell: whether the controller takes the isochronous mode as written, and how a computer or a phone takes the stream. That
 is for the pedal to show. Nothing of this is a hardware or audio test.
 
+The parts with pedals of their own run at once, each in a process of its own; the rows are the same, in the same order.
+
 Usage, from the repository root:
     python -B tools/check_mini_uac.py BUILD
 BUILD is an output directory of tools/build_hyperrig_mini_image.py --product."""
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import math
+import os
 import struct
 import sys
 from pathlib import Path
 
 import numpy as np
+import numpy.fft  # noqa: F401  the parts measure with it in their own processes; imported here, it is among what this check reads
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
@@ -281,6 +286,13 @@ def tone_quality(left, start):
     return hz, swing, (round(float(levels.min()), 3), round(float(levels.max()), 3)), worst
 
 
+class Rows(list):
+    """The rows of one part of the check, as it makes them. A part's name among them says where that part's rows go."""
+
+    def __call__(self, name, good, seen=None):
+        self.append({'check': name, 'held': bool(good), 'seen': seen})
+
+
 def playback(build, row):
     """The playback, step 2: the computer plays into the pedal's output."""
     m = Mic(build)
@@ -313,42 +325,45 @@ def playback(build, row):
     row('UAC counts the packets and frames heard, one start of the playback', state[6] == 1 and state[7] == 3000 and state[8] == 144000 and state[9] == 1, state)
     row('every write of RXCSR keeps the endpoint isochronous', len(m.rx_iso) > 3000 and all(m.rx_iso), [len(m.rx_iso), m.rx_iso.count(False)])
 
+
+def triangles(build, row, second, step_out, name):
+    """The computer's packets into the two places of the endpoint's buffer, the second the given bytes on."""
     def triangle(k):
         v = abs(k % 64000 - 32000) - 16000                # a frame apart, a step of 1: a packet twice or missed is a jump of 48
         return v, v
 
-    for second, step_out, name in ((512, (), 'the controller\'s two places, in turn, the second 512 bytes on: every packet taken once and in order'),
-                                   (256, (), 'the second place 256 bytes on'),
-                                   (1024, (1, 300, 301, 700), 'the second place 1,024 bytes on, the first packet in it and packets out of step: '
-                                                              'each taken from the place it came into')):
-        t = Mic(build, second=second)
-        t.answer('UAC on')
-        t.functions()
-        t.configuration()
-        pif = sorted(t.hooks)[-1]
-        t.request(t.hooks[pif], 0x01, 11, 1, 0, pif, 0, 0, 0)
-        got, _ = play(t, 1.0, triangle, step_out=step_out)
-        lv = [v >> 8 for two, l, r in got for v in l]
-        f0 = next((i for i, v in enumerate(lv) if v), 0)
-        steps = np.diff(np.array(lv[f0 + 8:]))
-        row(f'{name}: a triangle comes out without a jump', len(steps) > 40000 and int(np.abs(steps).max()) <= 2,
-            [len(steps), int(np.abs(steps).max()) if len(steps) else None, t.answer()[7:]])
+    t = Mic(build, second=second)
+    t.answer('UAC on')
+    t.functions()
+    t.configuration()
+    pif = sorted(t.hooks)[-1]
+    t.request(t.hooks[pif], 0x01, 11, 1, 0, pif, 0, 0, 0)
+    got, _ = play(t, 1.0, triangle, step_out=step_out)
+    lv = [v >> 8 for two, l, r in got for v in l]
+    f0 = next((i for i, v in enumerate(lv) if v), 0)
+    steps = np.diff(np.array(lv[f0 + 8:]))
+    row(f'{name}: a triangle comes out without a jump', len(steps) > 40000 and int(np.abs(steps).max()) <= 2,
+        [len(steps), int(np.abs(steps).max()) if len(steps) else None, t.answer()[7:]])
 
-    for drift, name in ((0.002, 'faster'), (-0.002, 'slower')):
-        d = Mic(build)
-        d.answer('UAC on')
-        d.functions()
-        d.configuration()
-        pi = sorted(d.hooks)[-1]
-        d.request(d.hooks[pi], 0x01, 11, 1, 0, pi, 0, 0, 0)
-        got, _ = play(d, 8.0, tone, drift=drift)
-        lv = [v for two, l, r in got for v in l]
-        f0 = next(i for i, v in enumerate(lv) if v)
-        hz2, swing2, levels2, rest2 = tone_quality(lv, f0 + 4 * PEDAL)        # once the step has followed
-        row(f'the computer\'s clock 0.2 % {name}: the ring starts once and the tone goes on, at its pitch, steady, without a gap and clean',
-            d.answer()[9] == 1 and max(map(abs, levels2)) < 0.2 and rest2 < -60 and swing2 < 0.03 and abs(hz2 - 1000 * (1 + drift)) < 0.5,
-            [d.answer(), round(hz2, 2), round(swing2, 4), levels2, round(rest2, 1)])
 
+def clock(build, row, drift, name):
+    """The computer's clock faster or slower than the pedal's, while it plays."""
+    d = Mic(build)
+    d.answer('UAC on')
+    d.functions()
+    d.configuration()
+    pi = sorted(d.hooks)[-1]
+    d.request(d.hooks[pi], 0x01, 11, 1, 0, pi, 0, 0, 0)
+    got, _ = play(d, 8.0, tone, drift=drift)
+    lv = [v for two, l, r in got for v in l]
+    f0 = next(i for i, v in enumerate(lv) if v)
+    hz2, swing2, levels2, rest2 = tone_quality(lv, f0 + 4 * PEDAL)        # once the step has followed
+    row(f'the computer\'s clock 0.2 % {name}: the ring starts once and the tone goes on, at its pitch, steady, without a gap and clean',
+        d.answer()[9] == 1 and max(map(abs, levels2)) < 0.2 and rest2 < -60 and swing2 < 0.03 and abs(hz2 - 1000 * (1 + drift)) < 0.5,
+        [d.answer(), round(hz2, 2), round(swing2, 4), levels2, round(rest2, 1)])
+
+
+def mono_pedal(build, row):
     mono = Mic(build)
     mono.answer('UAC on')
     mono.functions()
@@ -361,6 +376,8 @@ def playback(build, row):
     row('a pedal in mono gets the two channels in its one', abs(level([b for b in after if not b[0]]) / level([b for b in after if b[0]]) - 0.75) < 0.01,
         round(level([b for b in after if not b[0]]) / level([b for b in after if b[0]]), 4))
 
+
+def full_scale(build, row):
     full = Mic(build)
     full.answer('UAC on')
     full.functions()
@@ -371,6 +388,9 @@ def playback(build, row):
     tail = got[-1]
     row('full scale: saturated, never wrapped round', set(tail[1]) == {0x7FFFFF} and set(tail[2]) == {-0x800000}, [tail[1][:2], tail[2][:2]])
 
+
+def recording_too(build, row):
+    """The playback with the recording going, then the playback alone: the ticks of the mix against what is counted for each."""
     both = Mic(build)
     both.answer('UAC on')
     both.functions()
@@ -404,13 +424,8 @@ def playback(build, row):
         ticks <= counted and cost == counted + 400, {'ticks of the mix': ticks, 'instructions': most, 'counted': counted, 'with the recording': cost})
 
 
-def check(build):
-    rows = []
-
-    def row(name, good, seen=None):
-        rows.append({'check': name, 'held': bool(good), 'seen': seen})
-        print('   ok  ' if good else '   FAIL', name, '' if good else json.dumps(seen, default=repr)[:900], flush=True)
-
+def link(build, row):
+    """The trial, the descriptors, the requests, the packets, stopped and the room, on one pedal; where the other parts' rows go."""
     m = Mic(build)
     row('UAC says off at first, nothing streaming, nothing playing', m.answer() == [0] * 10, m.answer())
     plain = m.functions()
@@ -521,6 +536,29 @@ def check(build):
     row('UAC counts the packets (two firsts, of the two starts, and the rest), one start of the reading, the silent ones', state[1] == 1
         and state[2] == 2 + len(packets) and state[4] == 1 and state[5] == started + 2, [state, len(packets), started])
 
+    row.append('drifting')
+
+    # stopped
+    m.request(hook, 0x01, 11, 0, 0, stream_if, 0, 0, 0)
+    before = len(m.packets)
+    m.p.where['__sent'] = m.handlers[0x83]
+    m.p.run('__sent')
+    m.p.run('hyperrig_uac_block')
+    row('setting 0 stops it: no packet more, nothing copied', len(m.packets) == before and m.answer()[1] == 0, m.answer())
+
+    row.extend(PLAYBACK)
+
+    # the room
+    ticks = round(copy_steps * CYCLES / TICK)
+    m.request(hook, 0x01, 11, 1, 0, stream_if, 0, 0, 0)
+    counted = m.p.run('hyperrig_extra_cost')
+    m.request(hook, 0x01, 11, 0, 0, stream_if, 0, 0, 0)
+    row('the copy of a block takes no more ticks than the room for blocks counts for it while it streams, and none when it does not',
+        ticks <= 400 and counted == 400 and m.p.run('hyperrig_extra_cost') == 0, {'ticks of the copy': ticks, 'instructions': copy_steps, 'counted': counted})
+
+
+def recording_drift(build, row):
+    """The recording with the pedal's clock faster, then slower, than the computer's, on one pedal."""
     drifting = Mic(build)
     drifting.answer('UAC on')
     drifting.functions()
@@ -539,23 +577,44 @@ def check(build):
         row(f'a pedal clock 0.2 % {name} than the computer\'s, blocks two at a time: a frame more or less now and then, every frame once',
             not gaps and set(sz) <= {47, 48, 49, 50} and len(sz) >= 3, [sz, gaps[:5], drifting.answer()])
 
-    # stopped
-    m.request(hook, 0x01, 11, 0, 0, stream_if, 0, 0, 0)
-    before = len(m.packets)
-    m.p.where['__sent'] = m.handlers[0x83]
-    m.p.run('__sent')
-    m.p.run('hyperrig_uac_block')
-    row('setting 0 stops it: no packet more, nothing copied', len(m.packets) == before and m.answer()[1] == 0, m.answer())
 
-    playback(build, row)
+# The parts apart from the link's, each with pedals of its own: its simulated seconds (the longest go first), what runs it, and with what.
+PARTS = {
+    'drifting': (6.0, recording_drift, ()),
+    'playback': (3.0, playback, ()),
+    'triangle 512': (1.0, triangles, (512, (), 'the controller\'s two places, in turn, the second 512 bytes on: every packet taken once and in order')),
+    'triangle 256': (1.0, triangles, (256, (), 'the second place 256 bytes on')),
+    'triangle 1024': (1.0, triangles, (1024, (1, 300, 301, 700), 'the second place 1,024 bytes on, the first packet in it and packets out of '
+                                                                  'step: each taken from the place it came into')),
+    'faster': (8.0, clock, (0.002, 'faster')),
+    'slower': (8.0, clock, (-0.002, 'slower')),
+    'mono': (1.0, mono_pedal, ()),
+    'full': (0.3, full_scale, ()),
+    'recording too': (2.0, recording_too, ()),
+}
+PLAYBACK = ['playback', 'triangle 512', 'triangle 256', 'triangle 1024', 'faster', 'slower', 'mono', 'full', 'recording too']
 
-    # the room
-    ticks = round(copy_steps * CYCLES / TICK)
-    m.request(hook, 0x01, 11, 1, 0, stream_if, 0, 0, 0)
-    counted = m.p.run('hyperrig_extra_cost')
-    m.request(hook, 0x01, 11, 0, 0, stream_if, 0, 0, 0)
-    row('the copy of a block takes no more ticks than the room for blocks counts for it while it streams, and none when it does not',
-        ticks <= 400 and counted == 400 and m.p.run('hyperrig_extra_cost') == 0, {'ticks of the copy': ticks, 'instructions': copy_steps, 'counted': counted})
+
+def part(job):
+    name, build = job
+    _, run, extra = PARTS[name]
+    rows = Rows()
+    run(build, rows, *extra)
+    return list(rows)
+
+
+def check(build):
+    """The parts run at once, each in a process of its own; this process runs the link's part itself (and so reads what the others
+    read). The rows come out in the order of the whole check."""
+    names = sorted(PARTS, key=lambda n: -PARTS[n][0])
+    with concurrent.futures.ProcessPoolExecutor(max_workers=min(len(names), os.cpu_count() or 1)) as pool:
+        running = {n: pool.submit(part, (n, build)) for n in names}
+        mine = Rows()
+        link(build, mine)
+        done = {n: f.result() for n, f in running.items()}
+    rows = [r for item in mine for r in (done[item] if isinstance(item, str) else [item])]
+    for r in rows:
+        print('   ok  ' if r['held'] else '   FAIL', r['check'], '' if r['held'] else json.dumps(r['seen'], default=repr)[:900], flush=True)
     return rows
 
 

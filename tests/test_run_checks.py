@@ -164,6 +164,18 @@ class Reuse(unittest.TestCase):
         self.assertEqual({k: run.reused_from['s'][k] for k in ('run', 'commit')}, {'run': '7/2', 'commit': 'c0ffee'})
         self.assertIn('run 7/2, commit c0ffee', said[-1])
 
+    def test_a_compiled_module_is_its_source(self):
+        cache = self.dir / 'pkg/__pycache__'
+        cache.mkdir(parents=True)
+        source, compiled, alone = self.dir / 'pkg/mod.py', cache / 'mod.cpython-312.pyc', cache / 'only.cpython-312.pyc'
+        source.write_text('x = 1\n')
+        compiled.write_bytes(b'made at one time')
+        alone.write_bytes(b'no source beside it')
+        deps = rc.inputs_of(rc.Step('s', []), {'read': [str(compiled), str(alone)]}, rc.Hashes())
+        self.assertEqual(sorted(deps), sorted(['f:' + rc.norm(source), 'f:' + rc.norm(alone)]))
+        compiled.write_bytes(b'made again, another time')       # as every install of the package does
+        self.assertEqual(rc.inputs_of(rc.Step('s', []), {'read': [str(compiled), str(alone)]}, rc.Hashes()), deps)
+
     def test_shards_share_every_step_once(self):
         steps = rc.battery(given={'firmware': 'build/f'})
         names = rc.closure(steps, [n for n in steps if n.startswith('fw:')] + ['stage_target', 'installer', 'pytest'])

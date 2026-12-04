@@ -249,12 +249,24 @@ def paths_in(tokens, cwd):
     return out
 
 
+def source_of(path):
+    """A compiled module as its source. The bytes of a .pyc carry the time of its source, so every install of a package makes
+    other ones; and Python reads a good .pyc, not the source. Without its source beside it, the .pyc itself."""
+    p = Path(path)
+    if p.suffix == '.pyc' and p.parent.name == '__pycache__':
+        source = p.parent.parent / (p.name.split('.', 1)[0] + '.py')
+        if source.is_file():
+            return source
+    return path
+
+
 def inputs_of(step, trace, hashes):
     """The inputs of a step that ran: what it read, listed and named, and what was declared for it. {kind:path: hash}."""
     outputs = [norm(ROOT / o) for o in step.outputs]
     deps = {}
 
     def add_file(p):
+        p = source_of(p)
         if not ignored(p, outputs) and os.path.isfile(p):
             deps['f:' + norm(p)] = hashes.file(p)
 
@@ -303,12 +315,18 @@ def salt():
 
 
 def recheck(deps, hashes):
+    """The inputs that are not as they were, all of them."""
+    changed = []
     for k, want in deps.items():
         kind, path = k[0], k[2:]
         now = hashes.file(path) if kind == 'f' else hashes.tree(path) if kind == 't' else hashes.listing(path)
         if now != want:
-            return path
-    return None
+            changed.append(path)
+    return changed
+
+
+def shown(path):
+    return os.path.relpath(path, ROOT) if norm(path).startswith(norm(ROOT)) else path
 
 
 # --- the run ---
@@ -321,6 +339,7 @@ class Run:
         self.state = {}                                  # name: reused, held, failed, skipped
         self.excused = {}                                # name: the rows that failed and may, on a sealed firmware
         self.reused_from = {}                            # name: where the pass it reused held
+        self.changed = {}                                # name: the inputs that changed since its pass (the first 20)
         self.why = {}
         self.times = {}
         self.cond = threading.Condition()
@@ -342,7 +361,8 @@ class Run:
             return 'no inputs were recorded'
         changed = recheck(r['deps'], self.hashes)
         if changed:
-            return 'changed: ' + os.path.relpath(changed, ROOT) if norm(changed).startswith(norm(ROOT)) else 'changed: ' + changed
+            self.changed[step.name] = [shown(c) for c in changed[:20]]
+            return f'changed: {shown(changed[0])}' + (f' and {len(changed) - 1} more' if len(changed) > 1 else '')
         for o, want in r.get('outputs', {}).items():
             if self.hashes.tree(ROOT / o) != want:
                 return 'its output is not there as it was'
@@ -509,7 +529,9 @@ def main(argv=None):
         summary['reused_from'] = {n: run.reused_from[n] for n in names if run.state.get(n) == 'reused'}
     if run.excused:                                      # said, not hidden: what of the battery does not hold on a sealed firmware
         summary['rows_that_do_not_hold_on_the_bluetooth_firmware'] = {n: {'rows': rows, 'why': BLUETOOTH_FIRMWARE[n]['why']} for n, rows in sorted(run.excused.items())}
-    (WORK / 'summary.json').write_text(json.dumps({**summary, 'steps': {n: run.state.get(n) for n in names}}, indent=1), encoding='utf-8')
+    changed = {n: run.changed[n] for n in names if n in run.changed}          # in the file only: what made each step run again
+    (WORK / 'summary.json').write_text(json.dumps({**summary, 'steps': {n: run.state.get(n) for n in names}, **({'changed': changed} if changed else {})},
+                                                  indent=1), encoding='utf-8')
     print(json.dumps(summary))
     return 0 if summary['held'] else 1
 
