@@ -506,8 +506,13 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 
 - Windows only. The program is not signed.
 - **Two firmwares.** With Bluetooth audio the pedal has about 4 KB of free memory beside a capture, instead of about 120 KB:
-  heavy presets, uploads and saving can be refused there ([Bluetooth audio](#bluetooth-audio)). The choice in the program and
-  changing from one firmware to the other were tried in the simulator; on a pedal see what the release notes say.
+  heavy presets, uploads and saving can be refused there ([Bluetooth audio](#bluetooth-audio)). On one pedal, an update from
+  1.1.0 kept the firmware with Bluetooth audio, **Change firmware** went to HyperRig with the presets kept, and three presets
+  with captures, IRs and delays were imported there. Changing back to Bluetooth audio, and music from a phone on 1.1.1, were
+  not tried on a pedal.
+- **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
+  reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
+  may, if the pedal has the time for them.
 - **Bluetooth audio** was tried with one Android phone on one pedal: pairing, and its music at the output. Not tried: another
   phone or an iPhone, a computer as the source, the phone coming back by itself after the pedal was off, a long session, the
   editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for

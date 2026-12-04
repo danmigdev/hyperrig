@@ -21,14 +21,20 @@ version that is not the one in
 
 | File | What it is |
 |---|---|
-| `HyperRig-X.Y.Z-Windows-x64.zip` | The program: the editor, the installer, and in it the firmware and the loader |
-| `HyperRig-X.Y.Z-firmware.zip` | The firmware and the loader by themselves, with their records and licences |
+| `HyperRig-X.Y.Z-Windows-x64.zip` | The program: the editor, the installer, and in it the firmwares and the loader |
+| `HyperRig-X.Y.Z-firmware.zip` | The firmwares and the loader by themselves, with their records and licences |
 | `HyperRig-X.Y.Z-editor.zip` | The editor's checked bundle (`editor/`, with `bundle.json`), byte for byte the editor in the program: what `tools/build_android_editor.py --bundle` takes |
 | `HyperRig-X.Y.Z-Android.apk` | The Android app of the same version, signed; added to the draft after the workflow |
 | `provenance.json` | The commit, the inputs, the checksums of the firmware, the loader and the archives |
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
 
-The firmware and the loader are compiled from the source of the commit, twice: both times must
+From 1.1.1 a release has two firmwares, and the installer asks which to put on the pedal: HyperRig, the
+product build (`firmware/` in the parts and in the firmware archive, `image.bin` in the program), and HyperRig
+with Bluetooth audio (`firmware-bt/`, `image-bt.bin`). The program's `installer/firmware/firmware.json` lists them
+as `variants`, each with its build, its checksum and what it means for the person; the editor takes either as its
+own.
+
+The firmwares and the loader are compiled from the source of the commit, twice: both times must
 give the same bytes. The application without the product option must still be the MINI v4 area,
 byte for byte: that shows that nothing of its tree was changed outside the option. The
 same commit gives the same firmware and loader on Windows with WSL and on a fresh Linux clone.
@@ -58,7 +64,8 @@ JieLi's `ld` makes the link; pi32v2-isa's linker does not place this one as JieL
 source of the build and the SDK's lock. From the same inputs, the build gives the application of 1.1.0 byte for
 byte, apart from the build id it says and the checksums over it.
 
-The battery runs on it. The checks model the application of the product build without Bluetooth audio, and a few
+The battery runs on it with `--firmware` (the workflow's job `checks-bt`); without `--firmware` the battery
+builds and checks the product firmware. The checks model the application of the product build without Bluetooth audio, and a few
 of their rows do not hold on this firmware: [`tools/run_checks.py`](../tools/run_checks.py) names each with why
 (`BLUETOOTH_FIRMWARE`: two rows of the Bluetooth controllers' check about Forget, the rows of the capture switch that
 compare the engine's memory byte by byte, and the rows that compare the time Swell and the harmonizer take with what
