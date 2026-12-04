@@ -1,0 +1,1 @@
+/* The freestanding decoder does not use errno. */
