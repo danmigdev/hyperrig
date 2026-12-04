@@ -207,24 +207,53 @@ def tone_key(path):
     return key
 
 
-def installer(firmware, loader, product):
-    """{path in the installer's folder: bytes}: the page, its parts, the firmware and the loader."""
-    out = {name: (INSTALLER / source).read_bytes() for name, source in INSTALLER_FILES.items()}
+# The firmwares of a release that the person chooses from in the installer (app/installer/flow.js), in the order shown: the first is
+# the one written when nothing else is chosen. What each says is what it means for the person.
+VARIANTS = {
+    'standard': ('HyperRig', 'All of the pedal\'s memory for captures, cab IRs and effects. No music from a phone over Bluetooth; '
+                 'the editor over Bluetooth and Bluetooth MIDI stay.'),
+    'bluetooth': ('HyperRig with Bluetooth audio', 'A phone\'s music over Bluetooth, mixed with the guitar. Much less memory: '
+                  'heavy presets (delays and reverbs beside a capture) may not fit, and loading a capture or an IR or saving a preset '
+                  'can be refused.'),
+}
+
+
+def area_image(firmware, products):
+    """(record, image) of a firmware folder, the image checked against its record and the product one the editor takes."""
     record = json.loads((Path(firmware) / 'build-manifest.json').read_bytes())
     image = (Path(firmware) / 'hyperrig-mini.app-area.bin').read_bytes()
-    require(record.get('product') == product, 'the firmware is not the one the editor is made for')
+    require(record.get('product') in products, 'the firmware is not one the editor is made for')
     require(sha(image) == record['area_sha256'] and 0x7E000 <= len(image) <= 0x9C000 and len(image) % 4096 == 0, 'the firmware image differs from its record')
+    return record, image
+
+
+def installer(firmware, loader, product, bluetooth=None, products=None):
+    """{path in the installer's folder: bytes}: the page, its parts, the firmware and the loader. bluetooth: the folder of the
+    release's firmware with Bluetooth audio, which the installer then offers beside the first."""
+    out = {name: (INSTALLER / source).read_bytes() for name, source in INSTALLER_FILES.items()}
+    products = products or [product]
+    record, image = area_image(firmware, [product])
     report = json.loads((Path(loader) / 'report.json').read_bytes())
     package, code, stream = ((Path(loader) / n).read_bytes() for n in ('stage-package.bin', 'stage-code.bin', 'stage-ota.bin'))
     require(sha(package) == report['package_sha256'] and sha(code) == report['padded_sha256'] and sha(stream) == report['stored_sha256'],
             'the loader differs from its report')
     about = {'version': product['version'], 'build': product['build_id'], 'area_sha256': sha(image), 'loader': report['build'], 'stored': len(stream),
              'sha256': {'image.bin': sha(image), 'stage-package.bin': sha(package), 'stage-code.bin': sha(code)}}
-    out.update({'firmware/firmware.json': editor.encoded(about), 'firmware/image.bin': image, 'firmware/stage-package.bin': package, 'firmware/stage-code.bin': code})
+    out.update({'firmware/firmware.json': None, 'firmware/image.bin': image, 'firmware/stage-package.bin': package, 'firmware/stage-code.bin': code})
+    if bluetooth:
+        other, other_image = area_image(bluetooth, [p for p in products if p != product])
+        require(other.get('bluetooth_audio') is True and record.get('bluetooth_audio') is not True, 'the second firmware is the one with Bluetooth audio')
+        about['sha256']['image-bt.bin'] = sha(other_image)
+        about['variants'] = [{'id': 'standard', 'label': VARIANTS['standard'][0], 'text': VARIANTS['standard'][1], 'build': product['build_id'],
+                              'area_sha256': sha(image), 'image': 'image.bin'},
+                             {'id': 'bluetooth', 'label': VARIANTS['bluetooth'][0], 'text': VARIANTS['bluetooth'][1],
+                              'build': other['product']['build_id'], 'area_sha256': sha(other_image), 'image': 'image-bt.bin'}]
+        out['firmware/image-bt.bin'] = other_image
+    out['firmware/firmware.json'] = editor.encoded(about)
     return out
 
 
-def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None, installer_preview=None):
+def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None, installer_preview=None, bluetooth=None):
     require(os.name == 'nt', 'the program file is finished with Windows')
     output = Path(output).resolve()
     require(output.is_relative_to(ROOT / 'build') and not output.exists(), 'use a fresh directory under build/')
@@ -268,7 +297,8 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
     inside = 'resources/app/'
     files.update({inside + 'editor/' + name: raw for name, raw in inner.items()})
     if firmware:
-        more = installer(firmware, loader, product)
+        products = [product, *(a['product'] for a in area.get('also', []))]
+        more = installer(firmware, loader, product, bluetooth, products)
         manifest['installer'] = {name: sha(raw) for name, raw in more.items()}
         manifest['firmware_carried'] = json.loads(more['firmware/firmware.json'])
         files.update({inside + 'installer/' + name: raw for name, raw in more.items()})
@@ -383,6 +413,7 @@ def main(argv=None):
     parser.add_argument('--patchstorage-platform', type=int, help="the number of HyperRig's platform on Patchstorage; without it Patchstorage is left out")
     parser.add_argument('--firmware', type=Path, help='output directory of tools/build_hyperrig_mini_image.py --product')
     parser.add_argument('--loader', type=Path, help='output directory of tools/build_mini_stage.py')
+    parser.add_argument('--firmware-bt', type=Path, help='output directory of tools/build_mini_bt_image.py: the installer offers it beside --firmware')
     parser.add_argument('--installer-preview', help='suffix for a desktop installer test build carrying the specified pedal firmware, e.g. issue8.1')
     parser.add_argument('--check', type=Path)
     args = parser.parse_args(argv)
@@ -392,7 +423,7 @@ def main(argv=None):
         if not (args.bundle and args.output) or bool(args.firmware) != bool(args.loader):
             parser.error('--bundle and --output, with --firmware and --loader together, or --check')
         result = build(args.bundle, args.output, make_zip=args.zip, key=tone_key(args.tone3000_key), firmware=args.firmware, loader=args.loader,
-                       share=args.patchstorage_platform, installer_preview=args.installer_preview)
+                       share=args.patchstorage_platform, installer_preview=args.installer_preview, bluetooth=args.firmware_bt)
     print(json.dumps(result, indent=2))
     return 0
 

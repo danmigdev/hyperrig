@@ -309,6 +309,13 @@ computer records, and while it plays, it takes a little of the room for blocks.
 The pedal as a Bluetooth speaker for a phone: the music the phone plays comes out of the pedal, beside its own sound, to play
 along with a song or a backing track without a cable. Nothing has to be turned on in the editor.
 
+It needs the firmware **HyperRig with Bluetooth audio**, which the program offers beside **HyperRig** when it installs or
+updates the pedal. The Bluetooth parts take much of the pedal's memory: with that firmware heavy presets may not fit (a delay
+and a reverb beside a capture), and loading a capture or a cab IR, or saving a preset, can be refused when the memory is used up.
+If you do not play along with a phone, choose **HyperRig**: it has all of the memory, and everything else, the editor over
+Bluetooth and Bluetooth MIDI included. To change, start the program with the pedal connected and choose **Change firmware**:
+your presets, captures and IRs stay.
+
 1. Hold A and B on the pedal for three seconds. Its lights pulse blue for one minute.
 2. Within that minute, in the phone's Bluetooth settings, choose **HyperRig** and four characters with the headphones symbol,
    and accept the request to pair. The phone lists the pedal twice when it also sees it as a device to edit: the entry with the
@@ -498,6 +505,9 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 ## Limits
 
 - Windows only. The program is not signed.
+- **Two firmwares.** With Bluetooth audio the pedal has about 4 KB of free memory beside a capture, instead of about 120 KB:
+  heavy presets, uploads and saving can be refused there ([Bluetooth audio](#bluetooth-audio)). The choice in the program and
+  changing from one firmware to the other were tried in the simulator; on a pedal see what the release notes say.
 - **Bluetooth audio** was tried with one Android phone on one pedal: pairing, and its music at the output. Not tried: another
   phone or an iPhone, a computer as the source, the phone coming back by itself after the pedal was off, a long session, the
   editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for

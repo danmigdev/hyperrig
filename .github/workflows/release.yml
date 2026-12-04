@@ -152,6 +152,37 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  checks-bt:
+    # The firmware's checks again, on the firmware with Bluetooth audio that the program offers beside the standard one; the rows
+    # that tools/run_checks.py names for it are excused there, and only those. The draft waits for them too.
+    needs: parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: parts
+          path: build/release-parts
+      - name: Install the pinned packages
+        run: python -m pip install --disable-pip-version-check pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 pytest==9.1.1 numpy==2.4.2
+      - name: Fetch the pinned inputs (the simulator of pi32v2-isa, the tools of m-bootloader)
+        run: python tools/build_product_release.py fetch --no-electron --no-editor-base --no-firmware
+      - name: The checks of the firmware with Bluetooth audio
+        run: python -B tools/run_checks.py --fresh --no-trace --firmware build/release-parts/firmware-bt --only 'fw:*'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: checks-bt-${{ inputs.version }}
+          path: build/rc/logs
+          if-no-files-found: warn
+          retention-days: 30
+
   checks-program:
     # The page check of the editor, and the program built from these parts as the program job builds it, checked with Microsoft
     # Edge of the runner; then that program is compared with the one in the archive, file by file.
@@ -215,7 +246,7 @@ jobs:
 
   draft:
     if: inputs.create_draft
-    needs: [program, checks, checks-program]
+    needs: [program, checks, checks-bt, checks-program]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

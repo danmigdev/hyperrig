@@ -4,6 +4,21 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 1.1.1
+
+- **Two firmwares to choose from.** On 1.1.0 the Bluetooth audio left the pedal with very little free memory: loading a
+  capture or a cab IR, a delay or a reverb beside a capture, even saving a preset could be refused with *out of memory*.
+  The program now asks which HyperRig to put on the pedal, and an update keeps the one it has:
+  - **HyperRig**: all of the pedal's memory for captures, cab IRs and effects, as before 1.1.0. Everything but the music from a
+    phone; the editor over Bluetooth and Bluetooth MIDI stay.
+  - **HyperRig with Bluetooth audio**: the phone's music as in 1.1.0, with the same little memory: heavy presets may not fit,
+    and loading or saving can be refused. Change to the other one any time in the program; your presets stay
+    ([manual](MANUAL.md#bluetooth-audio)).
+- **The firmware with Bluetooth audio is built from the repository.** Its Bluetooth parts come from the pinned libraries of
+  JieLi's AC79 SDK and HyperRig's own sources; the release builds it twice and compares, as every other part
+  ([building a release](RELEASE_BUILD.md#the-firmware-with-bluetooth-audio)).
+- **Android app 1.1.1** (`versionCode` 1010101): the editor over Bluetooth, for a pedal with either firmware of 1.1.1.
+
 ## 1.1.0
 
 From this release on there is one HyperRig version: the firmware and the loader, the Windows program with the editor, and the

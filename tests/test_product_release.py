@@ -48,11 +48,13 @@ class Release(unittest.TestCase):
             self.assertNotIn('firmware', lock, 'a release ships one firmware')
             self.assertTrue((ROOT / lock['bluetooth']['sdk_lock']).is_file() and (ROOT / lock['bluetooth']['builder']).is_file())
             workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
-            self.assertEqual(workflow.count('--no-firmware'), 3)    # only the job parts fetches the libraries and builds it
+            self.assertEqual(workflow.count('--no-firmware'), 4)    # only the job parts fetches the libraries and builds it
+            self.assertIn("--firmware build/release-parts/firmware-bt --only 'fw:*'", workflow)
+            self.assertIn('needs: [program, checks, checks-bt, checks-program]', workflow)
 
     def test_firmware_ci_installs_the_usb_audio_numeric_dependency(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
-        checks = workflow.split('\n  checks:\n', 1)[1].split('\n  checks-program:', 1)[0]
+        checks = workflow.split('\n  checks:\n', 1)[1].split('\n  checks-bt:', 1)[0]
         pins = re.findall(r'\bnumpy==([0-9]+\.[0-9]+\.[0-9]+)\b', checks)
         self.assertEqual(len(pins), 1, 'firmware checks need a pinned NumPy installation')
         self.assertIn('numpy==' + pins[0], (ROOT / 'docs/RELEASE_BUILD.md').read_text(encoding='utf-8'))

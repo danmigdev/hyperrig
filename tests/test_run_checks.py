@@ -93,7 +93,7 @@ class Reuse(unittest.TestCase):
     def test_only_the_bluetooth_firmware_is_excused_and_only_its_named_rows(self):
         rows = {n: v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()}
         self.assertTrue(all(n in rc.battery() and v['why'] and v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()))
-        self.assertEqual({n: s.excused for n, s in rc.battery().items() if s.excused}, rows, "the battery's own firmware has Bluetooth audio")
+        self.assertTrue(all(not s.excused for s in rc.battery().values()), "the battery's own firmware is the standard one")
         plain, kept, built = self.dir / 'plain', self.dir / 'sealed', self.dir / 'bluetooth'
         for folder, record in ((plain, {'product': {}}), (kept, {'product': {}, 'sealed': {'built': 'outside the repository'}}),
                                (built, {'product': {}, 'bluetooth_audio': True})):

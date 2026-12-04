@@ -6,7 +6,7 @@ TANK-G and TANK-B need other firmware: do not use this one on them.
 
 ## 1. Download
 
-Download [HyperRig-1.1.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.1.0/HyperRig-1.1.0-Windows-x64.zip),
+Download [HyperRig-1.1.1-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.1.1/HyperRig-1.1.1-Windows-x64.zip),
 right-click it, **Extract all**, and start
 `HyperRig.exe` in the folder that comes out. Keep the folder together; nothing is installed
 on the computer.
@@ -27,10 +27,13 @@ computer, not to a hub**, and switch it on.
 
 1. Press **Install HyperRig on a pedal** in the bar, or the gear, **Firmware**, **Install,
    update or restore**. The program says which firmware the pedal has.
-2. Press **Install HyperRig**. It first saves the whole pedal on your computer and checks the
+2. Choose which HyperRig: **HyperRig**, with all of the pedal's memory for captures, cab IRs and effects, or
+   **HyperRig with Bluetooth audio**, which also plays a phone's music but leaves much less memory: heavy presets may
+   not fit there ([manual](docs/MANUAL.md#bluetooth-audio)). You can change later.
+3. Press **Install HyperRig**. It first saves the whole pedal on your computer and checks the
    copy, then writes HyperRig and checks every byte.
-3. It takes about two minutes. **Leave the cable and the power alone.**
-4. **Open the editor**, and play. On a pedal with no HyperRig presets yet, it first adds three to start
+4. It takes about two minutes. **Leave the cable and the power alone.**
+5. **Open the editor**, and play. On a pedal with no HyperRig presets yet, it first adds three to start
    with, Clean, Crunch and Lead, in 1A to 1C, with HyperRig's own cab.
 
 HyperRig keeps its presets where the original firmware has its amp models, cabs and presets.
@@ -43,6 +46,8 @@ are only for this pedal. Do not send them to anyone.
 
 Start a newer HyperRig program and connect the pedal. It says **Update your pedal?**; press
 **Update now**, then **Update HyperRig**. Your presets stay. Until then the editor only looks.
+The update keeps the firmware you have, with or without Bluetooth audio; choose the other on the same screen if you
+want it. A pedal that is up to date can change with **Change firmware**.
 
 From 0.7.0 on, 11A and 11B keep HyperRig's own settings, and there are ten banks. Presets that were
 there move into the first free slots the first time you press **Save to pedal**, with their names and

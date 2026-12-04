@@ -115,10 +115,9 @@ def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1)
     given = given or {}
     fw, ed, program = given.get('firmware', FW), given.get('editor', ED), given.get('program', PROGRAM)
     need = lambda *names: [n for n in names if n not in given]
-    excuse = BLUETOOTH_FIRMWARE if 'firmware' not in given or with_bluetooth(fw) else {}   # the battery's own firmware is that one
+    excuse = BLUETOOTH_FIRMWARE if 'firmware' in given and with_bluetooth(fw) else {}   # the firmware with Bluetooth audio is checked with --firmware
     steps = [] if 'firmware' in given else [
-        Step('firmware', ['tools/build_mini_bt_image.py', '--output', FW], build=True, outputs=[FW],
-             trees=['firmware', 'upstream', 'third_party', 'release/ac79-sdk.lock.json'])]
+        Step('firmware', ['tools/build_hyperrig_mini_image.py', '--product', '--output', FW], build=True, outputs=[FW], trees=['firmware', 'upstream'])]
     steps += [Step('v4', ['tools/build_hyperrig_mini_image.py', '--output', V4, '--expect', V4_SHA], build=True, outputs=[V4], trees=['firmware', 'upstream'])]
     steps += [Step('fw:' + c, [f'tools/check_mini_{c}.py', fw], needs=need('firmware'), excused=list(excuse.get('fw:' + c, {}).get('rows', [])))
               for c in FIRMWARE_CHECKS]
