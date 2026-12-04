@@ -131,6 +131,59 @@ class Reuse(unittest.TestCase):
         self.assertEqual(said('FAIL two [1]\nTraceback (most recent call last):'), ('failed', {}), 'a check that did not end')
         self.assertEqual(said(f'ok   one\n{ended}'), ('failed', {}), 'a failure without a failed row')
 
+    def test_an_excused_pass_is_reused_with_its_rows_said_again(self):
+        script = self.dir / 'work/rows.py'
+        text = 'ok   one\nFAIL two [1]\n{"kind": "a-check", "held": false, "checks": 2}'
+        script.write_text(f'print({text!r})\nraise SystemExit(1)\n')
+
+        def once(excused):
+            step = rc.Step('fw:rows', [str(script.relative_to(ROOT))], excused=excused)
+            said = []
+            run = rc.Run({'fw:rows': step}, False, 1, rc.Hashes(), out=said.append)
+            run.go(['fw:rows'])
+            return run.state['fw:rows'], run.excused, said, run.reused_from
+
+        self.assertEqual(once(['two'])[:2], ('held', {'fw:rows': ['two [1]']}))
+        self.assertEqual(json.loads((self.dir / 'cache/fw-rows.json').read_text())['excused'], ['two [1]'])
+        state, excused, said, where = once(['two'])
+        self.assertEqual((state, excused), ('reused', {'fw:rows': ['two [1]']}), 'reused, and its rows said again')
+        self.assertIn('1 rows that do not hold', said[-1])
+        self.assertEqual(where['fw:rows']['excused'], ['two [1]'])
+        self.assertEqual(once([])[0], 'failed', 'a row that is not excused any more: the step runs again')
+
+    def test_a_pass_says_where_it_held(self):
+        with mock.patch.dict(rc.os.environ, {'GITHUB_RUN_ID': '7', 'GITHUB_RUN_ATTEMPT': '2', 'GITHUB_SHA': 'c0ffee'}):
+            self.assertEqual(rc.provenance(), {'run': '7/2', 'commit': 'c0ffee'})
+            self.assertEqual(self.run_once(), 'held')
+        record = json.loads((self.dir / 'cache/s.json').read_text())
+        self.assertEqual((record['run'], record['commit']), ('7/2', 'c0ffee'))
+        said = []
+        run = rc.Run(self.steps, False, 1, rc.Hashes(), out=said.append)
+        run.go(['s'])
+        self.assertEqual(run.state['s'], 'reused')
+        self.assertEqual({k: run.reused_from['s'][k] for k in ('run', 'commit')}, {'run': '7/2', 'commit': 'c0ffee'})
+        self.assertIn('run 7/2, commit c0ffee', said[-1])
+
+    def test_shards_share_every_step_once(self):
+        steps = rc.battery(given={'firmware': 'build/f'})
+        names = rc.closure(steps, [n for n in steps if n.startswith('fw:')] + ['stage_target', 'installer', 'pytest'])
+        self.assertTrue(all(n in rc.WEIGHTS for n in names), 'every step the workflow shares has its time')
+        for n in (1, 2, 3):
+            parts = [rc.shard(steps, names, k, n) for k in range(1, n + 1)]
+            self.assertEqual(sorted(x for p in parts for x in p), sorted(names), f'{n} shards')
+            self.assertEqual(parts, [rc.shard(steps, names, k, n) for k in range(1, n + 1)], 'the same sharing every time')
+        weight = lambda part: sum(rc.WEIGHTS[x] for x in part)
+        one, two = (rc.shard(steps, names, k, 2) for k in (1, 2))
+        self.assertLess(abs(weight(one) - weight(two)), max(rc.WEIGHTS.values()), 'about the same time in each')
+        full = rc.battery()
+        both = rc.closure(full, ['fw:packed', 'fw:uac'])
+        self.assertEqual([rc.shard(full, both, k, 2) for k in (1, 2)], [['firmware', 'fw:packed'], ['firmware', 'fw:uac']],
+                         'each with the builds it needs')
+        self.assertEqual(rc.shard_arg('2/3'), (2, 3))
+        for wrong in ('3/2', '0/2', 'two'):
+            with self.assertRaises(rc.argparse.ArgumentTypeError):
+                rc.shard_arg(wrong)
+
 
 if __name__ == '__main__':
     unittest.main()

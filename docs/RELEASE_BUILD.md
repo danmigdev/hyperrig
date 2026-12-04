@@ -64,7 +64,7 @@ JieLi's `ld` makes the link; pi32v2-isa's linker does not place this one as JieL
 source of the build and the SDK's lock. From the same inputs, the build gives the application of 1.1.0 byte for
 byte, apart from the build id it says and the checksums over it.
 
-The battery runs on it with `--firmware` (the workflow's job `checks-bt`); without `--firmware` the battery
+The battery runs on it with `--firmware` (the workflow's job `checks`, in its shards for this firmware); without `--firmware` the battery
 builds and checks the product firmware. The checks model the application of the product build without Bluetooth audio, and a few
 of their rows do not hold on this firmware: [`tools/run_checks.py`](../tools/run_checks.py) names each with why
 (`BLUETOOTH_FIRMWARE`: two rows of the Bluetooth controllers' check about Forget, the rows of the capture switch that
@@ -196,7 +196,12 @@ pass is reused only while each of them has the same SHA-256; a failure never is)
 python -B tools/run_checks.py                     # everything, reusing what still holds
 python -B tools/run_checks.py --only 'fw:*' pytest   # some steps, and the builds they need
 python -B tools/run_checks.py --fresh             # nothing reused
+python -B tools/run_checks.py --only 'fw:*' --shard 1/2   # the first of two shares of about the same time
 ```
+
+A pass says where it held (the workflow run and commit, or the commit checked out), and the run's
+`build/rc/summary.json` says it for each pass that was reused. On the firmware with Bluetooth audio, a pass with the
+rows named for it is reused only while those rows are still named, and the summary lists them again.
 
 The page check runs in parts (`--parts`), one page after another or several at once (`--jobs`); with one job it
 is the one sequence it always was.
@@ -221,10 +226,18 @@ python -B tools/make_screenshots.py --bundle build/release-parts/editor --progra
 ## On GitHub
 
 **Actions > Build release artifacts > Run workflow**, on `main`, with the version. The files are
-in the run. The checks run there too, on what the run built, and nothing of them is reused: the
-firmware's, the loader's and the tests on Ubuntu (job `checks`), the page check and the program's on
-Windows with its Microsoft Edge (job `checks-program`); their logs are in the run. `check_mini_boot.py`
-needs M-VAVE's packages and runs here only. With **Attach the files to a draft release** they are also put into a draft, only when every check held, which
+in the run. The checks run there too, on what the run built:
+- the firmware's, on both firmwares, the loader's and the tests on Ubuntu (job `checks`), each firmware's in two
+  shards of about the same time, four checks at a time;
+- the page check (job `checks-pages`) and the program's (job `checks-program`) on Windows with its Microsoft Edge.
+
+Each of these jobs keeps its passes between runs (GitHub's cache of the repository, `build/check-cache`), and a pass is
+reused only when every input it read is the same, byte for byte, as when it held: the firmware or program of this run,
+the check and the simulator, Python and Node. The memo of file hashes is not kept, so every input is hashed again. A
+failure is never kept. Each job's `summary.json`, with its logs in the run, says which run and commit each reused pass
+held in. The parts are kept for their commit and version only (they say their commit, and `finish` takes no others), so
+a run after another of the same commit, such as the draft after a check run, does not build them again.
+`check_mini_boot.py` needs M-VAVE's packages and runs here only. With **Attach the files to a draft release** they are also put into a draft, only when every check held, which
 only those who may write to the repository see; a person looks at it and publishes it. A release
 or a draft of the same version that is there already is not touched.
 

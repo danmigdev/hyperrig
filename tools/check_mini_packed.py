@@ -5,7 +5,8 @@ unpacks it where it copied it before. This runs that start from the bytes of app
 (hyperrig_mini_g_startup_resume), with the RAM full of other bytes first, up to the end of the unpacking: the RAM must then be the
 plain image (ram-image.bin, which the builder decoded back from the stream) byte for byte. Then the same with damaged streams: each
 must end in the ROM's update mode (hyperrig_mini_entry_recovery_to_rom) before any code in the RAM runs, unless the damage left
-the image exactly as it is. It says how many instructions the unpacking takes. No hardware test.
+the image exactly as it is. It says how many instructions the unpacking takes. The starts are apart from each other and run
+at once, each in a process of its own. No hardware test.
 
 Usage, from the repository root:
     python -B tools/check_mini_packed.py BUILD
@@ -13,7 +14,9 @@ BUILD is an output directory of tools/build_hyperrig_mini_image.py --product."""
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
+import os
 import random
 import struct
 import sys
@@ -147,6 +150,16 @@ class Start:
         return bytes(app)
 
 
+def start_once(job):
+    """One start, in a process of its own: (how it ended, whether the RAM is the image, how many bytes of it differ, instructions,
+    whether any ran in the RAM, stack high-water, the decoder's workspace clear, the watchdog paused). job: (build, damage or None)."""
+    build, damage = job
+    s = Start(build)
+    how, ram, steps, in_ram = s.run(s.damaged(*damage) if damage else None)
+    return (how, ram == s.ram, sum(a != b for a, b in zip(ram, s.ram)), steps, in_ram, s.stack_bytes,
+            getattr(s, 'scratch_clear', None), getattr(s, 'watchdog_paused', None))
+
+
 def check(build):
     rows = []
 
@@ -162,14 +175,6 @@ def check(build):
         and crc == int(s.pack['image_crc32'], 16) and method == METHODS[s.pack['method']]
         and not any(head[5:8]) and s.where['hyperrig_ram_packed_end'] == s.stream_at + HEAD + length,
         [hex(tag), method, size, length, hex(crc), s.pack])
-    how, ram, steps, in_ram = s.run()
-    row(f"the start unpacks the RAM image ({s.pack['method']}), byte for byte, before any of it runs", how == 'done' and ram == s.ram
-        and not in_ram, [how, steps, sum(a != b for a, b in zip(ram, s.ram))])
-    row(f'the unpacking takes {steps:,} simulated instructions; stack high-water {s.stack_bytes:,} bytes', how == 'done',
-        {'instructions': steps, 'stack_bytes': s.stack_bytes})
-    if s.pack['method'] in ('lzma', 'lzma-xip-bcj'):
-        row('the decoder pauses the inherited watchdog and clears its probability workspace',
-            s.watchdog_paused and s.scratch_clear)
 
     heads = [('no tag', 0, 0xFF), ('another method', 4, 0x07), ('another length of the image', 8, 0x01),
              ('a stream longer than the flash holds', 13, 0x40), ('a stream shorter', 12, 0x10), ('another CRC', 16, 0x01),
@@ -177,10 +182,23 @@ def check(build):
     cases = heads + [('the first byte of the stream', HEAD, 0x04), ('the last byte of the stream', HEAD + length - 1, 0x80)]
     rng = random.Random(1128)
     cases += [(f'a byte inside the stream ({k + 1})', HEAD + rng.randrange(length), 1 << rng.randrange(8)) for k in range(6)]
+    # the whole start and each damaged one are apart from each other: they run at once, each in a process of its own
+    jobs = [(build, None), *[(build, (at, xor)) for _, at, xor in cases]]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=min(len(jobs), os.cpu_count() or 1)) as pool:
+        whole, *damaged = pool.map(start_once, jobs)
+
+    how, right, differ, steps, in_ram, stack_bytes, scratch_clear, watchdog_paused = whole
+    row(f"the start unpacks the RAM image ({s.pack['method']}), byte for byte, before any of it runs", how == 'done' and right
+        and not in_ram, [how, steps, differ])
+    row(f'the unpacking takes {steps:,} simulated instructions; stack high-water {stack_bytes:,} bytes', how == 'done',
+        {'instructions': steps, 'stack_bytes': stack_bytes})
+    if s.pack['method'] in ('lzma', 'lzma-xip-bcj'):
+        row('the decoder pauses the inherited watchdog and clears its probability workspace',
+            watchdog_paused and scratch_clear)
+
     seen = []
-    for name, at, xor in cases:
-        how, ram, steps, in_ram = s.run(s.damaged(at, xor))
-        safe = not in_ram and (how == 'rom' or how == 'done' and ram == s.ram)
+    for (name, _, _), (how, right, _, steps, in_ram, *_) in zip(cases, damaged):
+        safe = not in_ram and (how == 'rom' or how == 'done' and right)
         seen.append((name, how, steps, safe))
     row('a damaged stream never runs a RAM image that is not the right one: the update mode of the ROM, or the right image',
         all(x[3] for x in seen), seen)
