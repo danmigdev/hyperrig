@@ -6,7 +6,8 @@ a full disk, another computer, and everything that has to be refused.
 
 Usage, from the repository root:
     python -B tools/check_installer.py BUILD [--distro Ubuntu]
-BUILD is an output directory of tools/build_mini_stage.py.
+BUILD is an output directory of tools/build_mini_stage.py. The engine is compiled from the repository's sources into
+build/installer-host, apart from BUILD, which stays as it was built.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('firmware/mini_stage/engine.c', 'firmware/mini_stage/host_server.c')
+HOST = ROOT / 'build' / 'installer-host'
 
 
 def engine(folder, distro='Ubuntu'):
@@ -39,7 +41,7 @@ def main(argv=None):
     parser.add_argument('build', type=Path)
     parser.add_argument('--distro', default='Ubuntu')
     args = parser.parse_args(argv)
-    binary = engine(ROOT / args.build / 'host', args.distro)
+    binary = engine(HOST, args.distro)
     return subprocess.run(['node', 'app/installer/test_installer.js', binary, str(args.build)], cwd=ROOT).returncode
 
 

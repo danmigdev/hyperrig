@@ -436,7 +436,7 @@ def main(argv=None):
         steps['bootloader'] = cases
     if not args.no_cuts:
         version, ready, request, place, record = last
-        engine = Engine(args.build.resolve() / 'host')
+        engine = Engine(ROOT / 'build' / 'boot-host')            # apart from the loader's folder, which stays as it was built
         try:
             for name, end, changes in (('power cut', 0x82000, (0x4000, 0x4010, 0x5123, 0x40000, 0x81FFF, 0xC0010)),
                                        ('power cut, the window widened to the VM', VERSIONS[version]['vm_start'], (0x4000, 0x5123, 0x81FFF, 0x82000, 0x8C123, 0x94FFF, 0xC0010))):

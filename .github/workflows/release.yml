@@ -242,9 +242,12 @@ jobs:
         shell: bash
         env:
           HYPERRIG_CHECK_SLOW: '2'          # a runner is slower than a desk: the page check's waits are longer, its results the same
+        # Two pages at once: the runner does the work of two processors, and with three pages at once a part now and then
+        # waited past its time (in 3 of 10 runs, a different part each time).
         run: |
+          echo "this runner: $NUMBER_OF_PROCESSORS processors, $(powershell -NoProfile -Command '(Get-CimInstance Win32_Processor).Name')"
           python -B tools/run_checks.py --firmware build/release-parts/firmware --editor build/release-parts/editor \
-            --loader build/release-parts/loader --editor-jobs 3 --only dev_editor
+            --loader build/release-parts/loader --editor-jobs 2 --only dev_editor
       - name: Keep the passes for the next run
         if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

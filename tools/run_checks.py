@@ -90,6 +90,7 @@ class Step:
     trees: list = field(default_factory=list)          # inputs declared: what is read where paths cannot be followed
     alone: bool = False                                  # runs with nothing else (browsers, the program's windows)
     excused: list = field(default_factory=list)        # rows that may fail: BLUETOOTH_FIRMWARE, on that firmware only
+    scratch: list = field(default_factory=list)        # what it makes for itself and runs (programs it compiles): no input, not kept
 
 
 def with_bluetooth(folder):
@@ -134,8 +135,8 @@ def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1,
               for c in FIRMWARE_CHECKS]
     packages = [a for p in PACKAGES if p.is_file() for a in ('--package', str(p))]
     steps += [Step('stage_target', ['tools/check_mini_stage_target.py', loader], trees=['firmware/mini_stage']),
-              Step('boot', ['tools/check_mini_boot.py', loader, *packages], trees=['firmware/mini_stage']),
-              Step('installer', ['tools/check_installer.py', loader], trees=['firmware/mini_stage', 'app/installer']),
+              Step('boot', ['tools/check_mini_boot.py', loader, *packages], trees=['firmware/mini_stage'], scratch=['build/boot-host']),
+              Step('installer', ['tools/check_installer.py', loader], trees=['firmware/mini_stage', 'app/installer'], scratch=['build/installer-host']),
               Step('editor', ['tools/build_mini_dev_editor.py', '--output', ED, '--area', fw], build=True, needs=need('firmware'), outputs=[ED]),
               Step('program', ['tools/build_desktop_editor.py', '--bundle', ed, '--output', PROGRAM, '--firmware', fw, '--loader', loader,
                                *(['--tone3000-key', key] if key and (ROOT / key).is_file() else []), '--patchstorage-platform', '12712',
@@ -148,7 +149,7 @@ def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1,
                    outputs=['build/rc/CHECK-desktop-editor'], trees=['app/desktop'], alone=True),
               Step('desktop_installer', ['tools/check_desktop_installer.py', '--program', program, '--loader', loader, '--output', 'build/rc/CHECK-desktop-installer'],
                    needs=need('program'), outputs=['build/rc/CHECK-desktop-installer'], trees=['app/installer'], alone=True),
-              Step('pytest', ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'])]
+              Step('pytest', ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'tests'], scratch=['build/mini-stage-test'])]
     return {s.name: s for s in steps if not (s.build and s.name in given)}
 
 
@@ -262,7 +263,7 @@ def source_of(path):
 
 def inputs_of(step, trace, hashes):
     """The inputs of a step that ran: what it read, listed and named, and what was declared for it. {kind:path: hash}."""
-    outputs = [norm(ROOT / o) for o in step.outputs]
+    outputs = [norm(ROOT / o) for o in step.outputs + step.scratch]
     deps = {}
 
     def add_file(p):
@@ -530,6 +531,7 @@ def main(argv=None):
     if run.excused:                                      # said, not hidden: what of the battery does not hold on a sealed firmware
         summary['rows_that_do_not_hold_on_the_bluetooth_firmware'] = {n: {'rows': rows, 'why': BLUETOOTH_FIRMWARE[n]['why']} for n, rows in sorted(run.excused.items())}
     changed = {n: run.changed[n] for n in names if n in run.changed}          # in the file only: what made each step run again
+    WORK.mkdir(parents=True, exist_ok=True)              # also when every step was reused, and nothing made it
     (WORK / 'summary.json').write_text(json.dumps({**summary, 'steps': {n: run.state.get(n) for n in names}, **({'changed': changed} if changed else {})},
                                                   indent=1), encoding='utf-8')
     print(json.dumps(summary))

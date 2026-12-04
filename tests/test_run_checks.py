@@ -78,6 +78,26 @@ class Reuse(unittest.TestCase):
         self.assertIs(summary['held'], False)
         self.assertEqual((summary['passed'], summary['failed'], summary['skipped']), (1, 1, 1))
 
+    def test_main_says_its_summary_when_every_step_is_reused(self):
+        steps = {'s': self.steps['s']}
+        with mock.patch.object(rc, 'battery', return_value=steps), mock.patch('builtins.print'):
+            self.assertEqual(rc.main(['--jobs', '1']), 0)
+            shutil.rmtree(rc.WORK)                          # a new machine with the passes of another: nothing has run here
+            self.assertEqual(rc.main(['--jobs', '1']), 0)
+        summary = json.loads((rc.WORK / 'summary.json').read_text())
+        self.assertEqual((summary['reused'], summary['held']), (1, True))
+
+    def test_what_a_step_compiles_for_itself_is_no_input(self):
+        made = self.dir / 'made'
+        made.mkdir()
+        (made / 'program').write_bytes(b'compiled here')
+        step = rc.Step('s', [], scratch=[str(made.relative_to(ROOT))])
+        deps = rc.inputs_of(step, {'read': [str(made / 'program'), str(self.data)], 'started': [{'argv': [str(made / 'program')], 'cwd': str(ROOT)}]},
+                            rc.Hashes())
+        self.assertEqual(sorted(deps), ['f:' + rc.norm(self.data)])
+        steps = rc.battery()
+        self.assertEqual((steps['installer'].scratch, steps['pytest'].scratch), (['build/installer-host'], ['build/mini-stage-test']))
+
     def test_the_battery(self):
         steps = rc.battery()
         self.assertEqual(sum(1 for n in steps if n.startswith('fw:')), len(rc.FIRMWARE_CHECKS))
