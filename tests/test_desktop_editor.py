@@ -84,8 +84,23 @@ def test_the_firmware_must_be_the_editors(tmp_path):
     files = desktop.installer(firmware, loader, product)
     about = json.loads(files['firmware/firmware.json'])
     assert about['version'] == '1' and about['stored'] == len('stage-ota.bin') and files['firmware/image.bin'] == image
-    with pytest.raises(ValueError, match='not the one'):
+    with pytest.raises(ValueError, match='not one the editor is made for'):
         desktop.installer(firmware, loader, {'version': '1', 'build_id': 'y'})
+    bt = tmp_path / 'firmware-bt'
+    bt.mkdir()
+    bt_image = bytes([1]) * 0x7E000
+    bt_product = {'version': '1', 'build_id': 'z'}
+    (bt / 'hyperrig-mini.app-area.bin').write_bytes(bt_image)
+    (bt / 'build-manifest.json').write_text(json.dumps({'product': bt_product, 'area_sha256': hashlib.sha256(bt_image).hexdigest(),
+                                                        'bluetooth_audio': True}))
+    with pytest.raises(ValueError, match='not one the editor is made for'):
+        desktop.installer(firmware, loader, product, bt)                   # the editor does not take the second build
+    both = desktop.installer(firmware, loader, product, bt, [product, bt_product])
+    about = json.loads(both['firmware/firmware.json'])
+    assert [(v['id'], v['build'], v['image']) for v in about['variants']] == [('standard', 'x', 'image.bin'), ('bluetooth', 'z', 'image-bt.bin')]
+    assert both['firmware/image-bt.bin'] == bt_image and about['sha256']['image-bt.bin'] == hashlib.sha256(bt_image).hexdigest()
+    with pytest.raises(ValueError, match='Bluetooth audio'):
+        desktop.installer(bt, loader, bt_product, firmware, [bt_product, product])   # the second is the one with Bluetooth audio
     (loader / 'stage-code.bin').write_bytes(b'other')
     with pytest.raises(ValueError, match='loader differs'):
         desktop.installer(firmware, loader, product)

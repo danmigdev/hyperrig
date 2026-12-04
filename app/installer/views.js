@@ -20,7 +20,7 @@
     if (!Array.isArray(variants) || variants.length < 2) return null;
     return { chosen, options: variants.map(v => ({ id: v.id, label: v.label, text: v.text })) };
   }
-  const SWITCH = { id: "install", label: "Change firmware", weight: "quiet",
+  const SWITCH = { id: "install", label: "Change firmware",
     ask: { title: "Change the firmware?", yes: "Change", text: "It takes about two minutes. Your presets, captures and IRs stay on the pedal." } };
 
   function view(screen, title, text = "", more = {}) {

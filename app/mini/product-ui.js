@@ -506,6 +506,9 @@ async function hrPutPreset(pre, n, ctx, note, on) {
   if (!plan.scenes.length) await sceneAOnSave(n);
   for (const x of [...plan.warn, ...res.warn]) note(T(x.k, { ...x, why: x.why ? T(x.why) : "" }));
 }
+/* What to do when the pedal has no memory left, the same wherever it is said. */
+const HR_MEM_WAY = "A capture, a cab IR, a delay and a reverb together may not fit: take out a block that needs memory. " +
+  "HyperRig with Bluetooth audio has much less memory than HyperRig; to change, open Firmware and choose Change firmware.";
 async function hrImportAll(r) {
   if (pioBusy) return false;
   try { const p = await readPlist(); if (!p.ok) throw new Error(p.why || "no answer"); plist = p.list; plistHave = true; } catch (e) { toast("Couldn't read the presets of the pedal. Try again.", "err"); return false; }
@@ -560,7 +563,8 @@ async function hrPutAll(r, go, load, said) {
   }
   Log.act("preset_import_all_done", { done, of: go.length, err: err || undefined, notes: notes.length });
   if (done && S.connected) await loadPreset(go[0].n).catch(() => {});
-  if (err) toast(`${done} of ${go.length} presets were imported, then it stopped: ${errText(err)}. Import the file again.`, "err");
+  if (err) toast(isMemErr(String(err)) ? `${done} of ${go.length} presets were imported, then the pedal had no memory left. ${HR_MEM_WAY}`
+    : `${done} of ${go.length} presets were imported, then it stopped: ${errText(err)}. Import the file again.`, "err");
   else toast(said || `${done} presets imported.`, "ok");
   if (notes.length) await uiAlert({ title: "Imported, with some changes", body: [...new Set(notes)].join("\n") });
   return !err;
@@ -656,6 +660,7 @@ async function hrOtherBuild(b, mine) {
   // What the page refuses to send, said as a person would: while it only reads, and what its rules do not know.
   const said = toast;
   const PLAIN = [
+    [/ERR [A-Z]+ out of memory/, "The pedal has no memory left for this. " + HR_MEM_WAY],
     [/outside the current FXT\/FXS\/PLIST\/SNAPS data|malformed command|empty command operation/, "The editor and the pedal are out of step. Disconnect, connect again and retry."],
     [/MINI firmware identity\/build not accepted/, "The pedal was not recognized. Disconnect, connect again and retry."],
     [/MINI switch\/LED mapping is not validated/, "This setting of the footswitches is not available on this pedal."],
