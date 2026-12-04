@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/msr002/fw-AC79_AIoT_SDK",
+  "commit": "64afb30b805af5f5d3c2e6471e970c3fd0ba40ad",
+  "version": "AC79 AIoT SDK V1.2.13",
+  "licence": "Apache License 2.0 (third_party/ac79-sdk/LICENSE)",
+  "directory": "build/ac79-sdk-64afb30b",
+  "archives": {
+    "btstack.a": {
+      "path": "cpu/wl82/liba/btstack.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/btstack.a",
+      "bytes": 3204854,
+      "sha256": "d4c02f42e1be97a5288ecbcb5d42e6d0727e2ca4ffa2e0e2e6bb2ae61fede4bc"
+    },
+    "btctrler.a": {
+      "path": "cpu/wl82/liba/btctrler.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/btctrler.a",
+      "bytes": 5206232,
+      "sha256": "885cd53747753488b380f761318bf30d691f75541dd28adc72457690aa51506a"
+    },
+    "system.a": {
+      "path": "cpu/wl82/liba/system.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/system.a",
+      "bytes": 1261674,
+      "sha256": "a71bdc75e5afbcffaf7d79bc2b27f2b65fec63d94d2261b584744d3e9b9098ea"
+    },
+    "crypto_toolbox_Osize.a": {
+      "path": "cpu/wl82/liba/crypto_toolbox_Osize.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/crypto_toolbox_Osize.a",
+      "bytes": 421662,
+      "sha256": "373251c39f8de0851204b623601b348254023e98b3d0b062ecab743b0c3aa35e"
+    },
+    "lib_ccm_aes.a": {
+      "path": "cpu/wl82/liba/lib_ccm_aes.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/lib_ccm_aes.a",
+      "bytes": 33128,
+      "sha256": "bd3dd110197ae0084826538bfb5e432a6fadb3a001acadfdbd5f3a409fb5da2c"
+    },
+    "cpu.a": {
+      "path": "cpu/wl82/liba/cpu.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/cpu.a",
+      "bytes": 3377816,
+      "sha256": "fe18129bfee7758074c486b2d33b2ed59a8c365600362d982992677c47821b2a"
+    },
+    "wl_rf_common.a": {
+      "path": "cpu/wl82/liba/wl_rf_common.a",
+      "url": "https://raw.githubusercontent.com/msr002/fw-AC79_AIoT_SDK/64afb30b805af5f5d3c2e6471e970c3fd0ba40ad/cpu/wl82/liba/wl_rf_common.a",
+      "bytes": 321558,
+      "sha256": "1e6f7cdf0f0956282d251cdf23dffc2dae39c4ca498cb314801dde35b00e1769"
+    }
+  }
+}

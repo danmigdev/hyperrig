@@ -8,8 +8,9 @@ let the pedal play a phone's music over Bluetooth:
 2. the audio path and the SBC decoder (tools/mini_bt_audio.py): the decoder's objects and those of
    the receiver, queue and mixer are placed as the numbered objects of sdk/, the owner, hand-over,
    output hook and probe are linked as they are;
-3. the Bluetooth parts, from the AC79 SDK's runtime object RUNTIME (tools/mini_bt_runtime.py), with
-   the tables they share with the application kept once (tools/mini_bt_share.py);
+3. the Bluetooth parts: built from the AC79 SDK's libraries, pinned by release/ac79-sdk.lock.json
+   (tools/mini_bt_sdk.py), made into the object the firmware links (tools/mini_bt_runtime.py), with the
+   tables they share with the application kept once (tools/mini_bt_share.py);
 4. the product C of firmware/ultrarig/mini (mini/shims, mini/c, mini/product) as the product build
    compiles it, for size (-Oz), with the stored Classic pairings (own.c), the BTAUDIO console word
    (hyperrig.c), the BLE commands through the Bluetooth parts (ble_midi.c), the ring of the split capture
@@ -29,7 +30,10 @@ place this link as JieLi's does, so JieLi's ld alone makes it.
 Offline: this tool installs nothing and is not a hardware or audio test.
 
 Usage, from the repository root:
-    python -B tools/build_mini_bt_image.py --output build/hyperrig-mini-bt-NN --runtime RUNTIME [--expect SHA256]
+    python -B tools/build_mini_bt_image.py --output build/hyperrig-mini-bt-NN [--archives DIR] [--expect SHA256]
+
+--runtime OBJECT takes an object that tools/mini_bt_sdk.py made before, instead of building it; the
+build id says which object it was.
 """
 from __future__ import annotations
 
@@ -53,6 +57,7 @@ import mini_bt_app  # noqa: E402
 import mini_bt_audio  # noqa: E402
 import mini_bt_pack  # noqa: E402
 import mini_bt_runtime  # noqa: E402
+import mini_bt_sdk  # noqa: E402
 import mini_bt_share  # noqa: E402
 
 SOURCE = ROOT / 'firmware/ultrarig'
@@ -74,18 +79,21 @@ def rel(path):
     return Path(path).resolve().relative_to(ROOT).as_posix()
 
 
-def identity(runtime_sha):
-    """(version, build id): the id is over every source of the build, by path, and the runtime input."""
+def identity(runtime_sha=None):
+    """(version, build id): the id is over every source of the build, by path, and the SDK's lock; with a runtime object given,
+    over that object too (one built here follows from those sources, while the paths it holds name the build's folder)."""
     sources = {}
     for top in OWN_SOURCES:
         for path in sorted((ROOT / top).rglob('*')):
             if path.is_file():
                 sources[path.relative_to(ROOT).as_posix()] = sha(path.read_bytes())
     for name in ('build_mini_bt_image', 'mini_bt_app', 'mini_bt_audio', 'mini_bt_pack', 'mini_bt_runtime', 'mini_bt_share',
-                 'build_hyperrig_mini_image', 'build_ultrarig_app', 'pi32v2_form_asm'):
+                 'mini_bt_sdk', 'build_hyperrig_mini_image', 'build_ultrarig_app', 'pi32v2_form_asm'):
         path = ROOT / 'tools' / f'{name}.py'
         sources[path.relative_to(ROOT).as_posix()] = sha(path.read_bytes())
-    sources['runtime input'] = runtime_sha
+    sources['release/ac79-sdk.lock.json'] = sha(mini_bt_sdk.LOCK.read_bytes())
+    if runtime_sha:
+        sources['runtime input'] = runtime_sha
     version = (SOURCE / mini.PRODUCT_DIR / 'VERSION').read_text(encoding='ascii').strip()
     text = ''.join(f'{name} {digest}\n' for name, digest in sorted(sources.items()))
     return (version, sha(text.encode('utf-8'))[:16]), sources
@@ -195,7 +203,8 @@ def encode(tools, link, filtered, dictionary):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--runtime', type=Path, required=True, help="the AC79 SDK's runtime object (release/mini-bt-runtime.lock.json)")
+    parser.add_argument('--runtime', type=Path, help='an object tools/mini_bt_sdk.py made, instead of building it here')
+    parser.add_argument('--archives', help="where the SDK's libraries are kept (default: release/ac79-sdk.lock.json's directory)")
     parser.add_argument('--expect', help='required SHA-256 of the application area')
     parser.add_argument('--distro', default='Ubuntu')
     args = parser.parse_args()
@@ -204,8 +213,14 @@ def main():
         parser.error('use a fresh directory under build/')
     out.mkdir(parents=True)
     tools = mini.Toolchain(args.distro)
-    runtime_input = (ROOT / args.runtime).read_bytes()
-    product, sources = identity(sha(runtime_input))
+    if args.runtime:
+        runtime_input = (ROOT / args.runtime).read_bytes()
+        runtime_record = {'given': args.runtime.as_posix()}
+    else:
+        runtime_record = mini_bt_sdk.build(out / 'sdk', mini_bt_sdk.fetch(args.archives), tools)
+        runtime_input = (ROOT / runtime_record['runtime_input']).read_bytes()
+    given_sha = sha(runtime_input) if args.runtime else None
+    product, sources = identity(given_sha)
     link = out / 'link'
     link.mkdir()
 
@@ -292,7 +307,7 @@ def main():
     cfg = bytes.fromhex(''.join(line.strip() for line in (SOURCE / 'mini/cfg_tool.hex').read_text(encoding='ascii')
                                 .splitlines() if line.strip() and not line.startswith('#')))
     image, packaged = mini.package(full, cfg, area)
-    if identity(sha(runtime_input))[0] != product:
+    if identity(given_sha)[0] != product:
         raise SystemExit('a source changed during the build')
     (out / 'app.bin').write_bytes(full)
     (out / 'ram-image.bin').write_bytes(ram)
@@ -304,7 +319,7 @@ def main():
                 'product': {'version': product[0], 'build_id': product[1]},
                 'area_sha256': sha(image), 'area_bytes': len(image), 'app_bin_sha256': sha(full),
                 'elf_sha256': sha(elf), 'linked_by': ["JieLi's ld"], 'link_passes': attempt + 1, 'pack_passes': cycle + 1,
-                'runtime_input_sha256': sha(runtime_input),
+                'runtime_input_sha256': sha(runtime_input), 'runtime': runtime_record,
                 'application_layout': layout,
                 'ram_pack': {'method': 'lzma-xip-bcj', 'image_bytes': len(ram), 'stream_bytes': len(payload),
                              'image_crc32': f'0x{zlib.crc32(ram):08x}', 'stream_at': f'0x{mini_bt_pack.FLASH_BASE + len(flash):08x}',

@@ -23,6 +23,9 @@ packets the radio hands over to the samples mixed with the guitar:
   the application that the Bluetooth parts use).
 
 `tools/mini_bt_audio.py` compiles the objects of the audio path and of the
-decoder for the firmware with Bluetooth audio. `HYPERRIG_MINI_PRODUCT_AUDIO`
+decoder for the firmware with Bluetooth audio. [`sdk/`](sdk/README.md) and
+[`glue/`](glue/README.md) are what `tools/mini_bt_sdk.py` adds to the AC79
+SDK's libraries to make the Bluetooth parts, and [`unpack/`](unpack/README.md)
+is the start-up's LZMA decoder. `HYPERRIG_MINI_PRODUCT_AUDIO`
 selects that firmware's sizes of the packet buffer and of the sample queue.
 The files of the Bluetooth parts' side are compiled with those parts.
