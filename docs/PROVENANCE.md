@@ -26,11 +26,12 @@ No firmware, software, capture or impulse response of M-VAVE or Sinco is in Hype
 TANK-MINI (pins, converter channels, the update service, the places in the flash) are about the
 hardware only.
 
-The firmware of 1.1.0 is not compiled from this repository alone. Its Bluetooth audio links the SDK's
-Bluetooth libraries, the SBC decoder and HyperRig's own code around them into the application, and those
-parts and the way they are linked are not here yet. That firmware was built outside the repository and is a
-sealed input of the release, pinned by its SHA-256 ([how a release is built](RELEASE_BUILD.md#the-sealed-firmware-of-110)).
-What this repository builds by itself is the same application without Bluetooth audio.
+The firmware with Bluetooth audio links the SDK's Bluetooth libraries, the SBC decoder and HyperRig's own code
+around them into the application. The libraries are fetched by their pins ([`release/ac79-sdk.lock.json`](../release/ac79-sdk.lock.json));
+everything else, and the way it is all linked, is in this repository
+([how a release is built](RELEASE_BUILD.md#the-firmware-with-bluetooth-audio)). The firmware of 1.1.0 was built
+outside the repository before those parts were here, and was a sealed input of that release; built from the
+repository, the same inputs give its application byte for byte, apart from the build id.
 
 ## SDK and library code
 

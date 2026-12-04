@@ -96,7 +96,7 @@ whose it is. HyperRig is not affiliated with M-VAVE, with UltraRig's author or w
 ## For developers
 
 - [How a release is built](docs/RELEASE_BUILD.md): the loader, the editor and the program from source, byte for byte the same anywhere.
-  The firmware of 1.1.0 is a sealed input until its Bluetooth parts are in the repository.
+  The firmware with Bluetooth audio is built from the repository and the AC79 SDK's libraries, pinned; 1.1.0 shipped it sealed.
 - The firmware: [its source](docs/ULTRARIG_SOURCE.md), [what HyperRig adds](docs/MINI_PRODUCT.md),
   [the acoustic block](docs/MINI_ACOUSTIC.md), [the harmonizer](docs/MINI_HARMONIZER.md), [MIDI](docs/MINI_MIDI.md), [the same volume](docs/MINI_LOUDNESS.md), [the loader](firmware/mini_stage/README.md).
 - [The editor](docs/MINI_DEV_EDITOR.md), [the desktop program](docs/DESKTOP_EDITOR.md),

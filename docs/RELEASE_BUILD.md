@@ -2,9 +2,11 @@
 
 From 1.1.0 a release is one version of everything: the firmware and the loader, the Windows program with the
 editor, and the Android app. The workflow builds all of it but the app, which is signed on the computer that holds
-its key and added to the draft ([the Android app of a release](#the-android-app-of-a-release)). The firmware of
-1.1.0 itself is a sealed input ([the sealed firmware of 1.1.0](#the-sealed-firmware-of-110)). The app-only release
-of Android 1.0.0, for firmware 0.9.0, is described [at the end](#android-app-only-100) as it was made.
+its key and added to the draft ([the Android app of a release](#the-android-app-of-a-release)). The firmware is
+the one with Bluetooth audio, compiled from the commit and from the AC79 SDK's libraries
+([the firmware with Bluetooth audio](#the-firmware-with-bluetooth-audio)); 1.1.0 shipped it as a sealed input
+([the sealed firmware of 1.1.0](#the-sealed-firmware-of-110)). The app-only release of Android 1.0.0, for firmware
+0.9.0, is described [at the end](#android-app-only-100) as it was made.
 
 ## Firmware and Windows
 
@@ -27,18 +29,50 @@ version that is not the one in
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
 
 The firmware and the loader are compiled from the source of the commit, twice: both times must
-give the same bytes. The firmware without the product option must be the MINI v4 area, byte for
-byte: that shows that nothing of the application was changed outside the option. The
+give the same bytes. The application without the product option must still be the MINI v4 area,
+byte for byte: that shows that nothing of its tree was changed outside the option. The
 same commit gives the same firmware and loader on Windows with WSL and on a fresh Linux clone.
+
+## The firmware with Bluetooth audio
+
+[`tools/build_mini_bt_image.py`](../tools/build_mini_bt_image.py) builds it; `parts` runs it twice and compares the
+areas. What it is made from:
+
+- its application tree, [`firmware/ultrarig/bt`](../firmware/ultrarig/bt/README.md), beside the tree of the other
+  targets, with its link scripts and the application symbols the Bluetooth parts call;
+- the product C of `firmware/ultrarig/mini`, compiled for size, with the stored Classic pairings, the console word
+  `BTAUDIO` and the BLE commands through the Bluetooth parts;
+- the audio path and the Bluetooth parts' application side, [`firmware/mini_bt_audio`](../firmware/mini_bt_audio/README.md),
+  and the SBC decoder of Bluedroid, [`third_party/bluedroid-sbc`](../third_party/bluedroid-sbc/README.md);
+- the Bluetooth controller and host of JieLi's AC79 SDK V1.2.13: seven of its libraries, which hold LLVM bitcode,
+  pinned by URL, size and SHA-256 at one commit of the SDK's public repository
+  ([`release/ac79-sdk.lock.json`](../release/ac79-sdk.lock.json)). [`tools/mini_bt_sdk.py`](../tools/mini_bt_sdk.py)
+  links them with HyperRig's Bluetooth application in one LTO link, applies
+  [`firmware/mini_bt_audio/sdk/runtime.patch`](../firmware/mini_bt_audio/sdk/README.md) to the result (the SDK's
+  code on the application's own services and data), compiles it for size and links it with the small objects that
+  join it to the application;
+- the RAM image stored as LZMA against the firmware's own flash bytes, with the start-up's decoder of
+  [`firmware/mini_bt_audio/unpack`](../firmware/mini_bt_audio/unpack/README.md) ([`tools/mini_bt_pack.py`](../tools/mini_bt_pack.py)).
+
+JieLi's `ld` makes the link; pi32v2-isa's linker does not place this one as JieLi's does. The build id is over every
+source of the build and the SDK's lock. From the same inputs, the build gives the application of 1.1.0 byte for
+byte, apart from the build id it says and the checksums over it.
+
+The battery runs on it. The checks model the application of the product build without Bluetooth audio, and a few
+of their rows do not hold on this firmware: [`tools/run_checks.py`](../tools/run_checks.py) names each with why
+(`BLUETOOTH_FIRMWARE`: two rows of the Bluetooth controllers' check about Forget, the rows of the capture switch that
+compare the engine's memory byte by byte, and the rows that compare the time Swell and the harmonizer take with what
+the firmware counts for them, which they exceed by about one percent because this firmware's own code is compiled
+for size). On this firmware such a check holds only when it ran to its end and no other row failed, and the run's
+summary lists the rows; on any other firmware nothing is excused.
 
 The program is not signed. The checksums say that a file is whole, not who made it.
 
 ## The sealed firmware of 1.1.0
 
-The firmware of 1.1.0 has Bluetooth audio. Its Bluetooth parts (the Bluetooth libraries of JieLi's AC79 SDK
-V1.2.13, the SBC decoder, HyperRig's own code around them) and the way they are linked into the application are not
-in the repository yet. For this release the firmware was built outside it, and the release takes it as a sealed
-input, as it takes the editor's base:
+When 1.1.0 was released, its Bluetooth parts and the way they are linked into the application were not in the
+repository yet. Its firmware was built outside it, and the release took it as a sealed input, as it takes the
+editor's base. The tool keeps that way for a lock that names a sealed firmware:
 
 - [`release/mini-firmware.lock.json`](../release/mini-firmware.lock.json) pins the archive
   `HyperRig-MINI-firmware-1.1.0-inputs-01.zip`, an asset of the draft release `build-inputs-mini-firmware-1.1.0`, by
@@ -48,21 +82,13 @@ input, as it takes the editor's base:
   link, the version and the build id are in the image, and no file names a path of the computer it was built on.
   The record of a sealed firmware (`build-manifest.json`) names no file of its build; it has one digest over them.
 - `parts` checks the unpacked input again, against its pins and with the same checks, before anything uses it. It
-  still builds the firmware of the commit twice and compares the two, and the MINI v4 area still has to come out
-  byte for byte. That firmware has no Bluetooth audio and is not shipped. `parts.json` and `provenance.json` say
+  still builds the firmware of the commit twice and compares the two. `parts.json` and `provenance.json` say
   which firmware is in the release (`firmware_sealed`) and which was only built (`firmware_of_the_commit`).
-- The loader, the editor and the program are built from the commit as before, and the battery runs on the sealed
-  firmware. The checks model the application as this repository builds it, and a few of their rows do not hold on
-  the sealed firmware: [`tools/run_checks.py`](../tools/run_checks.py) names each with why (`SEALED_FIRMWARE`: two
-  rows of the Bluetooth controllers' check about Forget, the rows of the capture switch that compare the
-  engine's memory byte by byte, and the rows that compare the time Swell and the harmonizer take with what the
-  firmware counts for them, which they exceed by about one percent because that firmware's own code is compiled
-  for size). On a sealed firmware such a check holds only when it ran to its end and no other
-  row failed, and the run's summary lists the rows; on a firmware built here nothing is excused.
+- The battery runs on the sealed firmware with the same excused rows as on the firmware with Bluetooth audio.
 
-So for 1.1.0 "the same commit gives the same firmware" holds for the firmware of the commit, not for the one that
-is shipped: that one is the same because it is pinned. When the Bluetooth parts are in the repository, the
-`firmware` entry leaves the lock and the firmware of a release is compiled from its commit again.
+For 1.1.0 "the same commit gives the same firmware" held for the firmware of the commit, not for the one that was
+shipped: that one was the same because it was pinned. The lock no longer names it: the firmware of a release is
+compiled from its commit again.
 
 To seal a built firmware (a folder with `hyperrig-mini.app-area.bin`, `build-manifest.json`, `app.bin`,
 `ram-image.bin` and `link/app.elf`), then attach the archive to a draft release and commit the lock:
@@ -85,7 +111,9 @@ repository; `fetch` downloads it and checks it, and checks what is there already
   `build-inputs-mini-v4-02` (by SHA-256, file by file:
   [`release/mini-v4-inputs.lock.json`](../release/mini-v4-inputs.lock.json));
 - Electron (by SHA-256, in `tools/build_desktop_editor.py`);
-- for 1.1.0, the sealed firmware (by SHA-256, file by file:
+- the AC79 SDK's libraries for the Bluetooth parts (by URL at one commit, size and SHA-256:
+  [`release/ac79-sdk.lock.json`](../release/ac79-sdk.lock.json)); only `parts` fetches them;
+- for 1.1.0 only, the sealed firmware (by SHA-256, file by file:
   [`release/mini-firmware.lock.json`](../release/mini-firmware.lock.json)).
 
 No stock firmware, device dump, preset or signing key is among them. The notices that go with the
@@ -103,7 +131,7 @@ On Windows, with WSL (Ubuntu) and its `gcc`, Node.js, and Microsoft Edge for the
 
 ```
 python -m pip install pyelftools==0.33 pillow==12.1.0 pefile==2024.8.26 numpy==2.4.2 websocket-client pytest
-python -B tools/build_product_release.py fetch --editor-base HyperRig-MINI-v4-inputs-02.zip --firmware HyperRig-MINI-firmware-1.1.0-inputs-01.zip
+python -B tools/build_product_release.py fetch --editor-base HyperRig-MINI-v4-inputs-02.zip
 python -B tools/build_product_release.py parts --version 0.3.0 --output build/release-parts
 python -B tools/build_product_release.py finish --version 0.3.0 --parts build/release-parts --output build/release-0.3.0 --tone3000-key FILE
 python -B tools/build_product_release.py verify --output build/release-0.3.0

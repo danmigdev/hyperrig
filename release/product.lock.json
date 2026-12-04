@@ -20,10 +20,9 @@
     "prefix": "editor/",
     "directory": "build/hyperrig-mini-installer-v4-fast-01/editor"
   },
-  "firmware": {
-    "lock": "release/mini-firmware.lock.json",
-    "prefix": "firmware/",
-    "directory": "build/sealed-firmware"
+  "bluetooth": {
+    "sdk_lock": "release/ac79-sdk.lock.json",
+    "builder": "tools/build_mini_bt_image.py"
   },
   "android": {
     "certificate_sha256": "522da03967e456170850291fd9e29bf4a4e202a619aa17e4dd9efadef8958ee1"

@@ -42,11 +42,12 @@ V4_SHA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
 FIRMWARE_CHECKS = ['packed', 'panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'profiles', 'uac', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
                    'own', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'task_heap', 'entry_guard', 'boot_guard',
                    'loudness', 'parametric', 'places', 'replace']
-# Rows of the firmware checks that do not hold on a sealed firmware (docs/RELEASE_BUILD.md), each with why. The checks model the
-# application as this repository builds it; the sealed firmware of 1.1.0 does these things in its Bluetooth parts or with its own
-# capture worker. On a sealed firmware a check that ran to its end and whose failed rows are all among these holds, and the summary
-# names the rows; any other failed row fails it as always. On a firmware built here nothing is excused.
-SEALED_FIRMWARE = {
+# Rows of the firmware checks that do not hold on the firmware with Bluetooth audio (docs/RELEASE_BUILD.md), each with why. The
+# checks model the application of the product build without Bluetooth audio; the firmware with Bluetooth audio does these things in
+# its Bluetooth parts or with its own capture worker. On that firmware (its record says bluetooth_audio, or sealed for the sealed
+# firmware of 1.1.0) a check that ran to its end and whose failed rows are all among these holds, and the summary names the rows;
+# any other failed row fails it as always. On any other firmware nothing is excused.
+BLUETOOTH_FIRMWARE = {
     'fw:ble_controllers': {
         'why': "Forget phones and computers hands the forgetting to the Bluetooth parts' own routine, which clears the stored bonds "
                "first and the learnt controllers after that held; the simulator does not run that routine's store, so it answers busy",
@@ -58,10 +59,10 @@ SEALED_FIRMWARE = {
         'rows': ['capture 1: the engine is as after a stop', 'capture 2: the engine is as after a stop', 'capture 3: the engine is as after a stop',
                  'and the engine is as after a stop']},
     'fw:effects': {
-        'why': "the sealed firmware's own code is compiled for size: a block of Swell takes 4,018 ticks where the firmware counts 4,000",
+        'why': "this firmware's own code is compiled for size: a block of Swell takes 4,018 ticks where the firmware counts 4,000",
         'rows': ['swell: the ticks the firmware counts are what the code takes, with some to spare']},
     'fw:harmonizer': {
-        'why': "the sealed firmware's own code is compiled for size: with one voice the harmonizer takes 11,134 ticks where the "
+        'why': "this firmware's own code is compiled for size: with one voice the harmonizer takes 11,134 ticks where the "
                'firmware counts 11,000',
         'rows': ['the cost the firmware counts is what the code takes, with some to spare']},
 }
@@ -78,15 +79,17 @@ class Step:
     outputs: list = field(default_factory=list)
     trees: list = field(default_factory=list)          # inputs declared: what is read where paths cannot be followed
     alone: bool = False                                  # runs with nothing else (browsers, the program's windows)
-    excused: list = field(default_factory=list)        # rows that may fail: SEALED_FIRMWARE, on a sealed firmware only
+    excused: list = field(default_factory=list)        # rows that may fail: BLUETOOTH_FIRMWARE, on that firmware only
 
 
-def sealed(folder):
-    """Is the firmware of this folder a sealed one (tools/seal_mini_firmware.py)? Its record says so."""
+def with_bluetooth(folder):
+    """Is the firmware of this folder the one with Bluetooth audio (tools/build_mini_bt_image.py, or 1.1.0's sealed one)? Its record
+    says so."""
     try:
-        return bool(json.loads((ROOT / folder / 'build-manifest.json').read_bytes()).get('sealed'))
+        record = json.loads((ROOT / folder / 'build-manifest.json').read_bytes())
     except (OSError, ValueError):
         return False
+    return bool(record.get('bluetooth_audio') or record.get('sealed'))
 
 
 def failed_rows(text):
@@ -112,9 +115,10 @@ def battery(loader=LOADER, key='../tone3000-key.txt', given=None, editor_jobs=1)
     given = given or {}
     fw, ed, program = given.get('firmware', FW), given.get('editor', ED), given.get('program', PROGRAM)
     need = lambda *names: [n for n in names if n not in given]
-    excuse = SEALED_FIRMWARE if 'firmware' in given and sealed(fw) else {}
+    excuse = BLUETOOTH_FIRMWARE if 'firmware' not in given or with_bluetooth(fw) else {}   # the battery's own firmware is that one
     steps = [] if 'firmware' in given else [
-        Step('firmware', ['tools/build_hyperrig_mini_image.py', '--product', '--output', FW], build=True, outputs=[FW], trees=['firmware', 'upstream'])]
+        Step('firmware', ['tools/build_mini_bt_image.py', '--output', FW], build=True, outputs=[FW],
+             trees=['firmware', 'upstream', 'third_party', 'release/ac79-sdk.lock.json'])]
     steps += [Step('v4', ['tools/build_hyperrig_mini_image.py', '--output', V4, '--expect', V4_SHA], build=True, outputs=[V4], trees=['firmware', 'upstream'])]
     steps += [Step('fw:' + c, [f'tools/check_mini_{c}.py', fw], needs=need('firmware'), excused=list(excuse.get('fw:' + c, {}).get('rows', [])))
               for c in FIRMWARE_CHECKS]
@@ -437,7 +441,7 @@ def main(argv=None):
                'failed_steps': [n for n in names if run.state.get(n) == 'failed'], 'skipped_steps': [n for n in names if run.state.get(n) == 'skipped'],
                'logs': str(LOGS.relative_to(ROOT)), 'hardware_test': False}
     if run.excused:                                      # said, not hidden: what of the battery does not hold on a sealed firmware
-        summary['rows_that_do_not_hold_on_a_sealed_firmware'] = {n: {'rows': rows, 'why': SEALED_FIRMWARE[n]['why']} for n, rows in sorted(run.excused.items())}
+        summary['rows_that_do_not_hold_on_the_bluetooth_firmware'] = {n: {'rows': rows, 'why': BLUETOOTH_FIRMWARE[n]['why']} for n, rows in sorted(run.excused.items())}
     (WORK / 'summary.json').write_text(json.dumps({**summary, 'steps': {n: run.state.get(n) for n in names}}, indent=1), encoding='utf-8')
     print(json.dumps(summary))
     return 0 if summary['held'] else 1

@@ -1,15 +1,16 @@
 """Build a release of HyperRig for the TANK-MINI from the source of a commit. No device is opened and nothing is published.
 
 Everything that is not in the repository is pinned in release/product.lock.json: JieLi's compiler, the instruction tables and the
-assembler of pi32v2-isa, the tools of m-bootloader, the editor's base (sealed, release/mini-v4-inputs.lock.json), and Electron in
-tools/build_desktop_editor.py. The firmware is built twice and must be the same; with the product option off it must be the MINI v4
-area, byte for byte. The tree must be clean and firmware/ultrarig/mini/product/VERSION must be the version that is asked for.
+assembler of pi32v2-isa, the tools of m-bootloader, the editor's base (sealed, release/mini-v4-inputs.lock.json), the AC79 SDK's
+libraries (release/ac79-sdk.lock.json), and Electron in tools/build_desktop_editor.py. The firmware is built twice and must be the
+same; without the product option the application must be the MINI v4 area, byte for byte. The tree must be clean and
+firmware/ultrarig/mini/product/VERSION must be the version that is asked for.
 
-A release whose lock has "firmware" ships a sealed firmware instead (release/mini-firmware.lock.json, made and checked by
-tools/seal_mini_firmware.py): one built outside the repository, pinned by its SHA-256 and by that of each of its files. 1.1.0 is the
-first: its Bluetooth parts are not in the repository yet. The firmware of the commit is then still built twice and compared, and
-the MINI v4 area still has to come out byte for byte, but what goes into the program and the archives is the sealed one, after
-parts has checked it against its pins and against this commit's own packaging.
+A lock with "bluetooth" ships the firmware with Bluetooth audio (tools/build_mini_bt_image.py, which builds the Bluetooth parts from
+the SDK's libraries); without it the product build of tools/build_hyperrig_mini_image.py. A lock with "firmware" ships a sealed
+firmware (release/mini-firmware.lock.json, made and checked by tools/seal_mini_firmware.py), built outside the repository and pinned
+by its SHA-256 and by that of each of its files: 1.1.0 was released so, before its Bluetooth parts were in the repository. The
+firmware of the commit is then still built twice and compared, but what goes into the program and the archives is the sealed one.
 
 Usage, from the repository root:
     python -B tools/build_product_release.py fetch [--editor-base HyperRig-MINI-v4-inputs-02.zip] [--firmware SEALED.zip]
@@ -20,7 +21,8 @@ Usage, from the repository root:
     python -B tools/build_product_release.py draft --output build/release-X.Y.Z                      (the workflow only: GitHub)
     python -B tools/build_product_release.py android --output build/release-X.Y.Z --apk FILE --check apk-check.json
 fetch downloads what is missing and checks it; a part that is there is checked too. The editor's base comes from --editor-base, and a
-sealed firmware from --firmware, or with GitHub's gh from the draft release that keeps each. finish makes
+sealed firmware from --firmware, or with GitHub's gh from the draft release that keeps each; the SDK's libraries from GitHub, at the
+commit their lock pins. --no-firmware leaves out what only parts takes (the SDK's libraries, a sealed firmware). finish makes
     HyperRig-X.Y.Z-Windows-x64.zip   the program: editor, installer, firmware and loader in it, with HyperRig's platform on Patchstorage
     HyperRig-X.Y.Z-firmware.zip      the firmware and the loader by themselves, with their records and licences
     HyperRig-X.Y.Z-editor.zip        the editor's checked bundle, the one in the program: what tools/build_android_editor.py takes
@@ -52,6 +54,7 @@ LOCK = ROOT / 'release/product.lock.json'
 V4_AREA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
 LICENSES = {'NOTICE.md': 'release/NOTICE.md', 'LICENSE.md': 'third_party/ultrarig/LICENSE.md', 'ac79-sdk-LICENSE.txt': 'third_party/ac79-sdk/LICENSE',
             'btstack-LICENSE.txt': 'third_party/btstack/LICENSE', 'm-bootloader.md': 'firmware/mini_stage/THIRD_PARTY.md'}
+FIRMWARE_FILES = ('hyperrig-mini.app-area.bin', 'build-manifest.json', 'app.bin', 'ram-image.bin', 'link/app.elf')
 STAMP = (2026, 1, 1, 0, 0, 0)                # one time for every file of an archive, so that it is the same when it is made again
 PATCHSTORAGE = 12712                         # HyperRig's platform on Patchstorage (patchstorage.com/platform/hyperrig/), which is public
 
@@ -192,6 +195,9 @@ def fetch(editor_base=None, electron=True, base=True, firmware=None, sealed=True
         out['editor_base'] = fetch_editor_base(lock, editor_base)
     if sealed and 'firmware' in lock:                     # only parts needs it: what follows takes the firmware from the parts
         out['firmware'] = fetch_firmware(lock, firmware)
+    if sealed and 'bluetooth' in lock:                    # the same: only parts builds the Bluetooth parts
+        from tools import mini_bt_sdk
+        out['bluetooth_sdk'] = sorted(mini_bt_sdk.fetch())
     if electron:
         out['electron'] = fetch_electron()
     return out
@@ -251,12 +257,24 @@ def parts(version, output):
     rel = out.relative_to(ROOT).as_posix()
     lock = json.loads(LOCK.read_bytes())
     sealed = lock.get('firmware')
+    bluetooth = 'bluetooth' in lock and not sealed
     built = 'firmware-of-the-commit' if sealed else 'firmware'          # with a sealed firmware the commit's own is built and compared, not shipped
-    for name, option in ((built, ['--product']), (built + '-again', ['--product']), ('v4', ['--expect', V4_AREA])):
-        tool('build_hyperrig_mini_image', '--output', f'{rel}/{name}', *option)
+    builder, option = ('build_mini_bt_image', []) if bluetooth else ('build_hyperrig_mini_image', ['--product'])
+    for name in (built, built + '-again'):
+        tool(builder, '--output', f'{rel}/{name}', *option)
+    tool('build_hyperrig_mini_image', '--output', f'{rel}/v4', '--expect', V4_AREA)
     (image, record), (again, _) = area_of(out / built), area_of(out / (built + '-again'))
     require(image == again, 'the firmware is not the same when it is built again')
     require(record['product']['version'] == version, 'the firmware is another version')
+    if bluetooth:                                         # what the checks, the editor and the archives take; the build's work goes
+        keep = FIRMWARE_FILES
+        for path in sorted((out / built).rglob('*'), reverse=True):
+            name = path.relative_to(out / built).as_posix()
+            if path.is_file() and name not in keep:
+                path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+        require(all((out / built / name).is_file() for name in keep), 'the firmware build left out a file')
     more = {}
     if sealed:
         more = {'firmware_sealed': take_sealed(sealed, version, out / 'firmware'),
@@ -271,7 +289,8 @@ def parts(version, output):
         shutil.rmtree(out / name)
     about = {'schema': 1, 'kind': 'hyperrig-release-parts', 'version': version, 'commit': commit, 'firmware': record['product'], 'area_sha256': record['area_sha256'],
              'loader': loader['build'], 'loader_package_sha256': loader['package_sha256'],
-             'built_twice': ['firmware of the commit' if sealed else 'firmware', 'loader'], 'v4_area_without_the_option': V4_AREA,
+             'built_twice': ['firmware of the commit' if sealed else 'firmware with Bluetooth audio' if bluetooth else 'firmware', 'loader'],
+             'v4_area_without_the_option': V4_AREA,
              'inputs': lock, 'device_io': False, **more}
     (out / 'parts.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
     return about
@@ -503,7 +522,8 @@ def main(argv=None):
     one.add_argument('--firmware', type=Path, help='the archive of the sealed firmware, when the release ships one')
     one.add_argument('--no-electron', action='store_true')
     one.add_argument('--no-editor-base', action='store_true', help="without the editor's sealed base: enough for the checks of the firmware")
-    one.add_argument('--no-firmware', action='store_true', help='without the sealed firmware: what follows parts takes the firmware from the parts')
+    one.add_argument('--no-firmware', action='store_true',
+                     help="without what only parts takes (the SDK's libraries, a sealed firmware): what follows parts takes its firmware")
     for name in ('parts', 'finish', 'verify', 'draft', 'android'):
         one = commands.add_parser(name)
         one.add_argument('--output', type=Path, required=True)

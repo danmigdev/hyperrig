@@ -90,18 +90,21 @@ class Reuse(unittest.TestCase):
         for s in steps.values():
             self.assertTrue(all(n in steps for n in s.needs), s.name)
 
-    def test_only_a_sealed_firmware_is_excused_and_only_its_named_rows(self):
-        self.assertTrue(all(n in rc.battery() and v['why'] and v['rows'] for n, v in rc.SEALED_FIRMWARE.items()))
-        self.assertTrue(all(not s.excused for s in rc.battery().values()), 'a firmware built here')
-        plain, kept = self.dir / 'plain', self.dir / 'sealed'
-        for folder, record in ((plain, {'product': {}}), (kept, {'product': {}, 'sealed': {'built': 'outside the repository'}})):
+    def test_only_the_bluetooth_firmware_is_excused_and_only_its_named_rows(self):
+        rows = {n: v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()}
+        self.assertTrue(all(n in rc.battery() and v['why'] and v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()))
+        self.assertEqual({n: s.excused for n, s in rc.battery().items() if s.excused}, rows, "the battery's own firmware has Bluetooth audio")
+        plain, kept, built = self.dir / 'plain', self.dir / 'sealed', self.dir / 'bluetooth'
+        for folder, record in ((plain, {'product': {}}), (kept, {'product': {}, 'sealed': {'built': 'outside the repository'}}),
+                               (built, {'product': {}, 'bluetooth_audio': True})):
             folder.mkdir()
             (folder / 'build-manifest.json').write_text(json.dumps(record))
-        self.assertFalse(rc.sealed(plain) or rc.sealed(self.dir / 'nothing'))
-        self.assertTrue(rc.sealed(kept))
+        self.assertFalse(rc.with_bluetooth(plain) or rc.with_bluetooth(self.dir / 'nothing'))
+        self.assertTrue(rc.with_bluetooth(kept) and rc.with_bluetooth(built))
         self.assertTrue(all(not s.excused for s in rc.battery(given={'firmware': str(plain)}).values()))
-        steps = rc.battery(given={'firmware': str(kept)})
-        self.assertEqual({n: s.excused for n, s in steps.items() if s.excused}, {n: v['rows'] for n, v in rc.SEALED_FIRMWARE.items()})
+        for folder in (kept, built):
+            steps = rc.battery(given={'firmware': str(folder)})
+            self.assertEqual({n: s.excused for n, s in steps.items() if s.excused}, rows)
 
         ended = '{"kind": "a-check", "held": false, "checks": 3}'
         self.assertEqual(rc.failed_rows(f'ok   one\nFAIL two [1]\nFAIL three\n{ended}\n'), ['two [1]', 'three'])

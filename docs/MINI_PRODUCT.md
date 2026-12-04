@@ -233,8 +233,9 @@ Nothing is written to the flash. A missing, damaged or foreign loader gives `STA
   behind its flash code, and the start unpacks them where it copied them before, checked by their length and
   CRC-32 before any of it runs (`mini/product/unpack.c`). The link supplies the input bounds; a damaged stream
   cannot enlarge them, and extra or missing bytes are refused. One that does not hold leads to the ROM's update mode.
-  This saves about 60 KB without changing the partition or reducing the heap. The sealed firmware of 1.1.0 stores its RAM
-  part the same way with LZMA instead (the decoder of the LZMA SDK); that start ran on one pedal.
+  This saves about 60 KB without changing the partition or reducing the heap. The firmware with Bluetooth audio stores its RAM
+  part the same way with LZMA instead (method 4, against its own flash bytes: `firmware/mini_bt_audio/unpack`, the
+  decoder of the LZMA SDK); that start ran on one pedal.
 
 These are shown in the simulator. On a pedal the left switch was seen to lead to the update mode.
 

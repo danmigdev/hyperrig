@@ -44,6 +44,11 @@ class Release(unittest.TestCase):
             self.assertTrue(all(name.startswith(pin['prefix']) and re.fullmatch('[0-9a-f]{64}', f['sha256']) for name, f in seal['files'].items()))
             workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
             self.assertEqual(workflow.count('--no-firmware'), 3)    # only the job parts fetches it: the others take the firmware of the parts
+        if 'bluetooth' in lock:                              # the firmware with Bluetooth audio, built here from the SDK's libraries
+            self.assertNotIn('firmware', lock, 'a release ships one firmware')
+            self.assertTrue((ROOT / lock['bluetooth']['sdk_lock']).is_file() and (ROOT / lock['bluetooth']['builder']).is_file())
+            workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+            self.assertEqual(workflow.count('--no-firmware'), 3)    # only the job parts fetches the libraries and builds it
 
     def test_firmware_ci_installs_the_usb_audio_numeric_dependency(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')

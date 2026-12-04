@@ -1,9 +1,9 @@
 name: Build release artifacts
 
 # Builds a release of HyperRig for the TANK-MINI from a commit of main: firmware and loader from source, editor, desktop program.
-# A release whose lock names a sealed firmware (release/product.lock.json: 1.1.0) ships that one, fetched and checked by the job
-# parts; the firmware of the commit is built and compared there all the same. The Android app is not built here: it is signed
-# where its key is and added to the draft afterwards.
+# The firmware with Bluetooth audio builds its Bluetooth parts from the AC79 SDK's libraries, which the job parts fetches by their
+# pins (release/ac79-sdk.lock.json). The Android app is not built here: it is signed where its key is and added to the draft
+# afterwards.
 # Started by hand only. It never publishes: at most it prepares a draft release, for a person to look at and publish, and only
 # when every check of the release ran here and held (jobs checks and checks-program).
 # docs/RELEASE_BUILD.md
@@ -37,7 +37,7 @@ jobs:
   parts:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     # GitHub shows the sealed inputs of the draft release only to callers with push access.
     permissions:
       contents: write
@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/build_product_release.py fetch --no-electron
-      - name: Build the firmware and the loader, twice, take the sealed firmware when there is one, and build the editor
+      - name: Build the firmware and the loader, twice each, and the editor
         run: python tools/build_product_release.py parts --version "$RELEASE_VERSION" --output build/release-parts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
