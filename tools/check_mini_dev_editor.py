@@ -74,6 +74,11 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
   pedal.reading = (peak, rms) => calibWindow(pedal.globals, pedal.live(), peak, rms);
   pedal.midi = {wanted: 0, port: 0, takes: 2, set: "010001141516171807" + "66" + "ff00000064".repeat(4),
     get(i) { return parseInt(this.set.slice(2 * i, 2 * i + 2), 16); }, knob(k) { return [0, 1, 2, 3, 4].map(i => this.get(10 + 5 * k + i)).join(); }};
+  // The processor's clock (the application's CLKSTATE and CLKTEST): the speed, and what each step gave.
+  pedal.clock = {mhz: 360, steps: ["ok", "untested", "untested", "untested"], test: [396, "ok", "ok", "ok"],
+    line() { const best = this.mhz, tested = this.steps.some((s, i) => i && s !== "untested");
+      return `CLKSTATE mhz=${this.mhz} state=${tested ? "ok" : "untested"} why=${tested ? "test" : "none"} target=${this.mhz} hi=396 safe=0 boot=0 prev=c148618c prev_ok=1 ` +
+        `ck=c1ac6168 cr=00000000 best=${best} steps=${[360, 372, 384, 396].map((m, i) => m + ":" + this.steps[i]).join(",")} crash_step=0 bud=12715 lim=154950 base=142235 eng=1`; }};
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
   pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
   pedal.tiles = "";                         // the stage view's rows, the editor's bytes (mini/product/own.c); "" for none
@@ -382,6 +387,15 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       return [`SNAPSAVE ok ${a[0]} preset=${pedal.current}`];
     }
     if (word === "GAIN") { if (a.length) pedal.gain = a.map(Number); return [`GAIN in=${pedal.gain[0]} out=${pedal.gain[1]} dB`]; }
+    if ((word === "CLKSTATE" || word === "CLKTEST") && __IDENTITY__) {
+      const c = pedal.clock;
+      if (line === "CLKSTATE") return [c.line()];
+      if (line === "CLKSTATE RESET") { c.mhz = 360; c.steps = ["ok", "untested", "untested", "untested"]; return [c.line()]; }
+      // The test: the answer, and what the pedal says when it is back (the check takes the port away and brings it back).
+      if (/^CLKTEST (?:[1-9]|[1-5]\d|60)$/.test(line)) { c.mhz = c.test[0]; c.steps = ["ok", ...c.test.slice(1)];
+        return ["CLKTEST started (the USB port goes away during the test and comes back at the end)"]; }
+      return [word === "CLKTEST" ? "ERR CLKTEST" : "ERR CLKSTATE bad argument (BAD|RESET|RETRY|CRASH)"];
+    }
     if (["CLIST", "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO"].includes(word)) return captureAnswer(word, a);
     if (["ILIST", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR"].includes(word)) return irAnswer(word, a);
     if (line === "LVL") return [`LVL in=-240 out=-253 ci=0 co=0 fx=${pedal.shown !== "0/22718" ? pedal.shown : pedal.ticks + pedal.globals.geq.reduce((x, v, b) => x + (v ? b ? 580 : 635 : 0), 0) + "/22718"} mem=0 sk=${pedal.sk || 0} m=${pedal.engine ?? 2} g=${pedal.gain.join("/")} b=${pedal.bpm} s=${pedal.scene} a=${pedal.amp} ` +
@@ -3140,6 +3154,89 @@ def meter_disconnect(page, quiet, output):
     return {'cancelled_commands': ['LVL'], 'reconnected': True, 'new_page_errors': 0}
 
 
+def clock_speed(page, quiet, output):
+    """The processor's speed in the settings: what the pedal says, the test asked for and not started without a yes, the pedal away and
+    back with what its test found, and the way back to the standard speed. The simulated pedal answers; no clock is tested here."""
+    cdp = page.cdp
+    cdp.call('Emulation.setDeviceMetricsOverride', {'width': 1360, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False})
+    sent = lambda since: [c for c in cdp.evaluate('__pedal.sent')[since:] if c.startswith('CLKTEST') or c.startswith('CLKSTATE ')]
+    here = lambda: len(cdp.evaluate('__pedal.sent'))
+    toast_of = lambda text: f'{TOASTS}.some(e => e.textContent.includes({json.dumps(text)}))'
+    says = lambda: cdp.evaluate('document.getElementById("hrClockSay").textContent')
+    away_and_back = 'void (async () => { await Pedal.disconnect(); onDisconnected(); await new Promise(r => setTimeout(r, 900)); await connect(); })()'
+
+    def opened():
+        page.wait(quiet, 'a quiet page')
+        if not cdp.evaluate('document.getElementById("settings").classList.contains("on")'):
+            cdp.evaluate('document.getElementById("setBtn").click()')
+        page.wait('document.getElementById("settings").classList.contains("on") && !!HR_CLOCK.is', 'the clock read with the settings', 15)
+        settings_category(page, 'maintenance')
+        cdp.evaluate('document.getElementById("hrClock").scrollIntoView()')
+
+    def dialog(title):
+        page.wait(f'/{title}/i.test(document.querySelector(".mdlg h2")?.textContent || "")', title, 10)
+
+    def press(text):
+        cdp.evaluate(f'[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim().toLowerCase() === {json.dumps(text.lower())}).click()')
+
+    out = {}
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); __pedal.clock.mhz = 360; __pedal.clock.steps = ["ok", "untested", "untested", "untested"]; HR_CLOCK.is = null')
+    opened()
+    require(cdp.evaluate('!!document.getElementById("hrClock").getClientRects().length'), 'the section is not shown')
+    out['as_it_comes'] = says()
+    require('360 MHz' in out['as_it_comes'] and 'not been tested' in out['as_it_comes'], f'a pedal that was not tested: {out["as_it_comes"]}')
+    require(cdp.evaluate('document.getElementById("hrClockBack").hidden'), 'the way back offered to a pedal at the standard speed')
+    cdp.screenshot(output / 'clock-standard.png')
+    n = here()
+    cdp.evaluate('document.getElementById("hrClockTest").click()')
+    dialog('Test this pedal')
+    cdp.screenshot(output / 'clock-question.png')
+    press('Cancel')
+    page.wait('!document.querySelector(".mdlg")', 'the question closed')
+    require(not sent(n), f'the test started without a yes: {sent(n)}')
+    for found, steps, toast, text in ((396, ['ok', 'ok', 'ok'], 'runs at 396 MHz now', 'Faster: 396 MHz'),
+                                     (360, ['bad', 'untested', 'untested'], 'No faster speed passed', 'found no faster speed')):
+        cdp.evaluate(TOASTS + f'.forEach(e => e.remove()); __pedal.clock.mhz = 360; __pedal.clock.steps = ["ok", "untested", "untested", "untested"];'
+                     f' __pedal.clock.test = {json.dumps([found] + steps)}; void hrClockRead()')
+        page.wait('HR_CLOCK.is && HR_CLOCK.is.mhz === 360 && !HR_CLOCK.is.tested && ' + quiet, 'the standard speed read')
+        n = here()
+        cdp.evaluate('document.getElementById("hrClockTest").click()')
+        dialog('Test this pedal')
+        press('Test')
+        page.wait('__pedal.sent.includes("CLKTEST 15") && HR_CLOCK.asked === "test" && !document.querySelector(".mdlg")', 'the test asked for')
+        require(sent(n) == ['CLKTEST 15'], f'the test: {sent(n)}')
+        require('testing its speeds' in says() and cdp.evaluate('document.getElementById("hrClockTest").disabled'), 'the section during the test')
+        cdp.evaluate(away_and_back)      # the pedal leaves and comes back
+        page.wait('S.connected && HR_CLOCK.asked === "" && ' + quiet, 'connected again', 60)
+        page.wait(toast_of(toast), toast, 20)
+        if not cdp.evaluate('document.getElementById("settings").classList.contains("on")'):
+            opened()
+        out[str(found)] = says()
+        require(text in out[str(found)], f'after the test: {out[str(found)]}')
+        require(not cdp.evaluate('document.getElementById("hrClockBack").hidden'), 'no way back after a test')
+    cdp.screenshot(output / 'clock-tested.png')
+    # The way back, from a pedal that runs faster.
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); __pedal.clock.mhz = 396; __pedal.clock.steps = ["ok", "ok", "ok", "ok"]; void hrClockRead()')
+    page.wait('HR_CLOCK.is && HR_CLOCK.is.mhz === 396 && ' + quiet, 'the faster speed read')
+    n = here()
+    cdp.evaluate('document.getElementById("hrClockBack").click()')
+    dialog('Go back to the standard speed')
+    press('Cancel')
+    page.wait('!document.querySelector(".mdlg")', 'the question closed')
+    require(not sent(n), f'the speed changed without a yes: {sent(n)}')
+    cdp.evaluate('document.getElementById("hrClockBack").click()')
+    dialog('Go back to the standard speed')
+    press('Standard speed')
+    page.wait('HR_CLOCK.is && HR_CLOCK.is.mhz === 360 && HR_CLOCK.asked === "" && ' + quiet, 'the standard speed again', 30)
+    require(sent(n) == ['CLKSTATE RESET'], f'the way back: {sent(n)}')
+    page.wait(toast_of('runs at 360 MHz again'), 'the way back said', 20)
+    out['back'] = says()
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); document.getElementById("setX").click()')
+    page.wait('!document.getElementById("settings").classList.contains("on")', 'the settings closed')
+    cdp.call('Emulation.clearDeviceMetricsOverride')
+    return out
+
+
 def settings_navigation(page, quiet, output):
     """Categories preserve controls and live changes, including late desktop sections and narrow layouts."""
     cdp = page.cdp
@@ -3693,6 +3790,7 @@ def part_settings(page, steps, product, output):
         steps['calibration'] = calibration(page, quiet, output)
         steps['controls'] = controls(page, quiet, output)
         steps['midi'] = midi(page, quiet, output)
+        steps['clock_speed'] = clock_speed(page, quiet, output)
         steps['meter_disconnect'] = meter_disconnect(page, quiet, output)
 
 

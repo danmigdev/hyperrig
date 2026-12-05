@@ -4,6 +4,22 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 1.3.0
+
+- **Music from a phone beside a capture.** With HyperRig with Bluetooth audio the music broke up when a capture was running:
+  the first of the pedal's two processor cores, which makes the sound, was full, and the music's decoding ran on it too. The
+  decoding now runs on the second core, in the time between that core's own work for the capture; mixing the music into the
+  sound takes two and a half times less; and the capture itself takes about 5% less of each core than on 1.2.0. On one pedal
+  at 396 MHz, with one Android phone, a capture with a compressor, a delay and Ambience played with the music without a break,
+  where 1.2.0 broke up; with the heaviest preset tried there, a slight drop was still heard from time to time. At the standard
+  speed a capture with music leaves no time for effects, which is what the next point is for
+  ([manual](MANUAL.md#bluetooth-audio)).
+- **Processor speed.** The pedal's processor starts at 360 MHz, and most can run faster. In **Settings**, under
+  **Maintenance**, the editor can now ask the pedal to test three faster speeds with its own sound, which takes about a
+  minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music
+  with Bluetooth audio. **Standard speed** goes back. Tried on one pedal, which passed 396 MHz; not on a warm pedal on a stage
+  ([manual](MANUAL.md#processor-speed)).
+
 ## 1.2.0
 
 - **More memory for HyperRig with Bluetooth audio.** Its Bluetooth parts now run from the pedal's flash, as JieLi's SDK

@@ -109,6 +109,12 @@
     [/^GTR (?:-1|[0-3])$/, (m, s, p) => !!p],
     // The USB port as a sound card, step 1 (mini/product/uac.c): its trial on, and off.
     [/^UAC (?:on|off)$/, (m, s, p) => !!p],
+    // The processor's speed (product-clock.js): the pedal's own test of its clock, for the seconds a step that the page asks, and the
+    // way back to the standard speed. Nothing else of CLKSTATE: its other words are for the bench.
+    [/^CLKTEST 15$/, (m, s, p) => !!p],
+    [/^CLKSTATE RESET$/, (m, s, p) => !!p],
+    [/^CLKTEST/, () => false],
+    [/^CLKSTATE ./, () => false],
     [/^GTR =([0-9a-f]{132})$/, (m, s, p) => !!p && guitars(m[1].match(/../g).map(x => parseInt(x, 16)))],
     // The measure of loudness (docs/MINI_LOUDNESS.md): the firmware's own memory for it in the two sizes it needs, a stroke within its place,
     // runs of a few seconds, and output gains into a preset that the pedal reported. The firmware ends a measure by itself, and gives back
@@ -139,11 +145,11 @@
   const families = Object.freeze(["BPM", "TUNER", "AMP", "AMPX", "AMPEQ", "STW", "FXM", "FXL", "FXOS", "FXMIX", "FXXO", "PNEW", "PNAME",
     "PDEL", "PCOLOR", "SNAPNAME", "SNAPDEL", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "FSDO", "GSAVE"]);
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
-    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC"]);
+    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC", "CLKTEST", "CLKSTATE"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
   const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
-  const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB"]);
+  const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB", "CLKTEST", "CLKSTATE"]);
 
   /* A product build (docs/MINI_PRODUCT.md) says which build it is. An editor made for one permits changes only to the
    * builds it was made for: product is its {version, build_id}, a list of them (the firmwares of one release that the

@@ -324,8 +324,14 @@ your presets, captures and IRs stay.
 3. Play something on the phone. Its volume sets how loud the music is.
 
 A phone can only pair inside that minute. If the music breaks up, bring the phone close to the pedal, turn its Wi-Fi off and
-play a song stored on it: in a trial, music that broke up played correctly that way. What was tried, and what was not, is in the
-[limits](#limits).
+play a song stored on it: in a trial, music that broke up played correctly that way.
+
+Beside a capture the music also needs the processor's time. The pedal decodes it on its second processor core, and since
+1.3.0 a capture with a compressor, a delay and Ambience played with music without a break on the pedal it was tried on,
+which ran at 396 MHz. At the standard speed, 360 MHz, a capture with music leaves the effects no time, and the pedal
+leaves them out: [test the pedal's processor speed](#processor-speed) first. With a very heavy preset a slight drop in
+the music can still be heard from time to time, and a change of preset is heard as a short gap in it. What was tried, and
+what was not, is in the [limits](#limits).
 
 ## Level volumes
 
@@ -393,10 +399,26 @@ The gear at the top right opens six categories. Choose one instead of scrolling 
 | Connections | USB audio, when the connected pedal supports it |
 | Presets | Back up or restore the pedal; earlier versions of presets on this computer |
 | App & help | Keyboard shortcuts, the tour, support links and TONE3000 account options when available |
-| Maintenance | Firmware installation, update and restore in the desktop program; audio-engine controls and diagnostics |
+| Maintenance | Firmware installation, update and restore in the desktop program; the processor's speed; audio-engine controls and diagnostics |
 
 **Save to pedal** and the unsaved-changes indicator stay visible in every category. Changing categories neither saves nor
 undoes your changes. Closing still offers to save, discard or continue editing. App-only options remain on this computer.
+
+## Processor speed
+
+The pedal's processor starts at its standard speed, 360 MHz. Most can run faster, and a faster processor has more time for
+every block of sound: more effects fit beside a capture, and with **HyperRig with Bluetooth audio** the music from a phone
+plays beside a capture and its effects, which the standard speed has no time for.
+
+In **Settings**, under **Maintenance**, **Processor speed** says the speed the pedal runs at. **Test this pedal…** makes the
+pedal try three faster speeds (372, 384 and 396 MHz), about 15 seconds each, with the sound of the preset that is loaded.
+The pedal is silent meanwhile and leaves the computer; after about a minute it comes back by itself, the editor connects
+again and says what the pedal found. A speed that does not pass is not used: the pedal goes on at the fastest that passed,
+and keeps that with its settings, through updates too. The test needs the USB cable, and runs only when you ask for it.
+
+**Standard speed** makes the pedal forget what its test found and run at 360 MHz again.
+
+What was tried, and what was not, is in the [limits](#limits).
 
 ## Settings for every preset
 
@@ -518,6 +540,12 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.
+- **Processor speed** was tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and the pedal
+  played at 396 MHz through an evening of trials with captures, effects and music from a phone. Not tried: another
+  pedal, a warm pedal on a stage, a long session, the test over a preset of every kind. A pedal that passes on the desk
+  may not pass warm. On that pedal, after stops that were forced at the faster speed, it started again at the standard
+  speed for that session, kept what its test had found, and went back to the faster speed at its next normal start. If
+  a pedal stops or sounds wrong after the test, choose **Standard speed** ([Processor speed](#processor-speed)).
 - **Bluetooth audio** was tried with one Android phone on one pedal (1.1.0, 1.1.1 and 1.2.0): pairing, and its music at the
   output. On 1.2.0, whose Bluetooth parts run from flash, the music played correctly with the phone close to the pedal; how
   much of the stream arrived was not measured there.
@@ -527,8 +555,13 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   the music would break up. Not tried: another phone or an iPhone, the phone coming back by itself after the pedal was off,
   a long session, the
   editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for
-  music. How much later than the phone the music is heard was not measured, nor how much of the pedal's time the music
-  takes: a preset at the limit of what the pedal can do may be eased or crackle while music plays.
+  music. How much later than the phone the music is heard was not measured.
+  On 1.3.0, on that pedal at 396 MHz with that phone, the pedal's own counters and the ear agreed: with a capture, a
+  compressor, a delay and Ambience every frame of the music was decoded and none was missing at the output for a minute;
+  with the heaviest preset tried, about one short gap in twenty seconds, and that preset lost one block when it was loaded
+  with music playing. A change of preset cost two or three short gaps. At 360 MHz, with a computer as the source, a
+  capture with music left the effects no time and the pedal left them out. With a computer as the source the music
+  had one or two gaps in every ten seconds that the phone's did not have: its link's.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
 - Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;

@@ -362,7 +362,7 @@ for(const c of ['PING','HRID','BLE']) assert.equal(air(c),true,c);
         self.assertIn('#bleRoNote {', self.files['editor/web/product-ui.css'].decode('utf-8'))
         families = self.profile['family_capabilities']
         self.assertEqual(families['ble-nus'], [c for c in families['usb-cdc'] if c not in editor.CABLE])
-        self.assertEqual(editor.CABLE, ['REC', 'RECD', 'INJBEGIN', 'INJB'])
+        self.assertEqual(editor.CABLE, ['REC', 'RECD', 'INJBEGIN', 'INJB', 'CLKTEST', 'CLKSTATE'])
         self.assertIn('if (!B && hrRx && typeof hrBye === "function") await hrBye(hrRx, this.q);', self.page)
         self.assertIn('async function hrBye(rx, writing)', self.files['editor/web/product-ui.js'].decode('utf-8'))
         self.assertNotIn('ble-nus', json.loads(editor.files_of({**AREA, 'product': None})['editor/profile.json'])['family_capabilities'])
