@@ -1,6 +1,7 @@
 /* A TANK-MINI for the installer's tests and checks: the stock firmware's update service, the bootloader's decision, the loader
  * with its real engine (or its messages, when no engine is given), and HyperRig's console. set.old: the loader stored on it is
- * one before 022 (every HyperRig before 0.6.0 has one), until the stock firmware's update service stores this program's. Its cable can be pulled, its messages
+ * one before 022 (every HyperRig before 0.6.0 has one), or "022" (every HyperRig from 0.6.0 to 1.1.1), until the stock firmware's
+ * update service stores this program's. Its cable can be pulled, its messages
  * lost, doubled or damaged, and its power can go at a chosen flash operation. No device is opened. */
 "use strict";
 const { spawn } = require("node:child_process");
@@ -120,7 +121,7 @@ class SimulatedPedal {
       this.code = code;
       this.loaderStarts = (this.loaderStarts || 0) + 1;
       if (this.set.cutIn) await this.engine.talk("X", le(this.loaderStarts === this.set.cutIn[0] ? this.set.cutIn[1] : 0, 4));     // [session, operation]
-      const start = Uint8Array.of(F.bootDecision(flash).outcome === "application" ? 1 : 0, this.set.old ? 1 : 0);
+      const start = Uint8Array.of(F.bootDecision(flash).outcome === "application" ? 1 : 0, this.set.old === "022" ? 2 : this.set.old ? 1 : 0);
       await this.engine.talk("P", this.set.jedec === undefined ? start : W.join(start, le(this.set.jedec, 4)));
     } else this.mode = outcome.outcome === "download mode" ? "download" : "dead";
     this.log.push(this.mode);

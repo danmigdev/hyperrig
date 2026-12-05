@@ -108,7 +108,7 @@
   /* The firmware of the program, checked file by file: the loader, and one image, or several to choose from (about.variants:
    * [{ id, label, text, build, image }], the first the one written when nothing else is chosen). */
   async function firmware() {
-    const about = await (await good(await fetch("firmware/firmware.json", { cache: "no-store" }))).json(), out = { version: about.version, build: about.build, loader: about.loader, stored: about.stored };
+    const about = await (await good(await fetch("firmware/firmware.json", { cache: "no-store" }))).json(), out = { version: about.version, build: about.build, loader: about.loader, stored: about.stored, widen: about.widen === true };
     const load = async name => {
       const raw = await bytes(await fetch("firmware/" + name, { cache: "no-store" }));
       if (await sha256(raw) !== about.sha256[name]) throw new Error("firmware/" + name);

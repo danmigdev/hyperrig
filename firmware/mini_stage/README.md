@@ -33,8 +33,9 @@ went at any flash operation of an installation.
 
 Whole sectors of two windows of the flash: the application, 0x4000 to 0x82000,
 and the user area, 0xBF000 to 0xFF000. Since 022, BEGIN may widen the application's
-window up to where the pedal's VM begins (0x95000 on a TANK-MINI with 011), never
-above 0xA0000: only as the pedal's own directory says (its VM and PRCT records, read
+window up to where the pedal's VM begins (0x95000 on a TANK-MINI with 011; since
+023 up to the stored loader, never above 0xBC000, where the VM's own two banks
+are): only as the pedal's own directory says (its VM and PRCT records, read
 with the chip's key and checked by their own CRC), and only with the way back above
 it, the first update record the bootloader finds and the loader it leads to. A header
 with no directory, as after an installation cut while it was erased, leaves that to the
@@ -79,7 +80,7 @@ The same message again gets the same reply and is not carried out twice.
 
 | op | body | reply data |
 |---|---|---|
-| 01 HELLO | | "HRS1", chunk u16, capacity u32, JEDEC u32, chip key u16, status 1, status 2, fast, application found, done u16, sectors u16, touched, windows, build[16], way back, record u32, since 022 the application's window end u32 |
+| 01 HELLO | | "HRS1", chunk u16, capacity u32, JEDEC u32, chip key u16, status 1, status 2, fast, application found, done u16, sectors u16, touched, windows, build[16], way back, record u32, since 022 the application's window end u32, since 023 the widest it may become u32 |
 | 02 READ | address u32, length u16 | the bytes |
 | 03 CRC | address u32, length u32 | crc32 u32 |
 | 10 BEGIN | now crc32, then crc32, sectors u16, windows u8 (1 application, 2 user), "ARM!", since 022 optionally the application's window end u32 | |

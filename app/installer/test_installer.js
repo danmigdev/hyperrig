@@ -267,7 +267,7 @@ test("what is in a flash", () => {
   assert.throws(() => F.describe(flash.subarray(1)), { code: "size" });
 });
 test("partitions that are not a TANK-MINI's are not accepted", () => {
-  for (const vm of [0x81000, 0x82001, 0xa1000]) {
+  for (const vm of [0x81000, 0x82001, 0xbd000]) {
     const flash = stockFlash();
     flash.set(area({ text: "TANK MINI_011", vm, size: 0x70000 }), F.APP);
     assert.equal(F.describe(flash).layout, null, vm.toString(16));
@@ -427,7 +427,7 @@ test("an image for the application partition of 011: where it fits, how far the 
   const long = area({ text: "HyperRig auth", length: 0x91000 });
   assert.equal(F.areaFor(long, nine.subarray(F.APP)).length, 0x7e000, "a long image that uses less fits 009, cut");
   assert.equal(F.areaFor(long, eleven.subarray(F.APP)).length, 0x7e000, "and installs as before on 011");
-  for (const length of [0x7d000, 0x9d000, 0x91800]) assert.throws(() => F.areaFor(area({ text: "HyperRig auth", length }), eleven.subarray(F.APP)), { code: "image" }, length.toString(16));
+  for (const length of [0x7d000, 0xb9000, 0x91800]) assert.throws(() => F.areaFor(area({ text: "HyperRig auth", length }), eleven.subarray(F.APP)), { code: "image" }, length.toString(16));
   const target = F.installTarget(eleven, WIDE, eleven.subarray(F.APP));
   assert.ok(F.reach(eleven, target) > F.APP_END && F.reach(eleven, target) <= 0x95000 && F.reach(eleven, eleven) === F.APP_END);
   assert.throws(() => F.plan(eleven, target), { code: "outside" }, "an older loader cannot write it");
@@ -438,10 +438,13 @@ test("an image for the application partition of 011: where it fits, how far the 
   assert.deepEqual([F.describe(target).kind, F.describe(target).whole, F.describe(target).layout.vm], ["hyperrig", true, 0x95000]);
   assert.ok(W.same(F.restoreTarget(target, eleven, 0x95000), eleven), "the original comes back up to its VM");
   assert.throws(() => F.restoreTarget(target, eleven), { code: "outside" }, "not with a loader that cannot write past APP_END");
-  const hello = new Uint8Array(51);
+  const hello = new Uint8Array(55);
   hello.set(W.ascii("HRS1"));
   W.put(hello, 47, 0x95000, 4);
+  W.put(hello, 51, 0xbc000, 4);
   assert.deepEqual([W.helloOf(hello).window, W.helloOf(hello.subarray(0, 47)).window], [0x95000, null]);
+  assert.deepEqual([W.helloOf(hello).widest, W.helloOf(hello.subarray(0, 51)).widest, W.helloOf(hello.subarray(0, 47)).widest],
+                   [0xbc000, 0xa0000, null], "023 says how wide it may become; 022 is 0xA0000; older loaders cannot widen");
 });
 
 test("an explicit expansion changes only the directory sector and restores the original flash", () => {
@@ -577,7 +580,7 @@ if (ENGINE && assets) {
   });
 
   test("an explicit expansion reopens the loader after the stock app boots", async () => {
-    const before = stockFlash(), end = F.APP_END_MAX;
+    const before = stockFlash(), end = 0xa0000;
     before.fill(255, 0x95000, end);
     const pedal = await pedalWith(before), computer = new Computer();
     const image = process.env.HYPERRIG_EXPANSION_TEST_IMAGE
@@ -729,6 +732,131 @@ if (ENGINE && assets) {
       await upgraded(pedal, before, played, computer, later);
     }
     assert.equal(cuts, 6, "every one of them was cut");
+  });
+
+  /* ---- 1.2.0: the application partition widened once, up to the pedal's stored loader (loader 023) ---- */
+  /* The original as on the pedals seen: its VM keeps its banks at the top of its partition, the rest of it empty. */
+  function topFlash(unit = 1) {
+    const flash = stockFlash("011", unit);
+    flash.fill(0xff, 0x97000, 0x97700);
+    flash.set(random("vm top" + unit, 0x700), 0xbc000);
+    return flash;
+  }
+  /* An image that uses more than 011's application partition: up to 0x9C000. */
+  const WIDER = area({ text: "HyperRig auth", size: 0x98000, length: 0xb1000 });
+  const WIDEST_ASSETS = { image: WIDER, version: "1.2.0", build: "1212456789abcdef", widen: true };
+  /* A pedal that has HyperRig 1.1.1 with loader 022 and its presets. */
+  async function elevenWithPresets(computer) {
+    const before = topFlash(), pedal = await pedalWith(before);
+    await installed(computer, pedal, { own: { ...assets, image: WIDE } });
+    pedal.set.old = "022";
+    const played = await pedal.flash();
+    played.fill(0x77, 0xc0000, 0xce000);
+    played.fill(0x33, 0xfe000, 0xff000);
+    await engine.talk("F", played);
+    pedal.set.hrid = "HRID 1 1.1.1 1111456789abcdef banks=3";
+    return { before, pedal, played };
+  }
+  async function widened(pedal, before, played, computer, run, job = "upgrade") {
+    assert.equal(run.last().screen, "done", run.lines.slice(-8).join("\n"));
+    const after = await pedal.flash(), is = F.describe(after), place = 0xb7000;
+    assert.deepEqual([is.kind, is.whole, is.layout && is.layout.vm], ["hyperrig", true, place], "widened up to the stored loader");
+    assert.ok(W.same(after.subarray(F.APP, F.APP + 0xb1000).subarray(0, F.areaFor(WIDER, after.subarray(F.APP)).length), F.areaFor(WIDER, after.subarray(F.APP))));
+    if (played) assert.ok(W.same(after.subarray(F.USER, F.USER_END), played.subarray(F.USER, F.USER_END)), "the presets, captures and IRs stay");
+    assert.ok(W.same(after.subarray(0, F.APP), before.subarray(0, F.APP)) && W.same(after.subarray(0xbe000, F.USER), before.subarray(0xbe000, F.USER)) &&
+      W.same(after.subarray(F.USER_END), before.subarray(F.USER_END)), "the boot area, the radio data and the last sector are as they were");
+    assert.ok(after.subarray(0x9c000, place).every(b => b === 255), "nothing past what the firmware uses");
+    assert.equal(F.wayBack(after, assets.code).ok, true, "the way back is there");
+    assert.equal(pedal.set.old, false, "the pedal has this program's loader");
+    const note = [...computer.notes.values()][0];
+    assert.deepEqual([note.job, note.state, note.expansion && note.expansion.originalEnd, note.expansion && note.expansion.expandedEnd], [job, "written", 0x95000, place]);
+    return after;
+  }
+
+  test("1.2.0: a HyperRig with loader 022 goes once through the original, its partition is widened to the stored loader; the presets stay", async () => {
+    const computer = new Computer(), { before, pedal, played } = await elevenWithPresets(computer);
+    const run = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+    await run.installer.home();
+    assert.deepEqual([run.last().title, run.last().actions[0].label], ["An update is ready", "Update HyperRig"]);
+    assert.match(run.last().actions[0].ask.text, /original firmware comes back for a moment/);
+    pedal.set.hrid = "HRID 1 1.2.0 1212456789abcdef banks=3";
+    await run.installer.act("install");
+    await widened(pedal, before, played, computer, run);
+    assert.ok(run.lines.some(l => /the original comes back for a moment/.test(l)) && pedal.log.includes("stock"), run.lines.join("\n"));
+    assert.ok(run.lines.some(l => /application up to b7000/.test(l)), "the loader writes up to the widened end");
+    /* the next update is a plain one, and the partition stays as it is */
+    const next = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS, version: "1.2.1", build: "1213456789abcdef" } });
+    await next.installer.home();
+    assert.doesNotMatch(next.last().actions[0].ask.text, /original/);
+    await next.installer.act("install");
+    assert.equal(next.last().screen, "done", next.lines.join("\n"));
+    assert.ok(!next.lines.some(l => /original comes back|Preparing the application partition/.test(l)));
+    assert.equal(F.describe(await pedal.flash()).layout.vm, 0xb7000);
+    /* the original comes back with its own partitions */
+    const back = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+    await back.installer.home();
+    await back.installer.act("restore");
+    assert.equal(back.last().title, "The original is back", back.lines.join("\n"));
+    const end = await pedal.flash();
+    assert.equal(F.describe(end).layout.vm, 0x95000);
+    assert.ok(W.same(end.subarray(0, 0x95000), before.subarray(0, 0x95000)) && end.subarray(0x95000, 0xb7000).every(b => b === 255) && W.same(end.subarray(0xbe000), before.subarray(0xbe000)));
+    assert.equal(pedal.mode, "stock");
+  });
+
+  test("1.2.0 from the original: widened to the stored loader, and back", async () => {
+    const before = topFlash(), pedal = await pedalWith(before), computer = new Computer();
+    const run = await installed(computer, pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+    await widened(pedal, before, null, computer, run, "install");
+    assert.ok(run.views.some(v => v.title === "Preparing the application partition"));
+    /* on another computer, without notes or copies, the widened pedal is updated as it is */
+    const other = new Computer(), later = other.program(pedal, { own: { ...assets, ...WIDEST_ASSETS, version: "1.2.1", build: "1213456789abcdef" } });
+    pedal.set.hrid = "HRID 1 1.2.0 1212456789abcdef banks=3";
+    await later.installer.home();
+    await later.installer.act("install");
+    assert.equal(later.last().screen, "done", later.lines.join("\n"));
+    assert.equal(F.describe(await pedal.flash()).layout.vm, 0xb7000);
+    /* the first computer gives the original back, with its partitions */
+    const back = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+    await back.installer.home();
+    await back.installer.act("restore");
+    assert.equal(back.last().title, "The original is back", back.lines.join("\n"));
+    const end = await pedal.flash();
+    assert.equal(F.describe(end).layout.vm, 0x95000);
+    assert.ok(W.same(end.subarray(0, 0x95000), before.subarray(0, 0x95000)) && W.same(end.subarray(0xbe000), before.subarray(0xbe000)));
+  });
+
+  test("1.2.0 through the original, the power gone in each loader and phase: it goes on, widened, and the presets stay", async () => {
+    let cuts = 0;
+    for (const [session, at] of [[1, 1], [1, 1200], [1, 2400], [2, 1], [2, 9], [3, 1], [3, 1500], [3, 2900]]) {
+      const computer = new Computer(), { before, pedal, played } = await elevenWithPresets(computer);
+      const run = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+      await run.installer.home();
+      pedal.set.hrid = "HRID 1 1.2.0 1212456789abcdef banks=3";
+      pedal.set.cutIn = [pedal.loaderStarts + session, at];
+      pedal.cut = false;
+      await run.installer.act("install");
+      pedal.set.cutIn = null;
+      if (!pedal.cut) { await widened(pedal, before, played, computer, run); continue; }
+      assert.equal(run.last().screen, "trouble", `${session} ${at}`);
+      cuts++;
+      await pedal.powerCycle();
+      const later = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+      await later.installer.home();
+      await later.installer.act(later.last().actions[0].id);
+      if (later.last().screen !== "done" && later.last().actions && later.last().actions.some(a => a.id === "install")) await later.installer.act("install");
+      await widened(pedal, before, played, computer, later);
+    }
+    assert.ok(cuts >= 6, `cut ${cuts} times`);
+  });
+
+  test("1.2.0 without the copy of the original on this computer: refused, nothing is changed", async () => {
+    const computer = new Computer(), { pedal, played } = await elevenWithPresets(computer);
+    for (const k of [...computer.files.keys()]) if (computer.files.get(k).about.kind === "stock") computer.files.delete(k);
+    const run = computer.program(pedal, { own: { ...assets, ...WIDEST_ASSETS } });
+    await run.installer.home();
+    await run.installer.act("install");
+    assert.deepEqual([run.last().screen, run.last().title], ["trouble", V.TROUBLE.through[0]], run.lines.join("\n"));
+    assert.ok(W.same(await pedal.flash(), played));
   });
 
   test("a pedal with a newer HyperRig is not offered an older one", async () => {

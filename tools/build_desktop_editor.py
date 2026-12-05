@@ -223,7 +223,7 @@ def area_image(firmware, products):
     record = json.loads((Path(firmware) / 'build-manifest.json').read_bytes())
     image = (Path(firmware) / 'hyperrig-mini.app-area.bin').read_bytes()
     require(record.get('product') in products, 'the firmware is not one the editor is made for')
-    require(sha(image) == record['area_sha256'] and 0x7E000 <= len(image) <= 0x9C000 and len(image) % 4096 == 0, 'the firmware image differs from its record')
+    require(sha(image) == record['area_sha256'] and 0x7E000 <= len(image) <= 0xB8000 and len(image) % 4096 == 0, 'the firmware image differs from its record')
     return record, image
 
 
@@ -238,7 +238,8 @@ def installer(firmware, loader, product, bluetooth=None, products=None):
     require(sha(package) == report['package_sha256'] and sha(code) == report['padded_sha256'] and sha(stream) == report['stored_sha256'],
             'the loader differs from its report')
     about = {'version': product['version'], 'build': product['build_id'], 'area_sha256': sha(image), 'loader': report['build'], 'stored': len(stream),
-             'sha256': {'image.bin': sha(image), 'stage-package.bin': sha(package), 'stage-code.bin': sha(code)}}
+             'sha256': {'image.bin': sha(image), 'stage-package.bin': sha(package), 'stage-code.bin': sha(code)},
+             'widen': report.get('application_widened_by_begin_up_to', 0) > 0xA0000}
     out.update({'firmware/firmware.json': None, 'firmware/image.bin': image, 'firmware/stage-package.bin': package, 'firmware/stage-code.bin': code})
     if bluetooth:
         other, other_image = area_image(bluetooth, [p for p in products if p != product])

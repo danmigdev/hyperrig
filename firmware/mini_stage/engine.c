@@ -202,7 +202,8 @@ static unsigned partitions(uint32_t end)
 }
 /* BEGIN may widen the application's window, up to where the pedal's VM begins: only to whole sectors between HRS_APP_END and
  * HRS_APP_END_MAX, only as the pedal's directory says, and only with the way back above it, the record that the bootloader
- * finds first and the HyperRig loader it leads to. */
+ * finds first and the HyperRig loader it leads to. Since 023 the window may reach the stored loader: a HyperRig whose
+ * directory starts the VM there has the room of the VM's part that the pedal does not use. */
 static unsigned widen(uint32_t end)
 {
     uint32_t at;
@@ -338,7 +339,8 @@ static unsigned hello(uint8_t *o)
     o[26 + HRS_BUILD_TEXT] = (uint8_t)ours;
     put32(o + 27 + HRS_BUILD_TEXT, at);
     put32(o + 31 + HRS_BUILD_TEXT, s.app_end);        /* a loader that can widen its window says how wide it is now */
-    return 35 + HRS_BUILD_TEXT;
+    put32(o + 35 + HRS_BUILD_TEXT, HRS_APP_END_MAX);  /* since 023: and how wide it may become */
+    return 39 + HRS_BUILD_TEXT;
 }
 
 uint32_t hrs_message(const uint8_t *in, uint32_t length, uint8_t *out)

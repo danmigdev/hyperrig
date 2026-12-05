@@ -225,7 +225,8 @@ static uint32_t first_record(void)
 { return (uint32_t)reply[53] | (uint32_t)reply[54] << 8 | (uint32_t)reply[55] << 16 | (uint32_t)reply[56] << 24; }
 static uint32_t window(void)
 {
-    CHECK(!hello() && reply_length == 14 + 51);
+    CHECK(!hello() && reply_length == 14 + 55);
+    CHECK(((uint32_t)reply[61] | (uint32_t)reply[62] << 8 | (uint32_t)reply[63] << 16 | (uint32_t)reply[64] << 24) == HRS_APP_END_MAX);
     return (uint32_t)reply[57] | (uint32_t)reply[58] << 8 | (uint32_t)reply[59] << 16 | (uint32_t)reply[60] << 24;
 }
 
@@ -694,7 +695,7 @@ static void wide(void)
         CHECK(ask(HRS_BEGIN, m, 19) == HRS_E_FRAME);
     }
     {
-        static const uint32_t bad[] = {0x95001, 0x94fff, 0x81000, 0x4000, 0, 0xa1000, 0xbe000, 0xffffffffu};
+        static const uint32_t bad[] = {0x95001, 0x94fff, 0x81000, 0x4000, 0, 0xbd000, 0xbe000, 0xffffffffu};
         static const uint32_t other[] = {0x96000, 0x94000, 0xa0000, 0x83000};
         for (k = 0; k < sizeof(bad) / sizeof(*bad); ++k) {
             fresh();
@@ -742,7 +743,7 @@ static void wide(void)
     }
     /* a blank header says nothing: then the bounds alone decide */
     {
-        static const uint32_t bad[] = {0x95001, 0x81000, 0xa1000, 0xbe000};
+        static const uint32_t bad[] = {0x95001, 0x81000, 0xbd000, 0xbe000};
         for (k = 0; k < sizeof(bad) / sizeof(*bad); ++k) {
             fresh();
             memset(flash + HRS_APP, 0xff, HRS_SECTOR);
@@ -752,8 +753,20 @@ static void wide(void)
         fresh();
         memset(flash + HRS_APP, 0xff, HRS_SECTOR);
         restart(0);
-        CHECK(!begin_to(flash, target, 4, 3, HRS_APP_END_MAX, 1));
+        CHECK(!begin_to(flash, target, 4, 3, PLACE, 1));                  /* up to the stored loader, */
+        fresh();
+        memset(flash + HRS_APP, 0xff, HRS_SECTOR);
+        restart(0);
+        CHECK(begin_to(flash, target, 4, 3, PLACE + HRS_SECTOR, 1) == HRS_E_NO_RETURN);  /* not over it */
+        fresh();
+        memset(flash + HRS_APP, 0xff, HRS_SECTOR);
+        restart(0);
+        CHECK(begin_to(flash, target, 4, 3, HRS_APP_END_MAX, 1) == HRS_E_NO_RETURN && phase() == HRS_READY);
     }
+    /* a directory that starts the VM at the stored loader: the widest window this pedal has */
+    fresh();
+    directory(flash, PLACE, PLACE);
+    CHECK(!begin_to(flash, target, 4, 3, PLACE, 1) && window() == PLACE);
     /* the way back must lie above the window: the record the bootloader finds first, and the loader it leads to */
     fresh();
     memset(flash + PLACE, 0xff, 64);

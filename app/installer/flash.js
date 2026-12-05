@@ -5,9 +5,9 @@
   const W = typeof module === "object" && module.exports ? require("./wire.js") : root.HrWire;
   const { crc16, crc32, enc, sfc, u16, u32, put, same } = W;
   const CAPACITY = 0x100000, SECTOR = 4096, APP = 0x4000, APP_END = 0x82000, USER = 0xbf000, USER_END = 0xff000, VM_END = 0xbe000;
-  /* A loader since 022 may write the application up to the pedal's VM (0x95000 with M-VAVE's 011), never above APP_END_MAX; an
-   * older one up to APP_END only. */
-  const APP_END_MAX = 0xa0000;
+  /* A loader since 022 may write the application up to the pedal's VM (0x95000 with M-VAVE's 011), never above APP_END_MAX (022:
+   * 0xA0000; 023: 0xBC000, below the VM's own two banks); an older one up to APP_END only. */
+  const APP_END_MAX = 0xbc000;
   const JEDEC = 0xeb6014, KEY = 0x980f, LOADER_AT = 0x01c0a800, LOADER_MAX = 0x5b1c, LOADER_CRC = 0x4852, RECORD_MARK = 0x5441;
   const supportsJedec = id => id === JEDEC || id === 0x856014;
   const PARTITIONS = ["VM", "PRCT", "BTIF", "USR"];
@@ -185,6 +185,14 @@
     out.set(backup.subarray(USER, USER_END), USER);
     return out;
   }
+  /* How far the application partition of a pedal may be widened, from where its VM begins: up to the first sector of the VM
+   * partition that holds anything (the stored loader and its update record, the way back; the VM's own banks), never above
+   * APP_END_MAX. The VM's banks are its last 8 KB and stay where they are when its start moves. */
+  function widestEnd(flash, from) {
+    let end = from;
+    while (end < APP_END_MAX && flash.subarray(end, end + SECTOR).every(n => n === 255)) end += SECTOR;
+    return end;
+  }
   /* Prepare a directory-only target inside the current application window. */
   function expandApplicationTarget(now, originalEnd, expandedEnd) {
     const current = describe(now);
@@ -256,6 +264,6 @@
   }
 
   const api = { CAPACITY, SECTOR, APP, APP_END, APP_END_MAX, USER, USER_END, VM_END, JEDEC, supportsJedec, KEY, LOADER_CRC, NAMES, UNIT_PARTS, FlashError, records, layoutOf, describe, unitBytes, unblock, storedCode,
-    bootDecision, firstRecord, withoutApplication, wayBack, areaFor, imageEnd, installTarget, restoreTarget, expandApplicationTarget, restoreExpandedTarget, reach, plan, hex };
+    bootDecision, firstRecord, withoutApplication, wayBack, areaFor, imageEnd, installTarget, restoreTarget, widestEnd, expandApplicationTarget, restoreExpandedTarget, reach, plan, hex };
   if (typeof module === "object" && module.exports) module.exports = api; else root.HrFlash = api;
 })(typeof globalThis === "object" ? globalThis : this);

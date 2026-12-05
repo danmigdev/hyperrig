@@ -48,7 +48,7 @@ try {
   const migration = { job: "restore", state: "writing", expansion };
   s.keep(unit, JSON.stringify(migration));
   assert.deepEqual(s.note(unit), migration);
-  for (const bad of [{ backup: "../wrong.bin" }, { expandedEnd: 0xa1000 }, { originalEnd: 0x95001 }])
+  for (const bad of [{ backup: "../wrong.bin" }, { expandedEnd: 0xbd000 }, { originalEnd: 0x95001 }])
     assert.throws(() => s.keep(unit, JSON.stringify({ ...migration, expansion: { ...expansion, ...bad } })), /note/);
   assert.deepEqual(s.note(unit), migration);
   /* a copy that was cut short, or lost its description, is not offered */

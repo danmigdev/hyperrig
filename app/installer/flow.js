@@ -25,6 +25,9 @@
   /* The first HyperRig that came with loader 022, which writes the application up to the pedal's VM. A pedal with an older one
    * gets it once through the original firmware, when this program's HyperRig needs that room. */
   const WIDE_FROM = "0.6.0-dev.1";
+  /* The first HyperRig that came with loader 023, which widens the application partition up to the pedal's stored loader. A pedal
+   * with an older HyperRig gets it once through the original firmware, when this program widens (assets.widen). */
+  const WIDEST_FROM = "1.2.0-dev.1";
   /* -1 when version a of HyperRig comes before b, 1 after, 0 the same, null when one of them is not a version. */
   function order(a, b) {
     const of = v => { const m = /^(\d+)\.(\d+)\.(\d+)(?:-(dev|beta|rc)\.(\d+))?$/.exec(String(v)); return m && [+m[1], +m[2], +m[3], !m[4] ? 2 : m[4] === "rc" ? 1 : 0, +(m[5] || 0)]; };
@@ -138,7 +141,8 @@
       if (s.what === "hyperrig") {
         const ours = (this.assets.variants || []).some(v => v.build === s.build);
         const other = s.build !== this.assets.build && !ours, ahead = other && order(s.version, this.assets.version) === 1;
-        const through = F.imageEnd(this.assets.image) > F.APP_END && order(s.version, WIDE_FROM) === -1;
+        const through = F.imageEnd(this.assets.image) > F.APP_END && order(s.version, WIDE_FROM) === -1 ||
+          !!this.assets.widen && order(s.version, WIDEST_FROM) === -1;
         return this.show(V.hyperrig(s.version, { newer: other && !ahead ? this.assets.version : null, ahead: ahead ? this.assets.version : null, entry: s.entry, through,
           choose: ahead ? null : this.choice(), other: ours }));
       }
@@ -353,11 +357,18 @@
       let target, version, end = F.APP_END;
       let expansion = note && note.expansion;
       if (job === "install" || job === "upgrade") {
-        const configuredEnd = this.assets.appExpansionEnd;
-        if (!expansion && configuredEnd && is.layout && F.imageEnd(this.assets.image) > is.layout.vm) {
+        /* cut while the original was being put back for a moment: that goes on first */
+        if (interrupted && interrupted.job === "upgrade" && interrupted.loader === "for the original" && (this.assets.widen || !wide))
+          return this.throughOriginal(unit, loader, now, is, kept, interrupted, note, wide ? null : F.APP_END);
+        /* The application partition is widened once, as far as this pedal allows (up to its stored loader), from the original
+         * with a loader that can widen that far. A HyperRig whose loader cannot goes once through the original for this
+         * program's loader. assets.appExpansionEnd, when given, is the one end to widen to. */
+        const widest = !is.layout ? 0 : this.assets.appExpansionEnd || (this.assets.widen ? F.widestEnd(now, is.layout.vm) : 0);
+        if (!expansion && is.layout && widest > is.layout.vm && (this.assets.widen || F.imageEnd(this.assets.image) > is.layout.vm)) {
+          if (is.kind === "hyperrig") return this.throughOriginal(unit, loader, now, is, kept, interrupted, note, wide ? null : F.APP_END);
           if (!wide || is.kind !== "stock" || !is.whole || !kept)
             throw new Trouble("layout", "expansion requires a compatible loader and a complete stock backup");
-          expansion = { backup: kept, originalEnd: is.layout.vm, expandedEnd: configuredEnd, phase: "directory" };
+          expansion = { backup: kept, originalEnd: is.layout.vm, expandedEnd: Math.min(widest, hello.widest || F.APP_END_MAX), phase: "directory" };
         }
         let head = is.layout ? now.subarray(F.APP, F.APP + F.SECTOR) : null;
         if (expansion) {
@@ -376,10 +387,12 @@
               throw new Trouble("backup", "the original application changed during the directory update");
             const directory = now.slice();
             directory.set(preparedHead, F.APP);
-            await this.writeAll("install", unit, loader, now, directory, expansion.originalEnd, is,
-              { backup: expansion.backup, expansion }, "Preparing the application partition");
+            /* an update through the original keeps the copy of HyperRig it came with, for the presets */
+            const going = job === "upgrade" && note && note.backup ? { job: "upgrade", backup: note.backup } : { job: "install", backup: expansion.backup };
+            await this.writeAll(going.job, unit, loader, now, directory, expansion.originalEnd, is,
+              { backup: going.backup, expansion }, "Preparing the application partition");
             expansion = { ...expansion, phase: "payload" };
-            await this.env.store.keep(unit, { job: "install", state: "writing", backup: expansion.backup, expansion });
+            await this.env.store.keep(unit, { job: going.job, state: "writing", backup: going.backup, expansion });
             await loader.leave(3);
             return { expansionUnit: unit };
           }
@@ -416,7 +429,11 @@
           const original = (await this.env.store.backups(unit)).filter(b => b.kind === "stock").sort((a, b) => a.time > b.time ? -1 : 1)[0], old = original && await this.loadBackup(unit, original.name);
           if (!old) throw new Trouble("backup", "no stock backup of this pedal");
           if (wide) end = F.describe(old).layout.vm;
-          target = F.restoreTarget(now, old, end);
+          /* a partition widened without a note on this computer: its directory says how far; the original's comes back */
+          if (wide && is.layout && is.layout.vm > end) {
+            target = F.restoreExpandedTarget(now, old, end, is.layout.vm);
+            end = is.layout.vm;
+          } else target = F.restoreTarget(now, old, end);
           version = F.describe(old).version;
         }
       }
@@ -428,17 +445,19 @@
       const came = await this.appears(x => job === "restore" ? x.what === "stock" : x.what === "hyperrig", this.times.back).then(() => true, () => false);
       return { version, came };
     }
-    /* An update that needs a loader since 022, on a pedal whose stored loader is older (every HyperRig before 0.6.0): once, through
-     * the original. The old loader puts the original back from this computer's copy (it never wrote past APP_END, so the rest of
-     * the original is still on the pedal); the original's own update service then stores the new loader (perform), which installs
-     * HyperRig with the user area of the copy of HyperRig made first: presets, captures and IRs stay. The note says where it is. */
-    async throughOriginal(unit, loader, now, is, kept, interrupted, note) {
+    /* An update that needs a newer loader than the pedal's (before 0.6.0: one since 022; since 1.2.0: one that widens the partition
+     * to the stored loader, 023): once, through the original. The old loader puts the original back from this computer's copy, up
+     * to where it writes (APP_END before 022, the VM with 022; the rest of the original is still on the pedal); the original's own
+     * update service then stores the new loader (perform), which installs HyperRig with the user area of the copy of HyperRig made
+     * first: presets, captures and IRs stay. The note says where it is. */
+    async throughOriginal(unit, loader, now, is, kept, interrupted, note, end = F.APP_END) {
       const copy = note && note.job === "upgrade" && note.backup || interrupted && interrupted.backup || (is.kind === "hyperrig" ? kept : null);
       const original = (await this.env.store.backups(unit)).filter(b => b.kind === "stock").sort((a, b) => a.time > b.time ? -1 : 1)[0], old = original && await this.loadBackup(unit, original.name);
       if (!copy || !old) throw new Trouble("through", copy ? "no stock backup of this pedal" : "no copy of HyperRig to come back to");
-      const version = this.assets.version, target = F.restoreTarget(now, old, F.APP_END);
+      if (end === null) end = F.describe(old).layout.vm;          // a loader since 022 puts it back up to the original's VM
+      const version = this.assets.version, target = F.restoreTarget(now, old, end);
       this.log("this update needs the new loader: the original comes back for a moment");
-      await this.writeAll("upgrade", unit, loader, now, target, F.APP_END, is, { backup: copy, version, loader: "for the original" }, "Putting the original back for a moment");
+      await this.writeAll("upgrade", unit, loader, now, target, end, is, { backup: copy, version, loader: "for the original" }, "Putting the original back for a moment");
       await this.env.store.keep(unit, { job: "upgrade", state: "original", backup: copy, version, time: new Date(this.env.now()).toISOString() }).catch(() => {});
       this.changed = false;
       this.between = true;
@@ -479,6 +498,6 @@
     }
   }
 
-  const api = { Installer, Trouble, KNOWN_STOCK, WIDE_FROM, kindOf, order, variantFor };
+  const api = { Installer, Trouble, KNOWN_STOCK, WIDE_FROM, WIDEST_FROM, kindOf, order, variantFor };
   if (node) module.exports = api; else root.HrFlow = api;
 })(typeof globalThis === "object" ? globalThis : this);
