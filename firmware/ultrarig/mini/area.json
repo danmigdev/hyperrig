@@ -5,10 +5,13 @@
     "computed. VM, PRCT, BTIF and USR: the stock TANK MINI_009 partition records, verbatim (their name",
     "fields keep the bytes after the NUL). The used part is SFC-encoded with key 0x980F; the partition is",
     "516,096 bytes (physical flash 0x4000..0x82000), the rest 0xFF. A product build may fill 593,920 bytes (to 0x95000), the",
-    "application partition of M-VAVE's 011, which the installer puts into HyperRig's directory and loader 022 writes."
+    "application partition of M-VAVE's 011, which the installer puts into HyperRig's directory and loader 022 writes.",
+    "The firmware with Bluetooth audio may fill 724,992 bytes (to 0xB5000): the partition widened up to the stored loader,",
+    "which the installer makes once with loader 023 where the pedal's VM partition below its stored loader is empty."
   ],
   "partition_bytes": 516096,
   "product_partition_bytes": 593920,
+  "widened_partition_bytes": 724992,
   "app_offset": 288,
   "sfc_key": 38927,
   "records": [

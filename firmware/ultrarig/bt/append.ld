@@ -680,6 +680,112 @@ SECTIONS {
     KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_restore))
     . = ALIGN(2);
     KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_detach))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.text))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_hci_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.bt_rf_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.hci_controller_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_db_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_sm_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_att_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_ll_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.lmp_irq_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.link_bulk_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.link_task_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.uECC_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.ble_gatt_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.hmac_code))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.text.wlc_init))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.text.wlc_main))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.text.ensure_output_hook))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.text.hr_audio_avdtp_receiver_start))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.rodata))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.str1.1))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.bt_stack_const))
+    . = ALIGN(16);
+    KEEP(bt-runtime.o(.rodata.str1.16))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.rodata.cst32))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.uECC_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.ble_sm_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.classic_rf_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.hci_controller_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.ble_ll_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.ble_rf_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.bt_rf_const))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.rodata.prio_init_table))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.rodata.weight_init_table))
+    . = ALIGN(2);
+    KEEP(bt-runtime.o(.rodata.cca_busy_en_table))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_0))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_1))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_2))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_3))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_4))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_5))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_6))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_7))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.prio_init_))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_0))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_1))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_2))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_3))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_4))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_5))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_6))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_7))
+    . = ALIGN(1);
+    KEEP(bt-runtime.o(.rodata.weight_init_))
+    . = ALIGN(4);
+    KEEP(bt-runtime.o(.rodata.ensure_output_hook.binding))
+    . = ALIGN(1);
+    KEEP(01-audio_handoff.o(.rodata.str1.1))
     a2dp_sink_media_probe_begin = .;
     a2dp_sink_media_probe_end = .;
     hyperrig_mini_c_end = .;

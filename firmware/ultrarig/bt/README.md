@@ -26,11 +26,14 @@ tree beside this one, which this tree does not change.
 The rest is for the link of the whole firmware
 (`tools/build_mini_bt_image.py`):
 
-- `app.ld` and `append.ld`: its link scripts. They place the Bluetooth parts'
-  code that runs from RAM in the RAM image and the rest behind the appended
-  code, the decoder's objects (`sdk/objectNNN.o`) as `tools/mini_sdk_objects.py`
-  places them, the radio's buffers with `.bss.bredr_exchange` in its DMA
-  window, and name the tables kept once (`tools/mini_bt_share.py`);
+- `app.ld` and `append.ld`: its link scripts. They place all of the Bluetooth
+  parts' code and constants behind the appended code, in flash, as the SDK's own
+  layout does for a chip without SDRAM, and only their data in the RAM image
+  and the BSS; the decoder's objects (`sdk/objectNNN.o`) as
+  `tools/mini_sdk_objects.py` places them, the radio's buffers with
+  `.bss.bredr_exchange` in its DMA window, and name the tables kept once
+  (`tools/mini_bt_share.py`). A flash write runs with interrupts masked and the
+  other core parked in RAM, so no code runs from flash meanwhile;
 - [`imports.json`](imports.json): the application's functions and data that
   the Bluetooth parts call by their own names, each an application symbol
   (and an offset);

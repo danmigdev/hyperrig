@@ -303,7 +303,7 @@ def main():
     if not capture['intact']:
         raise SystemExit(f'the embedded capture is damaged: the audio engine would not start ({capture})')
     area = json.loads((SOURCE / 'mini/area.json').read_bytes())
-    area['partition_bytes'] = area['product_partition_bytes']
+    area['partition_bytes'] = area['widened_partition_bytes']
     cfg = bytes.fromhex(''.join(line.strip() for line in (SOURCE / 'mini/cfg_tool.hex').read_text(encoding='ascii')
                                 .splitlines() if line.strip() and not line.startswith('#')))
     image, packaged = mini.package(full, cfg, area)
