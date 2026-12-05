@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import shutil
 import struct
 import sys
@@ -38,7 +39,8 @@ LARGE = ['-mllvm', '-pi32v2-large-program=true']
 INCLUDES = ['-I', f'{AUDIO}/decoder', '-I', f'{DECODER}/srce', '-I', f'{DECODER}/include', '-I', '.',
             '-I', f'{AUDIO}/freestanding']
 WARNINGS = ['-Wall', '-Wextra', '-Werror']
-PRODUCT = ['-DHYPERRIG_MINI_PRODUCT_AUDIO']
+# HYPERRIG_PROBE=1 in the environment: a trial build that measures (firmware/ultrarig/mini/product/probe.c); never a release
+PRODUCT = ['-DHYPERRIG_MINI_PRODUCT_AUDIO', *(['-DHYPERRIG_PROBE'] if os.environ.get('HYPERRIG_PROBE') == '1' else [])]
 
 # name: (source, extra flags before the target flags, -fno-common, warnings)
 DECODER_FILES = ['alloc', 'bitalloc-sbc', 'bitalloc', 'bitstream-decode', 'decoder-oina', 'decoder-private',
@@ -56,6 +58,8 @@ OBJECTS = {
     '02-audio_output_hook.o': (f'{AUDIO}/audio_output_hook.c', PRODUCT, False, True),
     '25-state_probe.o': (f'{AUDIO}/state_probe.c', PRODUCT, False, False),
 }
+# Compiled for speed and not for size: the mixing, which runs in the audio interrupt for every half block of sound.
+FAST = ('16-pcm.o',)
 # The objects that go to the placer as its numbered SDK objects, in its order; the rest are linked as they are.
 PLACED = [f'{i:02d}-{name}.o' for i, name in enumerate(DECODER_FILES)] + \
     ['14-sbc.o', '15-memory.o', '16-pcm.o', '17-feed.o', '18-media.o']
@@ -66,7 +70,8 @@ SHF_MERGE, SHF_STRINGS = 0x10, 0x20
 
 def argv(name: str, output: str) -> list[str]:
     source, extra, no_common, warnings = OBJECTS[name]
-    return [CLANG, *extra, *TARGET, *(['-fno-common'] if no_common else []), *LARGE, *INCLUDES,
+    target = ['-O2' if flag == '-Os' and name in FAST else flag for flag in TARGET]
+    return [CLANG, *extra, *target, *(['-fno-common'] if no_common else []), *LARGE, *INCLUDES,
             *(WARNINGS if warnings else []), '-c', source, '-o', output]
 
 

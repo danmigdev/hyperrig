@@ -313,6 +313,62 @@ static void add_packed_music(unsigned char *word, int32_t music)
     word[3] = 0;
 }
 
+/* The whole block at once when nothing changes in it: the music plays, no fade is running, the gain is where it was
+ * asked, and the queue holds more than the block can take at the fastest rate. The rate is then set once for the block
+ * (frame by frame it moves by a few parts in a million, with a division each time), and the samples are added to the
+ * driver's words whole. Everything else (a start, an underrun, a fade, a gain on its way) goes frame by frame below. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+static inline __attribute__((always_inline)) int mix_steady(struct hr_bt_pcm *p, unsigned char *data, uint32_t frames)
+{
+    uint32_t fill = p->written - p->read, slot = p->read_slot, phase = p->phase_q16, read = p->read;
+    uint32_t gain = p->current_gain_q15, step, i;
+    int32_t correction, span, error, l = 0, r = 0;
+    if (p->tail_frames || !p->enabled || !p->playing || p->envelope_q15 != HR_BT_PCM_GAIN_ONE
+        || gain != p->gain_q15 || fill < 2u * frames + 2u)
+        return 0;
+    p->mean_q16 += ((int32_t)(fill * PHASE_ONE) - p->mean_q16) / 8192 * (int32_t)frames;
+    error = p->mean_q16 / (int32_t)PHASE_ONE - (int32_t)p->target_frames;
+    correction = error * (int32_t)p->nominal_q16 / ((int32_t)p->target_frames * 16);
+    span = (int32_t)step_span(p->nominal_q16);
+    if (correction > span)
+        correction = span;
+    else if (correction < -span)
+        correction = -span;
+    step = (uint32_t)((int32_t)p->nominal_q16 + correction);
+    for (i = 0; i < frames; ++i) {
+        uint32_t next = hr_pcm_advance_slot(slot, 1u), *word = (uint32_t *)(void *)(data + 8u * i), moved;
+        l = interpolate(p->ring[slot][0], p->ring[next][0], phase);
+        r = interpolate(p->ring[slot][1], p->ring[next][1], phase);
+        phase += step;
+        moved = phase / PHASE_ONE;
+        read += moved;
+        slot = hr_pcm_advance_slot(slot, moved);
+        phase %= PHASE_ONE;
+        if (gain != HR_BT_PCM_GAIN_ONE) {
+            l = apply_gain(l, gain);
+            r = apply_gain(r, gain);
+        }
+        if (l) {
+            int32_t guitar = (int32_t)(word[0] << 8) / 256;
+            word[0] = (uint32_t)add_music(guitar, l) & UINT32_C(0xffffff);
+        }
+        if (r) {
+            int32_t guitar = (int32_t)(word[1] << 8) / 256;
+            word[1] = (uint32_t)add_music(guitar, r) & UINT32_C(0xffffff);
+        }
+    }
+    p->step_q16 = step;
+    p->phase_q16 = phase;
+    p->read = read;
+    p->read_slot = slot;
+    p->last_left = l;
+    p->last_right = r;
+    return 1;
+}
+#else
+#define mix_steady(p, data, frames) 0
+#endif
+
 int hr_bt_pcm_mix_packed(struct hr_bt_pcm *p, void *interleaved, uint32_t bytes)
 {
     unsigned char *data = interleaved;
@@ -323,6 +379,8 @@ int hr_bt_pcm_mix_packed(struct hr_bt_pcm *p, void *interleaved, uint32_t bytes)
         || (uintptr_t)data > UINTPTR_MAX - (bytes - 1u)
         || overlaps(p, sizeof *p, data, bytes) || !valid(p))
         return HR_BT_PCM_INVALID;
+    if (mix_steady(p, data, bytes / 8u))
+        return HR_BT_PCM_OK;
     for (i = 0; i < bytes; i += 8u) {
         int32_t l = 0, r = 0;
         next_music_frame(p, &l, &r);

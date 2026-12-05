@@ -32,6 +32,11 @@ int hr_audio_irq_context(void)
     return !core_id() && hr_bt_resident_irq_in_context_bool();
 }
 
+int hr_audio_decoder_context(void)
+{
+    return core_id() == 1 && !hr_bt_resident_irq_in_context_bool();
+}
+
 static int valid(const struct hr_audio_handoff *h)
 {
     return h && h->tag == HANDOFF_TAG && h->written - h->read <= HR_AUDIO_HANDOFF_FRAMES;
@@ -59,13 +64,14 @@ int hr_audio_handoff_control(struct hr_audio_handoff *h, unsigned enabled, unsig
     if (!valid(h) || enabled > 1 || (hz != 16000 && hz != 32000 && hz != 44100 && hz != 48000))
         return HR_AUDIO_INVALID;
     if (h->epoch == UINT32_MAX) return HR_AUDIO_EXHAUSTED;
-    hr_bt_resident_irq_local_disable();
+    /* Interrupts off for the consumer on this core, and the cross-core lock for the producer on the other. */
+    hr_bt_resident_irq_system_disable();
     ++h->epoch;
     h->enabled = enabled;
     h->source_hz = hz;
     h->read = h->written;
     h->epoch_slot = h->write_slot;
-    hr_bt_resident_irq_local_enable();
+    hr_bt_resident_irq_system_enable();
     return HR_AUDIO_OK;
 }
 
@@ -81,14 +87,14 @@ int hr_audio_handoff_gain(struct hr_audio_handoff *h, unsigned gain)
 
 int hr_audio_handoff_room(struct hr_audio_handoff *h, uint32_t epoch, unsigned frames)
 {
-    int result;
-    if (!hr_audio_task_context()) return HR_AUDIO_OWNER;
-    if (!valid(h) || !frames || frames > HR_BT_PCM_BLOCK_MAX) return HR_AUDIO_INVALID;
-    hr_bt_resident_irq_local_disable();
-    result = epoch != h->epoch || !h->enabled ? HR_AUDIO_STALE :
-        frames > HR_AUDIO_HANDOFF_FRAMES - (h->written - h->read) ? HR_AUDIO_FULL : HR_AUDIO_OK;
-    hr_bt_resident_irq_local_enable();
-    return result;
+    uint32_t read;
+    if (!hr_audio_decoder_context()) return HR_AUDIO_OWNER;
+    if (!h || h->tag != HANDOFF_TAG || !frames || frames > HR_BT_PCM_BLOCK_MAX) return HR_AUDIO_INVALID;
+    /* A look from the other core: `read` only grows towards `written`, so an old value says less room, never more;
+     * the epoch is checked again where the frames are committed. */
+    read = h->read;
+    return epoch != h->epoch || !h->enabled ? HR_AUDIO_STALE :
+        frames > HR_AUDIO_HANDOFF_FRAMES - (h->written - read) ? HR_AUDIO_FULL : HR_AUDIO_OK;
 }
 
 int hr_audio_handoff_publish(struct hr_audio_handoff *h, uint32_t epoch,
@@ -100,20 +106,43 @@ int hr_audio_handoff_publish(struct hr_audio_handoff *h, uint32_t epoch,
     if (result) return result;
     if (!stereo || (x <= y ? y - x < sizeof *h : x - y < frames * 4u)) return HR_AUDIO_INVALID;
     /* The only writer owns the unpublished suffix. The IRQ reads no slot
-     * beyond the previously published cursor and can preempt this copy. */
+     * beyond the previously published cursor, whatever this copy does meanwhile. */
     unsigned at = h->write_slot;
     for (i = 0; i < frames; ++i) {
         h->pcm.ring[at][0] = stereo[2 * i];
         h->pcm.ring[at][1] = stereo[2 * i + 1];
         at = hr_pcm_advance_slot(at, 1);
     }
-    hr_bt_resident_irq_local_disable();
-    h->write_slot = at;
-    h->written += frames;
-    hr_bt_resident_irq_local_enable();
-    return HR_AUDIO_OK;
+    /* Committed under the lock the control takes on the other core, and only into the epoch they were decoded for. */
+    hr_bt_resident_irq_system_disable();
+    if (epoch != h->epoch || !h->enabled) {
+        result = HR_AUDIO_STALE;
+    } else {
+        h->write_slot = at;
+        h->written += frames;
+    }
+    hr_bt_resident_irq_system_enable();
+    return result;
 }
 
+#ifdef HYPERRIG_PROBE                             /* a trial build that measures: see audio_owner.c */
+extern uint32_t hr_audio_probe_time[8];
+extern uint32_t hr_audio_probe_pcm[4];          /* the mixer's underruns, starts, frames queued and refusals, at the last half block */
+static inline __attribute__((always_inline)) int render(struct hr_audio_handoff *h, void *half, unsigned bytes);
+int hr_audio_handoff_render(struct hr_audio_handoff *h, void *half, unsigned bytes)
+{
+    uint32_t from = *(volatile uint32_t *)0x10704u, took, *t = hr_audio_probe_time + 4;
+    int result = render(h, half, bytes);
+    took = *(volatile uint32_t *)0x10704u - from;
+    ++t[0];
+    t[1] += took;
+    if (!t[2] || took < t[2]) t[2] = took;
+    if (took > t[3]) t[3] = took;
+    return result;
+}
+#define hr_audio_handoff_render render
+static inline __attribute__((always_inline))
+#endif
 int hr_audio_handoff_render(struct hr_audio_handoff *h, void *half, unsigned bytes)
 {
     struct hr_bt_pcm_status status;
@@ -138,6 +167,12 @@ int hr_audio_handoff_render(struct hr_audio_handoff *h, void *half, unsigned byt
     }
     (void)hr_bt_pcm_set_gain(&h->pcm, h->gain);
     if (hr_bt_pcm_get_status(&h->pcm, &status)) return HR_AUDIO_INVALID;
+#ifdef HYPERRIG_PROBE
+    hr_audio_probe_pcm[0] = status.underruns;
+    hr_audio_probe_pcm[1] = status.starts;
+    hr_audio_probe_pcm[2] = status.queued_frames;
+    hr_audio_probe_pcm[3] = status.backpressure;
+#endif
     n = h->enabled ? h->written - h->pcm.written : 0;
     if (n > HR_AUDIO_IRQ_PUSH_FRAMES) n = HR_AUDIO_IRQ_PUSH_FRAMES;
     if (n > HR_BT_PCM_CAPACITY - status.queued_frames) n = HR_BT_PCM_CAPACITY - status.queued_frames;

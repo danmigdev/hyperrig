@@ -19,8 +19,18 @@ L0201abd8:
     call interrupt_and_stack_calls_aligned_call  ; @call.xl
     goto L0201abd8
 L0201abec:
+; HyperRig MINI: the music's decoding belongs to this worker (music_core.c). It turns until nothing moves, raises its
+; sleeping flag and turns once more before it sleeps, so that a packet handed over meanwhile is not left waiting.
+.if MINI_PRODUCT
+    call hr_music_idle  ; @call.xl
+    if (r0 != 0) goto L0201abd8
+.endif
     b[r5+30] = r6
     csync
+.if MINI_PRODUCT
+    call hr_music_step  ; @call.xl
+    if (r0 != 0) goto L0201ac04
+.endif
     r0 = [r5+552]
     if (r0 != 0) goto L0201ac04
     r0 = r5 + 3588

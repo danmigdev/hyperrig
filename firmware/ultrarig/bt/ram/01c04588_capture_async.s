@@ -42,6 +42,20 @@ L01c045e0:
     r4 = [r6+16]
     r0 = [r6+24]
     if (r4 == r0) goto L01c04762
+; HyperRig MINI: the work that comes by this counter is time-stamped as the jobs below are.
+.if MINI_PRODUCT
+    r2 = hyperrig_music_times
+    r3 = [r2+16]
+    r3 ^= 1
+    [r2+16] = r3
+    r1 = [r2+r3<<2]
+    r2 += 8
+    [r2+r3<<2] = r1
+    r2 += -8
+    r1 = 67332
+    r1 = [r1+0]
+    [r2+r3<<2] = r1
+.endif
     cli
     r0 = 67332
     r5 = [r0+0]
@@ -89,6 +103,21 @@ L01c0465e:
 L01c04666:
     r0 = [r6+8]
     if (r0 == 0) goto L01c045c4
+; HyperRig MINI: when this job was taken, on two slots in turn (the jobs come two a block), with the time before that of
+; the same slot, for the music's decoding between the jobs (music_core.c, hyperrig_music_times).
+.if MINI_PRODUCT
+    r2 = hyperrig_music_times
+    r3 = [r2+16]
+    r3 ^= 1
+    [r2+16] = r3
+    r1 = [r2+r3<<2]
+    r2 += 8
+    [r2+r3<<2] = r1
+    r2 += -8
+    r1 = 67332
+    r1 = [r1+0]
+    [r2+r3<<2] = r1
+.endif
     csync
     r1 = r0.b0 (u)
     if (r1 == 251) goto L01c04680

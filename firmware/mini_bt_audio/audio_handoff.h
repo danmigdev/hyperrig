@@ -1,4 +1,5 @@
-/* CPU0 task -> IIS IRQ handoff. No decoder or driver-buffer ownership here. */
+/* The hand-over of decoded PCM from the decoder (a task of the second core) to the IIS IRQ of the first, which the
+ * btstack task of the first core controls. No decoder or driver-buffer ownership here. */
 #ifndef HYPERRIG_AUDIO_HANDOFF_H
 #define HYPERRIG_AUDIO_HANDOFF_H
 #include "pcm.h"
@@ -14,22 +15,25 @@ enum {
 };
 
 /* Zero-initialized, disjoint, persistent caller storage; never move/reinitialize.
- * Task fills unpublished slots with IRQs enabled, then publishes under short local IRQ exclusion.
+ * The decoder fills unpublished slots, then publishes them under the cross-core lock that the control takes too
+ * (hr_bt_resident_irq_system_disable), and only into the epoch they were decoded for.
  * PCM metadata and applied_epoch belong to the IIS consumer. The task only writes unpublished samples. */
 struct hr_audio_handoff {
     uint32_t tag, epoch, enabled, source_hz, gain, target_ms;
     uint32_t written, read, applied_epoch, initialized, fault;
     uint32_t write_slot, epoch_slot;
-    /* pcm.ring[] is shared by the CPU0 worker and its preempting IRQ.
+    /* pcm.ring[] is shared by the decoder on the second core and the IRQ on the first.
      * written publishes producer frames. pcm.written is the IRQ's playback
      * watermark, advanced at the old rate. read releases consumed frames. */
     struct hr_bt_pcm pcm;
 };
 
-/* These reject all but the existing CPU0 btstack task with interrupts enabled.
- * No cross-task queue identifiers or alternate scheduler are introduced. */
+/* Init, control and gain reject all but the existing CPU0 btstack task with interrupts enabled; room and publish
+ * reject all but a task of the second core. No cross-task queue identifiers or alternate scheduler are introduced. */
 int hr_audio_task_context(void);
 int hr_audio_irq_context(void);
+/* The second core, in a task: where the decoder runs (room and publish). */
+int hr_audio_decoder_context(void);
 int hr_audio_handoff_init(struct hr_audio_handoff *h, unsigned target_ms);
 int hr_audio_handoff_control(struct hr_audio_handoff *h, unsigned enabled, unsigned hz);
 int hr_audio_handoff_gain(struct hr_audio_handoff *h, unsigned gain);

@@ -113,7 +113,12 @@ mode_and_settings_mode_service:
     r0 = flash_helpers_second_task
     call phase3_p3_task_create
     r0 = L01c340c0
+; HyperRig MINI: the worker's idle call goes to the music's decoding, which calls the watch first (music_core.c).
+.if MINI_PRODUCT
+    r1 = hr_music_poll
+.else
     r1 = ram_callbacks_idle_watch
+.endif
     [r0+0] = r1
     r4 = 1
 L02005278:

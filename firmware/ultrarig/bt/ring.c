@@ -1,7 +1,10 @@
-#define HR_TILE 16
+#ifndef HR_TILE          /* a trial build may give another (tools/build_mini_bt_image.py, HYPERRIG_TILE) */
+#define HR_TILE 64
+#endif
 /* Kept separate for each of the two simultaneously running capture jobs.
  * A tap scanning across the end needs at most 63 samples from either side. */
-static int joined[2][30][3];
+/* In the cache RAM that the start-up frees (app.ld, .cram), which the start-up clears: not the heap's. */
+static int joined[2][2 * HR_TILE - 2][3] __attribute__((section(".cram_bss")));
 extern unsigned *hr_capture_copy_words(unsigned *target, const unsigned *source, unsigned words);
 
 __attribute__((section(".ram_text")))

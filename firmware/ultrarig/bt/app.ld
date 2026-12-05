@@ -9,7 +9,49 @@ SECTIONS {
   .ram 0x01c00000 : AT(0x05000000) {
     ram.o(.ram)
     audio/*.o(.ram_text .ram_text.*) guard/*.o(.ram_text .ram_text.*) c/*.o(.ram_text .ram_text.*)
+    /* The music's part of every half block of sound (the output hook's call, the hand-over's rendering, the mixing), in
+     * RAM as the rest of the sound's path is: from flash it took two to three times as long with a capture running. */
+    . = ALIGN(2);
+    __hr_sdk_016_101_start = .;
+    KEEP(sdk/object016.o(.text.valid))
+    __hr_sdk_016_101_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_104_start = .;
+    KEEP(sdk/object016.o(.text.hr_bt_pcm_set_gain))
+    __hr_sdk_016_104_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_106_start = .;
+    KEEP(sdk/object016.o(.text.tail_frame))
+    __hr_sdk_016_106_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_107_start = .;
+    KEEP(sdk/object016.o(.text.next_music_frame))
+    __hr_sdk_016_107_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_108_start = .;
+    KEEP(sdk/object016.o(.text.add_music))
+    __hr_sdk_016_108_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_110_start = .;
+    KEEP(sdk/object016.o(.text.add_packed_music))
+    __hr_sdk_016_110_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_111_start = .;
+    KEEP(sdk/object016.o(.text.hr_bt_pcm_mix_packed))
+    __hr_sdk_016_111_end = .;
+    . = ALIGN(2);
+    __hr_sdk_016_112_start = .;
+    KEEP(sdk/object016.o(.text.hr_bt_pcm_get_status))
+    __hr_sdk_016_112_end = .;
+    . = ALIGN(2);
+    KEEP(01-audio_handoff.o(.text.hr_audio_irq_context))
+    . = ALIGN(2);
+    KEEP(01-audio_handoff.o(.text.hr_audio_handoff_render))
+    . = ALIGN(2);
+    KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_callback))
+    . = ALIGN(4);
     ultrarig_ram_code_end = .;
+    . = ALIGN(4);
     audio/*.o(.data .data.* .sdata .sdata.*) guard/*.o(.data .data.* .sdata .sdata.*) c/*.o(.data .data.* .sdata .sdata.*)
     . = ALIGN(4);
     __hr_sdk_005_034_start = .;
@@ -45,10 +87,11 @@ SECTIONS {
    * The start-up clears them (ram/01c00bb2_vendor.s, with hyperrig_cram_bytes). */
   .cram 0x01F28020 (NOLOAD) : {
     25-state_probe.o(COMMON)
+    c/ring.o(.cram_bss)
     . = ALIGN(4);
   }
   hyperrig_cram_bytes = SIZEOF(.cram);
-  ASSERT(ADDR(.cram) + SIZEOF(.cram) <= 0x01F2C000, "the cache RAM's lower part is full (the probe build tests the upper part)")
+  ASSERT(ADDR(.cram) + SIZEOF(.cram) <= 0x01F2E000, "the cache RAM up to 0x01F2E000 is full (the probe build tests what is above)")
   ultrarig_ram_image_size = SIZEOF(.ram);
   /* The bss follows the RAM image and keeps the original start modulo 32 (0x01c2030c), and with it the
    * alignment of what it holds. The heap starts at its end aligned to 32 and ends at the fixed 0x01c7fba0. */
@@ -136,7 +179,7 @@ k = L02035124;
 hyperrig_att_table = hr_bt_app_att_table;
 
 /* shared MINI CRC16 table */
-crc16_table = ADDR(.flash) + 0x48ee8;
+crc16_table = ADDR(.flash) + 0x48f08;
 
 hr_bredr_resident_unchanged = (ABSOLUTE(L01c21370) == ultrarig_bss_start + 4196);
 hr_bredr_pool_starts_after_table = (ABSOLUTE(acl_tx_pool) >= ABSOLUTE(L01c2030c) + 4196);

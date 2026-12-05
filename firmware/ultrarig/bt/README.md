@@ -38,6 +38,11 @@ The rest is for the link of the whole firmware
   the Bluetooth parts call by their own names, each an application symbol
   (and an offset);
 - `ring.c`: the ring of the split capture worker that this tree's capture code
-  calls.
+  calls. The capture runs in tiles of `HR_TILE` frames (64), with the scratch
+  that joins a ring's two ends in the cache RAM;
+- `music_core.c`: the music's decoding on the second core. That core's worker
+  (`flash/0201abc8_flash_helpers.s`, `ram/01c04588_capture_async.s`) calls it
+  between its jobs, which it time-stamps for that, and the first core only
+  passes the packets on (`firmware/mini_bt_audio/audio_owner.c`).
 
 Required Notice: Copyright (c) 2026 Manuel Aguirre (https://polyformproject.org/licenses/noncommercial/1.0.0)

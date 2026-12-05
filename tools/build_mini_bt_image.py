@@ -41,6 +41,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 import zlib
@@ -64,11 +65,13 @@ SOURCE = ROOT / 'firmware/ultrarig'
 TREE = SOURCE / 'bt'
 OWN_SOURCES = ('firmware/ultrarig', 'firmware/mini_bt_audio', 'third_party/bluedroid-sbc')
 AUDIO_LINKED = ('00-audio_owner.o', '01-audio_handoff.o', '02-audio_output_hook.o', '25-state_probe.o')
-PER_FILE = {'own.c': ['-DHYPERRIG_CLASSIC_BONDS'], 'hyperrig.c': ['-DHYPERRIG_BT_AUDIO'],
+PER_FILE = {'own.c': ['-DHYPERRIG_CLASSIC_BONDS'], 'hyperrig.c': ['-DHYPERRIG_BT_AUDIO'], 'probe.c': ['-DHYPERRIG_BT_AUDIO'],
             'ble_midi.c': ['-DL0204c744=hr_blecmd']}
 CRC_ALIAS = 'crc16_table = ADDR(.flash) + 0x{:x};'
 LINKS, PACKS = 8, 10
 RING_FLAGS = ['-O2', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin']
+if mini.PROBE and os.environ.get('HYPERRIG_TILE'):          # a trial build that measures: the capture's tile, 64 in a release
+    RING_FLAGS.append('-DHR_TILE=' + str(int(os.environ['HYPERRIG_TILE'])))
 
 
 def sha(data):
@@ -95,7 +98,7 @@ def identity(runtime_sha=None):
     if runtime_sha:
         sources['runtime input'] = runtime_sha
     if mini.PROBE:
-        sources['probe'] = '1'                       # a trial build that measures: another build id
+        sources['probe'] = '1 ' + os.environ.get('HYPERRIG_TILE', '')    # a trial build that measures: another build id
     version = (SOURCE / mini.PRODUCT_DIR / 'VERSION').read_text(encoding='ascii').strip()
     text = ''.join(f'{name} {digest}\n' for name, digest in sorted(sources.items()))
     return (version, sha(text.encode('utf-8'))[:16]), sources
@@ -130,6 +133,10 @@ def compile_product(tools, link, bindings, product, decoder):
     # the split capture worker's ring, which this firmware's application calls (firmware/ultrarig/bt/ring.c)
     tools.run([mini.TOOLCHAIN + 'clang', '-target', 'pi32v2', '-mcpu=r3', *RING_FLAGS, '-c', rel(TREE / 'ring.c'),
                '-o', rel(link / 'c/ring.o')])
+    # the music's decoding on the second core, which this firmware's application calls (firmware/ultrarig/bt/music_core.c)
+    # (its part in RAM calls the decoder in flash: calls of any reach)
+    tools.run([mini.TOOLCHAIN + 'clang', '-target', 'pi32v2', '-mcpu=r3', '-O2', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin',
+               '-mllvm', '-pi32v2-large-program=true', '-c', rel(TREE / 'music_core.c'), '-o', rel(link / 'c/music_core.o')])
     shutil.copyfile(decoder, link / 'c/unpack.o')
     midi = link / 'c/ble_midi.o'
     midi.write_bytes(mini_bt_share.ble(midi.read_bytes()))

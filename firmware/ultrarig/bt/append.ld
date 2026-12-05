@@ -313,10 +313,6 @@ SECTIONS {
     KEEP(sdk/object016.o(.text.hr_bt_pcm_init))
     __hr_sdk_016_100_end = .;
     . = ALIGN(2);
-    __hr_sdk_016_101_start = .;
-    KEEP(sdk/object016.o(.text.valid))
-    __hr_sdk_016_101_end = .;
-    . = ALIGN(2);
     __hr_sdk_016_102_start = .;
     KEEP(sdk/object016.o(.text.hr_bt_pcm_start))
     __hr_sdk_016_102_end = .;
@@ -325,41 +321,13 @@ SECTIONS {
     KEEP(sdk/object016.o(.text.hr_bt_pcm_stop))
     __hr_sdk_016_103_end = .;
     . = ALIGN(2);
-    __hr_sdk_016_104_start = .;
-    KEEP(sdk/object016.o(.text.hr_bt_pcm_set_gain))
-    __hr_sdk_016_104_end = .;
-    . = ALIGN(2);
     __hr_sdk_016_105_start = .;
     KEEP(sdk/object016.o(.text.hr_bt_pcm_push))
     __hr_sdk_016_105_end = .;
     . = ALIGN(2);
-    __hr_sdk_016_106_start = .;
-    KEEP(sdk/object016.o(.text.tail_frame))
-    __hr_sdk_016_106_end = .;
-    . = ALIGN(2);
-    __hr_sdk_016_107_start = .;
-    KEEP(sdk/object016.o(.text.next_music_frame))
-    __hr_sdk_016_107_end = .;
-    . = ALIGN(2);
-    __hr_sdk_016_108_start = .;
-    KEEP(sdk/object016.o(.text.add_music))
-    __hr_sdk_016_108_end = .;
-    . = ALIGN(2);
     __hr_sdk_016_109_start = .;
     KEEP(sdk/object016.o(.text.hr_bt_pcm_mix))
     __hr_sdk_016_109_end = .;
-    . = ALIGN(2);
-    __hr_sdk_016_110_start = .;
-    KEEP(sdk/object016.o(.text.add_packed_music))
-    __hr_sdk_016_110_end = .;
-    . = ALIGN(2);
-    __hr_sdk_016_111_start = .;
-    KEEP(sdk/object016.o(.text.hr_bt_pcm_mix_packed))
-    __hr_sdk_016_111_end = .;
-    . = ALIGN(2);
-    __hr_sdk_016_112_start = .;
-    KEEP(sdk/object016.o(.text.hr_bt_pcm_get_status))
-    __hr_sdk_016_112_end = .;
     . = ALIGN(2);
     __hr_sdk_017_113_start = .;
     KEEP(sdk/object017.o(.text.hr_bt_feed_sbc))
@@ -655,9 +623,11 @@ SECTIONS {
     . = ALIGN(2);
     KEEP(00-audio_owner.o(.text.hr_audio_owner_stop))
     . = ALIGN(2);
+    KEEP(00-audio_owner.o(.text.hr_audio_owner_turn))
+    . = ALIGN(2);
     KEEP(01-audio_handoff.o(.text.hr_audio_task_context))
     . = ALIGN(2);
-    KEEP(01-audio_handoff.o(.text.hr_audio_irq_context))
+    KEEP(01-audio_handoff.o(.text.hr_audio_decoder_context))
     . = ALIGN(2);
     KEEP(01-audio_handoff.o(.text.hr_audio_handoff_init))
     . = ALIGN(2);
@@ -669,11 +639,7 @@ SECTIONS {
     . = ALIGN(2);
     KEEP(01-audio_handoff.o(.text.hr_audio_handoff_publish))
     . = ALIGN(2);
-    KEEP(01-audio_handoff.o(.text.hr_audio_handoff_render))
-    . = ALIGN(2);
     KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_install))
-    . = ALIGN(2);
-    KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_callback))
     . = ALIGN(2);
     KEEP(02-audio_output_hook.o(.text.hr_audio_output_hook_check))
     . = ALIGN(2);
