@@ -61,8 +61,10 @@ areas. What it is made from:
   [`firmware/mini_bt_audio/unpack`](../firmware/mini_bt_audio/unpack/README.md) ([`tools/mini_bt_pack.py`](../tools/mini_bt_pack.py)).
 
 JieLi's `ld` makes the link; pi32v2-isa's linker does not place this one as JieLi's does. The build id is over every
-source of the build and the SDK's lock. From the same inputs, the build gives the application of 1.1.0 byte for
-byte, apart from the build id it says and the checksums over it.
+source of the build and the SDK's lock. Up to commit `9ec7bae` the build gave the application of 1.1.0 byte for byte,
+apart from the build id it says and the checksums over it. Since then the SDK's log and print functions are made empty
+in the linked IR, so their calls and texts are left out, the Classic link's send pool is 2,048 bytes instead of 6,144,
+and the Bluetooth parts are linked without debugging information: about 10.8 KB more of the heap for the pedal.
 
 The battery runs on it with `--firmware` (the workflow's job `checks`, in its shards for this firmware); without `--firmware` the battery
 builds and checks the product firmware. The checks model the application of the product build without Bluetooth audio, and a few

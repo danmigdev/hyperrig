@@ -11,9 +11,10 @@ stay ([installation guide](../INSTALLATION.md#update)).
   The program now asks which HyperRig to put on the pedal, and an update keeps the one it has:
   - **HyperRig**: all of the pedal's memory for captures, cab IRs and effects, as before 1.1.0. Everything but the music from a
     phone; the editor over Bluetooth and Bluetooth MIDI stay.
-  - **HyperRig with Bluetooth audio**: the phone's music as in 1.1.0, with the same little memory: heavy presets may not fit,
-    and loading or saving can be refused. Change to the other one any time in the program; your presets stay
-    ([manual](MANUAL.md#bluetooth-audio)).
+  - **HyperRig with Bluetooth audio**: the phone's music as in 1.1.0, with little memory: about 14 KB free beside a capture
+    instead of about 4 KB on 1.1.0, since its Bluetooth parts no longer keep logs that nothing read, nor a send buffer larger
+    than a receiver needs. Heavy presets still do not fit, and loading or saving can be refused. Change to the other one any
+    time in the program; your presets stay ([manual](MANUAL.md#bluetooth-audio)).
 - **The firmware with Bluetooth audio is built from the repository.** Its Bluetooth parts come from the pinned libraries of
   JieLi's AC79 SDK and HyperRig's own sources; the release builds it twice and compares, as every other part
   ([building a release](RELEASE_BUILD.md#the-firmware-with-bluetooth-audio)).
