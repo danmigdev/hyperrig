@@ -310,8 +310,9 @@ The pedal as a Bluetooth speaker for a phone: the music the phone plays comes ou
 along with a song or a backing track without a cable. Nothing has to be turned on in the editor.
 
 It needs the firmware **HyperRig with Bluetooth audio**, which the program offers beside **HyperRig** when it installs or
-updates the pedal. The Bluetooth parts take much of the pedal's memory: with that firmware heavy presets may not fit (a delay
-and a reverb beside a capture), and loading a capture or a cab IR, or saving a preset, can be refused when the memory is used up.
+updates the pedal. The music over Bluetooth takes some of the pedal's memory: with that firmware a heavy preset may not fit
+whole (a delay beside a cab IR and a capture), and then the block that does not fit is left out; loading a capture or a cab
+IR, or saving a preset, can be refused when the memory is used up.
 If you do not play along with a phone, choose **HyperRig**: it has all of the memory, and everything else, the editor over
 Bluetooth and Bluetooth MIDI included. To change, start the program with the pedal connected and choose **Change firmware**:
 your presets, captures and IRs stay.
@@ -507,15 +508,19 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 ## Limits
 
 - Windows only. The program is not signed.
-- **Two firmwares.** With Bluetooth audio the pedal has about 14 KB of free memory beside a capture (about 4 KB on 1.1.0),
-  instead of about 120 KB: in the presets tried there, the blocks that need memory of their own (cab IRs, delays, reverbs)
-  stayed off, and uploads and saving can be refused ([Bluetooth audio](#bluetooth-audio)). On one pedal, an update from 1.1.0
-  kept the firmware with Bluetooth audio, **Change firmware** went to HyperRig and back again with the presets kept each time,
-  and three presets with captures, IRs and delays were imported on HyperRig.
+- **Two firmwares.** With Bluetooth audio the pedal has about 73 KB of free memory beside a capture (about 14 KB on 1.1.1,
+  about 4 KB on 1.1.0): in the presets tried there, the cab IRs, Ambience and a vibrato got their memory, and a delay beside a
+  cab IR did not, where with HyperRig it does; uploads and saving can be refused ([Bluetooth audio](#bluetooth-audio)). On
+  one pedal, an update from 1.1.0 kept the firmware with Bluetooth audio, **Change firmware** went to HyperRig and back
+  again with the presets kept each time, and three presets with captures, IRs and delays were imported on HyperRig. The
+  first update to 1.2.0 went once through the original from HyperRig 1.1.1, widened the partition and kept the presets;
+  **Change firmware** to Bluetooth audio and back kept them as well.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.
-- **Bluetooth audio** was tried with one Android phone on one pedal (1.1.0 and 1.1.1): pairing, and its music at the output.
+- **Bluetooth audio** was tried with one Android phone on one pedal (1.1.0, 1.1.1 and 1.2.0): pairing, and its music at the
+  output. On 1.2.0, whose Bluetooth parts run from flash, the music played correctly with the phone close to the pedal; how
+  much of the stream arrived was not measured there.
   On 1.1.1 the music broke up at first, and as much with the Bluetooth parts of 1.1.0: about half of it reached the pedal.
   With the phone close to the pedal, its Wi-Fi off and a song stored on it, all of it arrived and it played correctly. A
   Windows computer paired too, but over that computer's link only a third to a half of the stream arrived: from a computer

@@ -6,7 +6,7 @@ TANK-G and TANK-B need other firmware: do not use this one on them.
 
 ## 1. Download
 
-Download [HyperRig-1.1.1-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.1.1/HyperRig-1.1.1-Windows-x64.zip),
+Download [HyperRig-1.2.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.2.0/HyperRig-1.2.0-Windows-x64.zip),
 right-click it, **Extract all**, and start
 `HyperRig.exe` in the folder that comes out. Keep the folder together; nothing is installed
 on the computer.
@@ -49,7 +49,7 @@ Start a newer HyperRig program and connect the pedal. It says **Update your peda
 The update keeps the firmware you have, with or without Bluetooth audio; choose the other on the same screen if you
 want it. A pedal that is up to date can change with **Change firmware**.
 
-The first update to 1.2.0 takes about five minutes instead of two: the program gives the pedal a new loader, which
+The first update to 1.2.0 takes longer than usual, up to about five minutes: the program gives the pedal a new loader, which
 widens the part of the flash HyperRig may use, and for that the original firmware comes back for a moment. Your
 presets, captures and IRs stay. It needs the copy of the original firmware that was saved on the computer HyperRig was
 installed with: use that computer. Later updates are plain ones.

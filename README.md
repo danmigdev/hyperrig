@@ -49,23 +49,23 @@ based on UltraRig.
 
 ### Windows and the pedal's firmware
 
-1. Download [HyperRig-1.1.1-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.1.1/HyperRig-1.1.1-Windows-x64.zip)
+1. Download [HyperRig-1.2.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.2.0/HyperRig-1.2.0-Windows-x64.zip)
    and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
 3. Follow the [installation guide](INSTALLATION.md).
 
 ### Android
 
-The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.1.1: update the pedal with the
+The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.2.0: update the pedal with the
 Windows program first. It includes Browse TONE3000 and Browse Patchstorage, native file exports and connection
 recovery. It does not install firmware, has no USB transport and plays no music;
 **Level volumes** still needs the desktop editor over USB.
 
-Download [HyperRig-1.1.1-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.1.1/HyperRig-1.1.1-Android.apk).
+Download [HyperRig-1.2.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.2.0/HyperRig-1.2.0-Android.apk).
 See the [Android guide](app/android/README.md) for installation, build instructions and what was checked.
 
 Everything of a version is in one release:
-[release v1.1.1](https://github.com/danmigdev/hyperrig/releases/tag/v1.1.1) has the program, the app, the
+[release v1.2.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.2.0) has the program, the app, the
 firmware by itself, `SHA256SUMS` and `provenance.json`. Earlier ones stay where they were: firmware and program
 0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the Android app 1.0.0 for that
 firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).

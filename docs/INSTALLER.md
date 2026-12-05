@@ -73,7 +73,9 @@ installation widens the partition first. It needs the copy of the original on th
 it the program says so and changes nothing. Restoring the original puts its partitions back, also from
 a computer that has the copy of the original but no note of the widening.
 
-This is so in the simulator, power cuts at each step included.
+This is so in the simulator, power cuts at each step included. On one pedal the first update to 1.2.0 went this way, from
+HyperRig 1.1.1 with loader 022: the original back, loader 023 taken, the partition widened to `0xB5000`, HyperRig written,
+in about a minute and a half; the presets stayed.
 
 If the cable or the power goes, the program finds the pedal again by its own numbers and offers to
 finish. A note beside the copies says which job it was. This is so in the simulator; it was not tried
