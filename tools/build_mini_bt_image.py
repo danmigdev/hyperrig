@@ -94,6 +94,8 @@ def identity(runtime_sha=None):
     sources['release/ac79-sdk.lock.json'] = sha(mini_bt_sdk.LOCK.read_bytes())
     if runtime_sha:
         sources['runtime input'] = runtime_sha
+    if mini.PROBE:
+        sources['probe'] = '1'                       # a trial build that measures: another build id
     version = (SOURCE / mini.PRODUCT_DIR / 'VERSION').read_text(encoding='ascii').strip()
     text = ''.join(f'{name} {digest}\n' for name, digest in sorted(sources.items()))
     return (version, sha(text.encode('utf-8'))[:16]), sources
@@ -112,7 +114,7 @@ def compile_product(tools, link, bindings, product, decoder):
         jobs.append(('audio', shims / name, [*size_flags, *rename]))
     jobs += [('guard', shims / name, []) for name in mini.GUARD_SOURCES]
     jobs += [('c', path, [*size_flags, f'-I{rel(extra)}']) for path in sorted(extra.glob('*')) if path.suffix in ('.c', '.S')]
-    product_flags = [f'-DHYPERRIG_VERSION="{product[0]}"', f'-DHYPERRIG_BUILD="{product[1]}"']
+    product_flags = [f'-DHYPERRIG_VERSION="{product[0]}"', f'-DHYPERRIG_BUILD="{product[1]}"', *(['-DHYPERRIG_PROBE'] if mini.PROBE else [])]
     for path in sorted(own.glob('*')):
         if path.suffix not in ('.c', '.S') or path.name == 'unpack.c':
             continue
@@ -227,7 +229,7 @@ def main():
     # 1-3: the objects that do not depend on the link
     for name, data in mini_bt_app.objects().items():
         (link / name).write_bytes(data)
-    (link / 'tail.o').write_bytes(build_ultrarig_app.assemble(SOURCE / 'tail.s', 'mini', None, (mini.PRODUCT_OPTION,)))
+    (link / 'tail.o').write_bytes(build_ultrarig_app.assemble(SOURCE / 'tail.s', 'mini', None, (mini.PRODUCT_OPTION, *mini.PROBE_OPTIONS)))
     audio = mini_bt_audio.objects(tools)
     (link / 'sdk').mkdir()
     for number, name in enumerate(mini_bt_audio.PLACED):
@@ -239,6 +241,10 @@ def main():
     for name in ('app.ld', 'append.ld'):
         shutil.copyfile(TREE / name, link / name)
     alias = CRC_ALIAS.format(mini_bt_share.crc_offset((link / 'flash.o').read_bytes()))
+    if mini.PROBE:                                   # a probe build's flash text is longer: its copy of the script follows it
+        script = (link / 'app.ld').read_bytes().decode('utf-8')
+        start = script.index('crc16_table = ADDR(.flash) + 0x')
+        (link / 'app.ld').write_bytes((script[:start] + alias + script[script.index(';', start) + 1:]).encode('utf-8'))
     if (link / 'app.ld').read_text().count(alias) != 1:
         raise SystemExit(f'app.ld does not say {alias}')
     imports = json.loads((TREE / 'imports.json').read_bytes())['imports']

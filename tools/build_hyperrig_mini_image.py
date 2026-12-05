@@ -77,6 +77,9 @@ SOURCE = ROOT / 'firmware/ultrarig'
 REFERENCE = ROOT / 'build/hyperrig-mini-audio-v4/hyperrig-mini.app-area.bin'   # the MINI v4 area, for the report
 SHIMS, C_DIR = 'mini/shims', 'mini/c'      # in the source tree
 PRODUCT_DIR, PRODUCT_OPTION = 'mini/product', 'MINI_PRODUCT'
+# HYPERRIG_PROBE=1 in the environment: a trial build that measures (mini/product/probe.c, the base's clock test); never a release
+PROBE = os.environ.get('HYPERRIG_PROBE') == '1'
+PROBE_OPTIONS = ('HYPERRIG_PROBE',) if PROBE else ()
 AUDIO_SOURCES = ('audio_port_v2/pre_pc5.c', 'audio_port_v2/audio_port.c', 'audio_port/g_bindings.c',
                  'codec/hyperrig_mini_codec.c', 'codec/spin_pi32v2.S', 'audio_port_v2/pc5_hd.S')
 GUARD_SOURCES = ('entry_recovery_v2/prefix.S', 'entry_recovery_one/check.S', 'entry_recovery/reset.S')
@@ -195,7 +198,7 @@ def product_identity(source, sources):
     version = (source / PRODUCT_DIR / 'VERSION').read_text(encoding='ascii').strip()
     if not re.fullmatch(r'\d+\.\d+\.\d+(-[a-z0-9.]+)?', version) or len(version) > 24:
         raise SystemExit(f'not a version: {version!r}')
-    text = ''.join(f'{name} {digest}\n' for name, digest in sorted(sources.items()))
+    text = ''.join(f'{name} {digest}\n' for name, digest in sorted(sources.items())) + ('probe\n' if PROBE else '')
     return version, sha(text.encode('utf-8'))[:16]
 
 
@@ -217,7 +220,7 @@ def compile_appended(tools, source, link, bindings, product=None):
     jobs += [('c', path, [*C_FLAGS, f'-I{rel(extra)}']) for path in added]
     if product:
         own = source / PRODUCT_DIR
-        identity = [f'-DHYPERRIG_VERSION="{product[0]}"', f'-DHYPERRIG_BUILD="{product[1]}"']
+        identity = [f'-DHYPERRIG_VERSION="{product[0]}"', f'-DHYPERRIG_BUILD="{product[1]}"', *(['-DHYPERRIG_PROBE'] if PROBE else [])]
         jobs += [('c', path, [*C_FLAGS, *FAST.get(path.name, ['-Oz'] if path.name in SMALL else []), f'-I{rel(own)}', *identity]) for path in sorted(own.glob('*'))
                  if path.suffix in ('.c', '.S')]
     objects = []
@@ -488,7 +491,7 @@ def main():
     tools = Toolchain(args.distro)
     fallbacks = []
     build_app(source, out / 'app-first', 'mini', fallbacks=fallbacks, placeholder=BASE,
-              options=(PRODUCT_OPTION,) if product else ())
+              options=(PRODUCT_OPTION, *PROBE_OPTIONS) if product else ())
     for item in fallbacks:
         print(f"warning: {item['line']}: the hinted form {item['hinted_form']} no longer fits; "
               "assembled without the hint", file=sys.stderr)

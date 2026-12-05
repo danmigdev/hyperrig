@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -35,7 +36,8 @@ def assemble(unit: str, tree: Path = TREE) -> bytes:
     import build_ultrarig_app
     if unit not in UNITS:
         raise ValueError(f'unknown unit {unit}')
-    return build_ultrarig_app.assemble(tree / f'{unit}.s', target='mini', options=('MINI_PRODUCT',))
+    probe = ('HYPERRIG_PROBE',) if os.environ.get('HYPERRIG_PROBE') == '1' else ()     # a trial build that measures
+    return build_ultrarig_app.assemble(tree / f'{unit}.s', target='mini', options=('MINI_PRODUCT', *probe))
 
 
 def make_global(data: bytes, names) -> bytes:

@@ -12,6 +12,10 @@
 .ifndef MINI_PRODUCT
 .set MINI_PRODUCT, 0
 .endif
+; HYPERRIG_PROBE: a trial build that measures (memory, stacks, the clock test); never a release
+.ifndef HYPERRIG_PROBE
+.set HYPERRIG_PROBE, 0
+.endif
 .ifndef MINI_CLASSIC_BONDS
 .set MINI_CLASSIC_BONDS, 0
 .endif

@@ -676,8 +676,8 @@ L020109bc:
     sp += 188
     {pc, r15-r4} = [sp++]
 
-; HyperRig MINI, product option: nothing refers to what follows
-.if MINI_PRODUCT
+; HyperRig MINI, product option: nothing refers to what follows (the clock test does, in a probe build)
+.if MINI_PRODUCT - HYPERRIG_PROBE
 .else
 ; fault_record_link_check: 0x02010a8c..0x02010aae, module fault-record (link_check)
 .type fault_record_link_check,@function

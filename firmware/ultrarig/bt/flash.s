@@ -13,6 +13,10 @@
 .ifndef MINI_PRODUCT
 .set MINI_PRODUCT, 0
 .endif
+; HYPERRIG_PROBE: a trial build that measures (memory, stacks, the clock test); never a release
+.ifndef HYPERRIG_PROBE
+.set HYPERRIG_PROBE, 0
+.endif
 .section .flash,"ax",@progbits
 ultrarig_flash_start:
 .global L0201ac0a

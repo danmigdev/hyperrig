@@ -121,6 +121,12 @@ int hyperrig_console(const char *word, const char *rest)
         bond_records_and_prints_print_b("HRBYE ok\n");
         return 1;
     }
+#ifdef HYPERRIG_PROBE                                 /* a trial build that measures (probe.c); never in a release */
+    if (same(word, "PROBE")) {
+        int hyperrig_probe_console(const char *rest);
+        return hyperrig_probe_console(rest);
+    }
+#endif
 #ifdef HYPERRIG_BT_AUDIO                              /* the firmware with Bluetooth audio: its Classic host and SBC counters */
     if (same(word, "BTAUDIO")) {
         extern const volatile unsigned char boot[60], hci_scan_control;

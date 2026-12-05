@@ -221,8 +221,8 @@ console_dispatch_console_dispatch:
     r0 = r6
     call L02028308  ; @call.xl
     if (r0 == 0) goto L02013738
-; HyperRig MINI, product option: no processor test
-.if MINI_PRODUCT
+; HyperRig MINI, product option: no processor test (back in a probe build)
+.if MINI_PRODUCT - HYPERRIG_PROBE
 .else
     r1 = r15 + 1014
     r0 = r6
@@ -3258,7 +3258,7 @@ L02013a22:
 L02013a2c:
     if (r0 != 4) goto L02013a22
     goto L02013a58
-.if MINI_PRODUCT
+.if MINI_PRODUCT - HYPERRIG_PROBE
 .else
 L02013a32:
     r0 = r5
