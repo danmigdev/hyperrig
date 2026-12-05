@@ -4,8 +4,8 @@
  * - PROBE A5: the runs of 0xA5 words, 64 bytes or longer, from the start of the BSS to the end of the heap. The base fills
  *   the stack of each task it creates with 0xA5, and a stack grows down, so the run at the bottom of a task's stack is what
  *   it has never used; tools/check_mini_task_heap.py says which task's stack starts where.
- * - PROBE CRAM LOOK: the words of the data cache that the start-up frees as RAM, 0x01F28020-0x01F2EFFF, that are not zero,
- *   read only.
+ * - PROBE CRAM LOOK: the words of the upper part of the data cache that the start-up frees as RAM, 0x01F2C000-0x01F2EFFF,
+ *   that are not zero, read only.
  * - PROBE CRAM FILL: a pattern written over those words and read back.
  * - PROBE CRAM CHECK: the pattern read again (after sound, flash reads, a flash write).
  * - PROBE POOL: what the application sized the effects' pool from when it made it (main_task: the free heap, its largest
@@ -24,7 +24,9 @@ void hyperrig_restart_with(const uint32_t *request);      /* restart.S; does not
 
 uint32_t hyperrig_probe_pool[5];                          /* main_task writes them: free, largest, reserve, pool, the 16 KB */
 
-enum { CRAM_FROM = 0x01F28020u, CRAM_TO = 0x01F2F000u, RUN_WORDS = 16, MOST_LINES = 64 };
+/* The pattern goes over the upper part only: the firmware with Bluetooth audio keeps its music buffers in the lower part
+ * (firmware/ultrarig/bt/app.ld, .cram, which ends below 0x01F2C000). */
+enum { CRAM_FROM = 0x01F2C000u, CRAM_TO = 0x01F2F000u, RUN_WORDS = 16, MOST_LINES = 64 };
 
 static int same_word(const char *a, const char *b)
 {

@@ -468,9 +468,10 @@ L02018038:
     }
 ; HyperRig MINI, product option: the pool keeps its size. The rule above follows what the heap holds at this moment, and a
 ; block held only during the start (as at a clock above 360 MHz) made the pool 8 KiB smaller for good. This firmware's pool
-; is 48 KiB, as that rule gives at 360 MHz: taken whenever the largest block holds it with a page to spare.
+; is 64 KiB, as the firmware without Bluetooth audio has (the music's buffers are in the cache RAM, not in the heap): taken
+; whenever the largest block holds it with a page to spare.
 .if MINI_PRODUCT
-    r0 = 0xC000
+    r0 = 0x10000
     if (r6 >= r0) goto hyperrig_pool_kept
     r1 = r0 + 4096
     if (r4 < r1) goto hyperrig_pool_kept

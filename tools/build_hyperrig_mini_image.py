@@ -93,7 +93,7 @@ ENTRIES = ('hyperrig_mini_g_audio_pre_current_clock', 'hyperrig_mini_g_audio_pos
 
 # The embedded capture's source pointer and length in the RAM data: word 60 of the state at L01c1f180.
 CAPTURE_STATE, CAPTURE_OFFSET = 'L01c1f180', 60
-LINKED = ('.flash', '.ram', '.bss', '.tail', '.append', '.packed')   # the output sections app.ld and mini/append.ld define
+LINKED = ('.flash', '.ram', '.bss', '.tail', '.append', '.packed', '.cram')   # the output sections app.ld and mini/append.ld define (.cram: the cache RAM, in firmware/ultrarig/bt/app.ld)
 PACKED_SECTIONS = ('.flash', '.tail', '.append', '.packed')   # app.bin of a product build: the RAM image is in .packed
 PACK_TAG, PACK_METHODS, PACK_HEAD = 0x4b505248, {'deflate': 1, 'lzss': 2}, 20     # mini/product/unpack.c
 RAM_LMA = 0x05000000                       # where a product link puts the plain RAM image: in no image, read by no code

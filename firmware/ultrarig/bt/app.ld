@@ -40,6 +40,15 @@ SECTIONS {
     KEEP(bt-runtime.o(.ble_rf_data))
   }
   ultrarig_ram_image_load = LOADADDR(.ram);
+  /* The data cache's seven ways that the start-up frees as RAM (0x01F28000-0x01F2EFFF; the base keeps 32 bytes at its start):
+   * the music's hand-over, its decoder and the output hook's state, which only the processor reads, so that they take no heap.
+   * The start-up clears them (ram/01c00bb2_vendor.s, with hyperrig_cram_bytes). */
+  .cram 0x01F28020 (NOLOAD) : {
+    25-state_probe.o(COMMON)
+    . = ALIGN(4);
+  }
+  hyperrig_cram_bytes = SIZEOF(.cram);
+  ASSERT(ADDR(.cram) + SIZEOF(.cram) <= 0x01F2C000, "the cache RAM's lower part is full (the probe build tests the upper part)")
   ultrarig_ram_image_size = SIZEOF(.ram);
   /* The bss follows the RAM image and keeps the original start modulo 32 (0x01c2030c), and with it the
    * alignment of what it holds. The heap starts at its end aligned to 32 and ends at the fixed 0x01c7fba0. */

@@ -198,7 +198,8 @@ L01c00da2:
     r2 = 32  ; @li.u32
     call effect_parameter_support_memmove  ; @call.xl
     r0 = 32669728
-    r2 = 0  ; @li.u32
+; HyperRig with Bluetooth audio: the music's buffers are in the cache RAM behind the base's 32 bytes (app.ld, .cram), cleared here
+    r2 = hyperrig_cram_bytes
     r1 = 0
     call effect_enable_memset  ; @call.xl
 L01c00dce:
