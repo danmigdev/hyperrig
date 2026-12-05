@@ -115,6 +115,7 @@ static void spin1(void *unused)
 uint32_t hr_audio_probe_time[8];                          /* firmware/mini_bt_audio/audio_owner.c and audio_handoff.c write them */
 uint32_t hr_audio_probe_hist[12];                         /* audio_owner.c: the decodings by how long they took */
 uint32_t hr_audio_probe_pcm[4];                           /* audio_handoff.c: the mixer's counts at the last half block */
+uint32_t hr_audio_probe_gap[3];                           /* audio_owner.c: the longest time between two packets, and how many were long */
 #endif
 extern void (*L01c340c0)(void);
 static void (*watch_next)(void);
@@ -329,10 +330,13 @@ int hyperrig_probe_console(const char *rest)
                                             (unsigned)hr_audio_probe_pcm[0], (unsigned)hr_audio_probe_pcm[1],
                                             (unsigned)hr_audio_probe_pcm[2], (unsigned)hr_audio_probe_pcm[3], o[9], o[6],
                                             o[14] - o[15]);
+            bond_records_and_prints_print_b("MUSIC link gap_most=%u long_gaps=%u\n", (unsigned)hr_audio_probe_gap[0],
+                                            (unsigned)hr_audio_probe_gap[1]);
         }
         if (same_word(after(rest), "CLEAR")) {
             for (unsigned i = 0; i < 12; ++i)
                 hr_audio_probe_hist[i] = 0;
+            hr_audio_probe_gap[0] = hr_audio_probe_gap[1] = 0;
             for (unsigned i = 0; i < 8; ++i)
                 t[i] = 0;
         }

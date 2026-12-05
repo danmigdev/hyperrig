@@ -20,6 +20,10 @@ extern uint32_t hr_audio_probe_time[8];
  * same in four classes (under 12, 24, 96, more) for the one frame in sixteen that is decoded with this core's interrupts
  * off, which tells a decoding that is interrupted from one that runs slowly. */
 extern uint32_t hr_audio_probe_hist[12];
+/* The packets as they come from the source: the longest time between two that the first core took, how many of those
+ * times were over 1,900,000 ticks (about 30 ms, what the output's queue holds), and when the last came. A gap here with
+ * an underrun is the link's; an underrun without one is the pedal's. */
+extern uint32_t hr_audio_probe_gap[3];
 #define PROBE_NOW() (*(volatile uint32_t *)0x10704u)
 static inline __attribute__((always_inline)) void probe_took(uint32_t from)
 {
@@ -199,6 +203,16 @@ static inline __attribute__((always_inline)) int acquire(struct hr_audio_owner *
     }
     hr_bt_resident_irq_local_enable();
     if (!base) return length > 0 ? HR_AUDIO_CONTRACT : length < 0 ? length : HR_AUDIO_EMPTY;
+#ifdef HYPERRIG_PROBE
+    {
+        uint32_t now = PROBE_NOW(), gap = now - hr_audio_probe_gap[2];
+        if (hr_audio_probe_gap[2]) {
+            if (gap > hr_audio_probe_gap[0]) hr_audio_probe_gap[0] = gap;
+            if (gap > 1900000u) ++hr_audio_probe_gap[1];
+        }
+        hr_audio_probe_gap[2] = now ? now : 1u;
+    }
+#endif
     ++o->packets;
     if (length <= 0 || (unsigned)length > HR_AUDIO_PACKET_BYTES) ++o->oversize;
     return HR_AUDIO_OK;
