@@ -322,7 +322,9 @@ your presets, captures and IRs stay.
    headphones is the one for music.
 3. Play something on the phone. Its volume sets how loud the music is.
 
-A phone can only pair inside that minute. What was tried, and what was not, is in the [limits](#limits).
+A phone can only pair inside that minute. If the music breaks up, bring the phone close to the pedal, turn its Wi-Fi off and
+play a song stored on it: in a trial, music that broke up played correctly that way. What was tried, and what was not, is in the
+[limits](#limits).
 
 ## Level volumes
 
@@ -509,14 +511,16 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   instead of about 120 KB: in the presets tried there, the blocks that need memory of their own (cab IRs, delays, reverbs)
   stayed off, and uploads and saving can be refused ([Bluetooth audio](#bluetooth-audio)). On one pedal, an update from 1.1.0
   kept the firmware with Bluetooth audio, **Change firmware** went to HyperRig and back again with the presets kept each time,
-  and three presets with captures, IRs and delays were imported on HyperRig. Music from a phone on 1.1.1 was not tried.
+  and three presets with captures, IRs and delays were imported on HyperRig.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.
-- **Bluetooth audio** was tried with one Android phone on one pedal (1.1.0): pairing, and its music at the output. On 1.1.1 a
-  Windows computer paired and the pedal received its stream, but over that computer's link only a third to a half of it
-  arrived: from a computer the music would break up. Not tried: another phone or an iPhone, the phone coming back by itself
-  after the pedal was off, a long session, the
+- **Bluetooth audio** was tried with one Android phone on one pedal (1.1.0 and 1.1.1): pairing, and its music at the output.
+  On 1.1.1 the music broke up at first, and as much with the Bluetooth parts of 1.1.0: about half of it reached the pedal.
+  With the phone close to the pedal, its Wi-Fi off and a song stored on it, all of it arrived and it played correctly. A
+  Windows computer paired too, but over that computer's link only a third to a half of the stream arrived: from a computer
+  the music would break up. Not tried: another phone or an iPhone, the phone coming back by itself after the pedal was off,
+  a long session, the
   editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for
   music. How much later than the phone the music is heard was not measured, nor how much of the pedal's time the music
   takes: a preset at the limit of what the pedal can do may be eased or crackle while music plays.
