@@ -8,8 +8,8 @@ stay ([installation guide](../INSTALLATION.md#update)).
 
 - **More memory for HyperRig with Bluetooth audio.** Its Bluetooth parts now run from the pedal's flash, as JieLi's SDK
   lays them out, instead of from its memory: about 73 KB free beside a capture instead of about 14 KB on 1.1.1. Cab IRs,
-  Ambience and modulations get their memory there now; a delay beside a cab IR still does not fit, as it does with
-  **HyperRig** ([manual](MANUAL.md#bluetooth-audio)).
+  Ambience and modulations get their memory there now; a delay beside a cab IR still does not fit there, where with
+  **HyperRig** it does ([manual](MANUAL.md#bluetooth-audio)).
 - **A wider partition for HyperRig.** The first update to 1.2.0 widens, once, the part of the flash HyperRig may use, up to
   where the pedal keeps its loader: 128 KB more on the pedal it was tried on, for the Bluetooth parts and for later
   releases. For that the pedal gets a new loader through the original firmware, which comes back for a moment, as with
