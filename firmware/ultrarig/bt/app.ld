@@ -179,7 +179,7 @@ k = L02035124;
 hyperrig_att_table = hr_bt_app_att_table;
 
 /* shared MINI CRC16 table */
-crc16_table = ADDR(.flash) + 0x48f08;
+crc16_table = ADDR(.flash) + 0x49728;
 
 hr_bredr_resident_unchanged = (ABSOLUTE(L01c21370) == ultrarig_bss_start + 4196);
 hr_bredr_pool_starts_after_table = (ABSOLUTE(acl_tx_pool) >= ABSOLUTE(L01c2030c) + 4196);

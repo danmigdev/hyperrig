@@ -4,9 +4,6 @@
 
 ; clock_test: 1 function, 0x02010af4..0x020112f8
 
-; HyperRig MINI, product option: no processor test (back in a probe build)
-.if MINI_PRODUCT - HYPERRIG_PROBE
-.else
 ; clock_test_clock_test: 0x02010af4..0x020112f8, module clock-test (clock_test)
 .type clock_test_clock_test,@function
 clock_test_clock_test:
@@ -807,4 +804,3 @@ L020112ec:
     call fault_record_fatal_record
 L020112f6:
     goto L020112f6
-.endif

@@ -422,11 +422,13 @@ L02017fd4:
     call heap_access_heap_probe
     r4 = r0
 ; HyperRig probe build: what the pool is sized from (mini/product/probe.c)
+.if MINI_PRODUCT
 .if HYPERRIG_PROBE
     r1 = hyperrig_probe_pool
     [r1+0] = r6
     [r1+4] = r4
     [r1+16] = r9
+.endif
 .endif
     r0 = r6 - r4
     if (r6 <= r4) {
@@ -478,10 +480,12 @@ L02018038:
     r6 = r0
 hyperrig_pool_kept:
 .endif
+.if MINI_PRODUCT
 .if HYPERRIG_PROBE
     r1 = hyperrig_probe_pool
     [r1+8] = r7
     [r1+12] = r6
+.endif
 .endif
     if (r6 < 32768) goto L02018064
     r0 = r6

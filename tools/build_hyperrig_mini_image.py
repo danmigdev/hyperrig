@@ -77,7 +77,7 @@ SOURCE = ROOT / 'firmware/ultrarig'
 REFERENCE = ROOT / 'build/hyperrig-mini-audio-v4/hyperrig-mini.app-area.bin'   # the MINI v4 area, for the report
 SHIMS, C_DIR = 'mini/shims', 'mini/c'      # in the source tree
 PRODUCT_DIR, PRODUCT_OPTION = 'mini/product', 'MINI_PRODUCT'
-# HYPERRIG_PROBE=1 in the environment: a trial build that measures (mini/product/probe.c, the base's clock test); never a release
+# HYPERRIG_PROBE=1 in the environment: a trial build that measures (mini/product/probe.c); never a release
 PROBE = os.environ.get('HYPERRIG_PROBE') == '1'
 PROBE_OPTIONS = ('HYPERRIG_PROBE',) if PROBE else ()
 AUDIO_SOURCES = ('audio_port_v2/pre_pc5.c', 'audio_port_v2/audio_port.c', 'audio_port/g_bindings.c',
