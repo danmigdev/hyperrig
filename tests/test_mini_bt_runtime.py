@@ -14,10 +14,10 @@ from elftools.elf.elffile import ELFFile  # noqa: E402
 INPUT = ROOT / 'build/bt-runtime-input/tight-runtime.o'
 INPUT_SHA = 'd8feac33a675f258dd6d00ff579efd0e8c6f268dd4cfa10643150f564448c2a6'
 STEPS = {
-    'pools': 'cc6677e2d02d7cb933cce8540857b78b102b0a1e7fea07064934771c7d0eb385',
-    'identity': '69afa922c4e04e5ed74101664a2931889bc0b12837505a99534f6e2dd7c84883',
-    'exports': '60a1edda5ad0fd103664ab90ed13e32bb4f40ee986f7309f56b273f6b11d4269',
-    'store': '6af186f48eac9f14fdfa5ab4f6d43285db0b927c05609f1a4f4987f5342fd835',
+    'pools': '610f61100d1ca78a9bcfa48469bbda490a3ddf156f7652c1008204d8373ee4e9',
+    'identity': '6a560bd4ac6482fc79d3d8c9cb0aff96eef433c4e7287111f360105ef9baeef6',
+    'exports': 'ee40b3d79e7b760d2bbc5b4d37868519c1b4697a7306b6e121ad009a6933203f',
+    'store': '212e1623129cbe740351d27b43811b5da40acd32a4ec32ec7d129c19a1485837',
 }
 TOOLCHAIN = ROOT / runtime.BIN / 'ld'
 

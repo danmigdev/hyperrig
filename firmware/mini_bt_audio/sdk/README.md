@@ -36,5 +36,10 @@ the Bluetooth parts of the firmware with Bluetooth audio:
     deleted, no update mode, no fixed frequency, the normal power table, the
     RX frequency offset adjustment on), and a reset on an assertion.
 
+After the patch, `tools/mini_bt_sdk.py` defines the SDK's log and print
+functions (`puts`, `printf`, `putchar`, `put_buf`, `log_print`, `printf_buf`)
+empty in the module, so that the compiler leaves out their calls and the texts
+they print: nothing reads the pedal's Bluetooth logs.
+
 The patch applies to the IR of the pinned libraries only; another SDK version
 needs a new one.

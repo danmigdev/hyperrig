@@ -5,7 +5,7 @@ controller and host, with the application side of `firmware/mini_bt_audio`),
 the input `RUNTIME`. This module makes of it the object the firmware links:
 
 1. it links in the boot step that starts the stored pairings (`virgin_bonds.c`);
-2. it sets the radio's two ACL buffer pools (6,144 bytes out, 8,192 in), which
+2. it sets the radio's two ACL buffer pools (2,048 bytes out, 8,192 in), which
    the link places in the radio's DMA window with the application's exchange;
 3. the host takes the pedal's own address and name from the application's
    `boot` record instead of the SDK's defaults;
@@ -44,7 +44,7 @@ STRICT = ['-Wall', '-Wextra', '-Werror']
 BONDS = 'firmware/mini_bt_audio/virgin_bonds.c'
 CONFIRMATION = 'firmware/mini_bt_audio/classic_confirmation.c'
 STORE = 'firmware/ultrarig/mini/classic_records.c'
-POOLS = {'acl_tx_pool': 0, 'acl_tx_pool_end': 6144, 'acl_rx_pool': 6144, 'acl_rx_pool_end': 6144 + 8192}
+POOLS = {'acl_tx_pool': 0, 'acl_tx_pool_end': 2048, 'acl_rx_pool': 2048, 'acl_rx_pool_end': 2048 + 8192}
 SDK_POOLS = {'acl_tx_pool': 0, 'acl_tx_pool_end': 8192, 'acl_rx_pool': 8192, 'acl_rx_pool_end': 20480}
 SDK_ADDRESS, SDK_NAME = bytes.fromhex('813273a4e5c6'), b'JL_lhh\0'
 EXPORTS = (('agc_tlb',), ('boot', 'hci_scan_control', 'gbredr_local_dev'))

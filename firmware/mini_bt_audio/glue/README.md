@@ -9,8 +9,7 @@ application or from the SDK's defaults:
   coexistence log tag, the power hooks);
 - `resident-*.c`: the same services taken from the application: the P33
   reset, the timer operations, the flash id, the oscillator type, the power
-  registration, the Classic pairing store, the RF start-up, and a bounded
-  trace of the Bluetooth parts' diagnostics in RAM;
+  registration, the Classic pairing store and the RF start-up;
 - `classic-update-policy.c`: stale Classic keys deleted on the SDK's failure
   paths, and no Classic Bluetooth update transport;
 - `classic-pairing-window.c`: the window in which a phone can pair, opened by

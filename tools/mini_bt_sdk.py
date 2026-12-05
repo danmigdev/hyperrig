@@ -17,9 +17,12 @@ tools/mini_bt_runtime.py takes:
    task, semaphore, timer, heap, interrupt and AES-lock calls go to the application's own services;
    the controller's task queue and fine counter; the AVDTP capture and receiver hooks; the Classic
    pairing window; the controller's radio table in the application's own RAM; the configuration
-   constants of the product;
-5. compiled for size, and linked (ld -r) with the small objects of firmware/mini_bt_audio/glue and
-   the application's services in firmware/mini_bt_audio, three objects taken from SDK members
+   constants of the product; and the SDK's log and print functions made empty in the module, so
+   that their calls, their texts and the formatter behind them are left out (nothing reads the
+   pedal's Bluetooth logs);
+5. compiled for size, and linked (ld -r, without debugging information, which the compiler does not
+   write the same way twice) with the small objects of firmware/mini_bt_audio/glue and the
+   application's services in firmware/mini_bt_audio, three objects taken from SDK members
    (delay, the Wi-Fi/Bluetooth coexistence, the RF deep-sleep register save), and the toolchain's
    compiler runtime.
 
@@ -71,7 +74,7 @@ SERVICES = {'resident_os': SERVICE, 'resident_timer': SERVICE, 'resident_os_extr
             'resident_ram_heap': SERVICE,
             'resident_irq': [*TARGET, '-Os', '-ffreestanding', '-ffunction-sections', '-fdata-sections', *STRICT]}
 GLUE_C = {'sdk-required-log-tags': [], 'resident-p33-reset': [], 'sdk-clock-rf-defaults': [], 'sdk-power-hooks': [],
-          'resident-timer-ops-all': [], 'resident-flash-id': [], 'resident-osc-type': [], 'resident-bt-trace': [],
+          'resident-timer-ops-all': [], 'resident-flash-id': [], 'resident-osc-type': [],
           'sdk-wlc-log-tag': [], 'classic-update-policy': ['-fno-common'], 'resident-power-registration': [],
           'sdk-default-osc-type': [], 'resident-classic-vm': [], 'resident-rf-startup': ['-I', AUDIO],
           'audio-avdtp-capture': ['-I', AUDIO], 'audio-avdtp-receiver': ['-ffunction-sections', '-fdata-sections',
@@ -80,7 +83,7 @@ GLUE_C = {'sdk-required-log-tags': [], 'resident-p33-reset': [], 'sdk-clock-rf-d
           'classic-pairing-window': ['-I', AUDIO]}
 ORDER = [*(f'service:{n}' for n in SERVICES), 'stack', 'sdk:delay', 'glue:sdk-required-log-tags', 'glue:resident-p33-reset', 'pools',
          'glue:sdk-clock-rf-defaults', 'glue:sdk-power-hooks', 'glue:resident-timer-ops-all', 'glue:resident-flash-id',
-         'glue:resident-osc-type', 'glue:resident-bt-trace', 'sdk:wlc', 'glue:sdk-wlc-log-tag', 'glue:classic-update-policy',
+         'glue:resident-osc-type', 'sdk:wlc', 'glue:sdk-wlc-log-tag', 'glue:classic-update-policy',
          'glue:resident-power-registration', 'glue:sdk-default-osc-type', 'glue:resident-classic-vm', 'glue:resident-rf-startup',
          'sdk:rf-sleep', 'glue:audio-avdtp-capture', 'avdtp', 'glue:audio-avdtp-receiver', 'glue:classic-pairing-window']
 
@@ -169,6 +172,22 @@ def apply_patch(text: str, patch: str) -> str:
     return '\n'.join(out)
 
 
+# The SDK's log and print functions, as the linked IR declares them: each becomes an empty function of the module.
+QUIET = ('puts', 'printf', 'putchar', 'put_buf', 'log_print', 'printf_buf')
+
+
+def quiet(text: str) -> str:
+    """The IR with each function of QUIET defined empty and internal, so that the compiler drops its calls."""
+    for name in QUIET:
+        pattern = re.compile(r'^declare (i32|void) @' + name + r'\(([^)]*)\) local_unnamed_addr #\d+$', re.M)
+        found = pattern.findall(text)
+        require(len(found) == 1, f'the IR does not declare {name} once')
+        kind, params = found[0]
+        body = 'ret i32 0' if kind == 'i32' else 'ret void'
+        text = pattern.sub(lambda m: f'define internal {kind} @{name}({params}) {{\n  {body}\n}}', text)
+    return text
+
+
 MODULE = "; ModuleID = 'bluetooth-stack'"
 
 
@@ -247,7 +266,7 @@ class Build:
 
     def stack(self, optimized):
         selected = normalized(self.ir_text(optimized, self.out / 'selected.ll'))
-        compiled = apply_patch(selected, (ROOT / SDK_DIR / 'runtime.patch').read_text(encoding='utf-8'))
+        compiled = quiet(apply_patch(selected, (ROOT / SDK_DIR / 'runtime.patch').read_text(encoding='utf-8')))
         source = self.out / 'compiled.ll'
         source.write_text(compiled, encoding='utf-8', newline='\n')
         obj = self.out / 'stack.o'
@@ -318,7 +337,8 @@ class Build:
     def link(self, made, stack):
         made = {**made, 'stack': stack}
         output = self.out / 'bt-runtime-input.o'
-        self.run([LD, '-r', '-o', rel(output), *(rel(made[key]) for key in ORDER), T + 'pi32v2/lib/r3/libcompiler-rt.a'])
+        self.run([LD, '-r', '--strip-debug', '-o', rel(output), *(rel(made[key]) for key in ORDER),
+                  T + 'pi32v2/lib/r3/libcompiler-rt.a'])
         return output
 
 

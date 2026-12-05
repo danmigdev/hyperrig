@@ -87,6 +87,24 @@ class Patch(unittest.TestCase):
         with self.assertRaises(SystemExit):
             sdk.normalized('source_filename = "x"\n')
 
+    def test_the_log_functions_become_empty_and_internal(self):
+        declared = {'puts': 'i32 @puts(i8* nocapture readonly) local_unnamed_addr #10',
+                    'printf': 'i32 @printf(i8* nocapture readonly, ...) local_unnamed_addr #10',
+                    'putchar': 'i32 @putchar(i32) local_unnamed_addr #10',
+                    'put_buf': 'void @put_buf(i8*, i32) local_unnamed_addr #5',
+                    'log_print': 'void @log_print(i32, i8*, i8*, ...) local_unnamed_addr #5',
+                    'printf_buf': 'void @printf_buf(i8*, i32) local_unnamed_addr #5'}
+        self.assertEqual(set(declared), set(sdk.QUIET))
+        text = 'define void @f() {\n  call void (i32, i8*, i8*, ...) @log_print(i32 1, i8* null, i8* null)\n  ret void\n}\n'
+        text += ''.join(f'declare {d}\n' for d in declared.values())
+        out = sdk.quiet(text)
+        self.assertNotIn('declare ', out)
+        self.assertIn('define internal i32 @printf(i8* nocapture readonly, ...) {\n  ret i32 0\n}\n', out)
+        self.assertIn('define internal void @log_print(i32, i8*, i8*, ...) {\n  ret void\n}\n', out)
+        self.assertIn('@log_print(i32 1, i8* null, i8* null)', out)            # the call stays for the compiler to drop
+        with self.assertRaises(SystemExit):
+            sdk.quiet(text.replace('declare void @put_buf(i8*, i32) local_unnamed_addr #5\n', ''))
+
     def test_the_committed_patch_names_no_build_folder(self):
         text = (ROOT / sdk.SDK_DIR / 'runtime.patch').read_text(encoding='utf-8')
         self.assertTrue(text.startswith('--- selected.ll\n+++ compiled.ll\n'))
