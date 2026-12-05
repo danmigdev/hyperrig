@@ -309,13 +309,11 @@ computer records, and while it plays, it takes a little of the room for blocks.
 The pedal as a Bluetooth speaker for a phone: the music the phone plays comes out of the pedal, beside its own sound, to play
 along with a song or a backing track without a cable. Nothing has to be turned on in the editor.
 
-It needs the firmware **HyperRig with Bluetooth audio**, which the program offers beside **HyperRig** when it installs or
-updates the pedal. The music over Bluetooth takes some of the pedal's memory: with that firmware a heavy preset may not fit
-whole (a delay beside a cab IR and a capture), and then the block that does not fit is left out; loading a capture or a cab
-IR, or saving a preset, can be refused when the memory is used up.
-If you do not play along with a phone, choose **HyperRig**: it has all of the memory, and everything else, the editor over
-Bluetooth and Bluetooth MIDI included. To change, start the program with the pedal connected and choose **Change firmware**:
-your presets, captures and IRs stay.
+Since 1.3.0 every HyperRig has it: there is one firmware, where 1.1.1 and 1.2.0 had one with Bluetooth audio and one
+without. Having it costs little while no music plays: on the pedal it was measured on, about 5 KB less free memory and
+about 1% more of the processor's time than the firmware without it. A very heavy preset may still not fit whole, and then
+the block that does not fit is left out; loading a capture or a cab IR, or saving a preset, can be refused when the memory
+is used up.
 
 1. Hold A and B on the pedal for three seconds. Its lights pulse blue for one minute.
 2. Within that minute, in the phone's Bluetooth settings, choose **HyperRig** and four characters with the headphones symbol,
@@ -407,8 +405,8 @@ undoes your changes. Closing still offers to save, discard or continue editing. 
 ## Processor speed
 
 The pedal's processor starts at its standard speed, 360 MHz. Most can run faster, and a faster processor has more time for
-every block of sound: more effects fit beside a capture, and with **HyperRig with Bluetooth audio** the music from a phone
-plays beside a capture and its effects, which the standard speed has no time for.
+every block of sound: more effects fit beside a capture, and the music from a phone over Bluetooth plays beside a capture
+and its effects, which the standard speed has no time for.
 
 In **Settings**, under **Maintenance**, **Processor speed** says the speed the pedal runs at. **Test this pedal…** makes the
 pedal try three faster speeds (372, 384 and 396 MHz), about 15 seconds each, with the sound of the preset that is loaded.
@@ -530,13 +528,12 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
 ## Limits
 
 - Windows only. The program is not signed.
-- **Two firmwares.** With Bluetooth audio the pedal has about 73 KB of free memory beside a capture (about 14 KB on 1.1.1,
-  about 4 KB on 1.1.0): in the presets tried there, the cab IRs, Ambience and a vibrato got their memory, and a delay beside a
-  cab IR did not, where with HyperRig it does; uploads and saving can be refused ([Bluetooth audio](#bluetooth-audio)). On
-  one pedal, an update from 1.1.0 kept the firmware with Bluetooth audio, **Change firmware** went to HyperRig and back
-  again with the presets kept each time, and three presets with captures, IRs and delays were imported on HyperRig. The
-  first update to 1.2.0 went once through the original from HyperRig 1.1.1, widened the partition and kept the presets;
-  **Change firmware** to Bluetooth audio and back kept them as well.
+- **One firmware since 1.3.0.** 1.1.1 and 1.2.0 had two, with and without Bluetooth audio, because the one with it had much
+  less memory (about 73 KB free beside a capture on 1.2.0, about 14 KB on 1.1.1). On one pedal at 396 MHz, with no music
+  playing, the two builds of 1.3.0 were read on the same four presets: the one with Bluetooth audio had 4,960 bytes less
+  free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and
+  Ambience whole. That pedal went from one to the other and back with its presets kept each time. Not tried: the update
+  to 1.3.0 from each firmware of 1.2.0 with the released program.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.

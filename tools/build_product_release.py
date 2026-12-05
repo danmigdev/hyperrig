@@ -8,7 +8,9 @@ firmware/ultrarig/mini/product/VERSION must be the version that is asked for.
 
 A lock with "bluetooth" ships two firmwares to choose from in the installer: the product build of tools/build_hyperrig_mini_image.py
 (firmware/) and the firmware with Bluetooth audio of tools/build_mini_bt_image.py, which builds the Bluetooth parts from the SDK's
-libraries (firmware-bt/); each is built twice. Without it the product build alone. A lock with "firmware" ships a sealed
+libraries (firmware-bt/); each is built twice. With "one_firmware" in it (since 1.3.0) the firmware with Bluetooth audio is the
+release's only firmware (firmware/), built twice, and the product build without the Bluetooth parts is built once and not shipped.
+Without "bluetooth" the product build alone. A lock with "firmware" ships a sealed
 firmware (release/mini-firmware.lock.json, made and checked by tools/seal_mini_firmware.py), built outside the repository and pinned
 by its SHA-256 and by that of each of its files: 1.1.0 was released so, before its Bluetooth parts were in the repository. The
 firmware of the commit is then still built twice and compared, but what goes into the program and the archives is the sealed one.
@@ -259,10 +261,17 @@ def parts(version, output):
     lock = json.loads(LOCK.read_bytes())
     sealed = lock.get('firmware')
     bluetooth = 'bluetooth' in lock and not sealed
+    one = bluetooth and lock['bluetooth'].get('one_firmware') is True   # the firmware with Bluetooth audio is the release's only firmware
     built = 'firmware-of-the-commit' if sealed else 'firmware'          # with a sealed firmware the commit's own is built and compared, not shipped
-    for name in (built, built + '-again'):
-        tool('build_hyperrig_mini_image', '--output', f'{rel}/{name}', '--product')
-    if bluetooth:
+    if one:
+        for name in (built, built + '-again'):
+            tool('build_mini_bt_image', '--output', f'{rel}/{name}')
+        # The tree's product build without the Bluetooth parts is not shipped any more; it is built once, so that it stays buildable.
+        tool('build_hyperrig_mini_image', '--output', f'{rel}/firmware-without-bluetooth', '--product')
+    else:
+        for name in (built, built + '-again'):
+            tool('build_hyperrig_mini_image', '--output', f'{rel}/{name}', '--product')
+    if bluetooth and not one:
         for name in ('firmware-bt', 'firmware-bt-again'):
             tool('build_mini_bt_image', '--output', f'{rel}/{name}')
     tool('build_hyperrig_mini_image', '--output', f'{rel}/v4', '--expect', V4_AREA)
@@ -270,7 +279,20 @@ def parts(version, output):
     require(image == again, 'the firmware is not the same when it is built again')
     require(record['product']['version'] == version, 'the firmware is another version')
     more_bt = {}
-    if bluetooth:
+    if one:
+        require(record.get('bluetooth_audio') is True, 'the firmware is not the one with Bluetooth audio')
+        plain = area_of(out / 'firmware-without-bluetooth')[1]
+        more_bt = {'one_firmware': True, 'firmware_without_bluetooth_of_the_commit': {'area_sha256': plain['area_sha256'],
+                                                                                  'build_id': plain['product']['build_id'], 'shipped': False}}
+        shutil.rmtree(out / 'firmware-without-bluetooth')
+        for path in sorted((out / built).rglob('*'), reverse=True):      # what the checks, the editor and the archives take; the build's work goes
+            name = path.relative_to(out / built).as_posix()
+            if path.is_file() and name not in FIRMWARE_FILES:
+                path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+        require(all((out / built / name).is_file() for name in FIRMWARE_FILES), 'the firmware build left out a file')
+    if bluetooth and not one:
         (bt_image, bt_record), (bt_again, _) = area_of(out / 'firmware-bt'), area_of(out / 'firmware-bt-again')
         require(bt_image == bt_again, 'the firmware with Bluetooth audio is not the same when it is built again')
         require(bt_record['product']['version'] == version and bt_record.get('bluetooth_audio') is True, 'the firmware with Bluetooth audio is another one')
@@ -292,12 +314,12 @@ def parts(version, output):
     tool('build_mini_stage', '--output', f'{rel}/loader-again')
     loader = json.loads((out / 'loader/report.json').read_bytes())
     require(loader['package_sha256'] == json.loads((out / 'loader-again/report.json').read_bytes())['package_sha256'], 'the loader is not the same when it is built again')
-    tool('build_mini_dev_editor', '--output', f'{rel}/editor', '--area', f'{rel}/firmware', *(['--also', f'{rel}/firmware-bt'] if bluetooth else []))
-    for name in (built + '-again', 'loader-again', 'v4', *([built] if sealed else []), *(['firmware-bt-again'] if bluetooth else [])):
+    tool('build_mini_dev_editor', '--output', f'{rel}/editor', '--area', f'{rel}/firmware', *(['--also', f'{rel}/firmware-bt'] if bluetooth and not one else []))
+    for name in (built + '-again', 'loader-again', 'v4', *([built] if sealed else []), *(['firmware-bt-again'] if bluetooth and not one else [])):
         shutil.rmtree(out / name)
     about = {'schema': 1, 'kind': 'hyperrig-release-parts', 'version': version, 'commit': commit, 'firmware': record['product'], 'area_sha256': record['area_sha256'],
              'loader': loader['build'], 'loader_package_sha256': loader['package_sha256'],
-             'built_twice': ['firmware of the commit' if sealed else 'firmware', *(['firmware with Bluetooth audio'] if bluetooth else []), 'loader'],
+             'built_twice': ['firmware of the commit' if sealed else 'firmware', *(['firmware with Bluetooth audio'] if bluetooth and not one else []), 'loader'],
              'v4_area_without_the_option': V4_AREA,
              'inputs': lock, 'device_io': False, **more, **more_bt}
     (out / 'parts.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
@@ -405,6 +427,7 @@ def finish(version, parts_dir, output, key=None):
     archive(out / f'HyperRig-{version}-Windows-x64.zip', program)
     inner = made / 'editor/editor'
     how = ('its record: checksums and addresses (built outside the repository, sealed)' if about.get('firmware_sealed')
+           else "how it was built: sources, the SDK's libraries, tools, addresses" if about.get('one_firmware')
            else 'how it was built: sources, tools, addresses')
     bt_lines = (f'firmware-bt/hyperrig-mini.app-area.bin  the same with Bluetooth audio, 0x4000 to 0x{0x4000 + len(bt_image):x}: less memory for effects\n'
                 'firmware-bt/build-manifest.json       how it was built: sources, the SDK\'s libraries, tools, addresses\n') if with_bt else ''

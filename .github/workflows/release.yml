@@ -138,9 +138,9 @@ jobs:
           retention-days: 30
 
   checks:
-    # Every check of docs/RELEASE_BUILD.md that runs on Ubuntu, on the parts this run built: the firmware's in the simulator, on
-    # both firmwares (on the one with Bluetooth audio the rows that tools/run_checks.py names for it are excused there, and only
-    # those), the loader's and the tests; each firmware's in five shards of about the same time, two at a time (the runners have
+    # Every check of docs/RELEASE_BUILD.md that runs on Ubuntu, on the parts this run built: the firmware's in the simulator (it is
+    # the one with Bluetooth audio since 1.3.0: the rows that tools/run_checks.py names for it are excused, and only those), the
+    # loader's and the tests; in five shards of about the same time, two at a time (the runners have
     # four processors, but with four checks at a time each ran half as fast: no more done). Each shard keeps its passes in
     # build/check-cache between runs; the memo of file hashes is not kept, so every input is hashed again. The draft waits for
     # them. No device, no key.
@@ -150,15 +150,12 @@ jobs:
     strategy:
       fail-fast: false                # every shard runs to its end and keeps its passes, also when another fails
       matrix:
-        firmware: [standard, bluetooth]
+        firmware: [hyperrig]
         shard: [1, 2, 3, 4, 5]
         include:
-          - firmware: standard
+          - firmware: hyperrig
             folder: firmware
             only: "'fw:*' stage_target installer pytest"
-          - firmware: bluetooth
-            folder: firmware-bt
-            only: "'fw:*'"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,7 +308,7 @@ jobs:
           HYPERRIG_CHECK_SLOW: '2'          # a runner is slower than a desk: the checks' waits are longer, their results the same
         run: |
           if [ -n "$TONE3000_PUBLISHABLE_KEY" ]; then printf '%s\n' "$TONE3000_PUBLISHABLE_KEY" > build/tone3000-key.txt; fi
-          python -B tools/run_checks.py --firmware build/release-parts/firmware --firmware-bt build/release-parts/firmware-bt \
+          python -B tools/run_checks.py --firmware build/release-parts/firmware \
             --editor build/release-parts/editor --loader build/release-parts/loader --tone3000-key build/tone3000-key.txt --only desktop_editor desktop_installer
       - name: Keep the passes for the next run
         if: always()

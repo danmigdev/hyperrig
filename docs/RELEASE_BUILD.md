@@ -28,7 +28,12 @@ version that is not the one in
 | `provenance.json` | The commit, the inputs, the checksums of the firmware, the loader and the archives |
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
 
-From 1.1.1 a release has two firmwares, and the installer asks which to put on the pedal: HyperRig, the
+From 1.3.0 a release has one firmware again, the one with Bluetooth audio (`firmware/`, `image.bin`):
+`release/product.lock.json` says `one_firmware` in its `bluetooth` entry, `parts` builds it twice with
+`tools/build_mini_bt_image.py`, and builds the product build without the Bluetooth parts once, to keep it
+buildable, without shipping it.
+
+In 1.1.1 and 1.2.0 a release had two firmwares, and the installer asked which to put on the pedal: HyperRig, the
 product build (`firmware/` in the parts and in the firmware archive, `image.bin` in the program), and HyperRig
 with Bluetooth audio (`firmware-bt/`, `image-bt.bin`). The program's `installer/firmware/firmware.json` lists them
 as `variants`, each with its build, its checksum and what it means for the person; the editor takes either as its

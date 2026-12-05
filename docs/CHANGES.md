@@ -6,6 +6,11 @@ stay ([installation guide](../INSTALLATION.md#update)).
 
 ## 1.3.0
 
+- **One HyperRig.** 1.1.1 and 1.2.0 came as two firmwares, with and without Bluetooth audio, because the music's parts
+  took much of the pedal's memory. They no longer do: with no music playing, the firmware with Bluetooth audio now has
+  about 5 KB less free memory and takes about 1% more of the processor's time than the one without, on the pedal it was
+  measured on. So there is one firmware again, the program no longer asks which, and a pedal with either firmware of 1.2.0
+  updates to it with its presets, captures and IRs kept.
 - **Music from a phone beside a capture.** With HyperRig with Bluetooth audio the music broke up when a capture was running:
   the first of the pedal's two processor cores, which makes the sound, was full, and the music's decoding ran on it too. The
   decoding now runs on the second core, in the time between that core's own work for the capture; mixing the music into the

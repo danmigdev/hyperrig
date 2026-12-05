@@ -49,8 +49,12 @@ class Release(unittest.TestCase):
             self.assertTrue((ROOT / lock['bluetooth']['sdk_lock']).is_file() and (ROOT / lock['bluetooth']['builder']).is_file())
             workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
             self.assertEqual(workflow.count('--no-firmware'), 4)    # only the job parts fetches the libraries and builds it
-            # the firmware checks run on both firmwares, in the shards of the job checks; the draft waits for every check
-            self.assertIn("- firmware: bluetooth\n            folder: firmware-bt\n            only: \"'fw:*'\"", workflow)
+            # the firmware checks run in the shards of the job checks, on each firmware of the release; the draft waits for every check
+            if lock['bluetooth'].get('one_firmware') is True:   # since 1.3.0: the firmware with Bluetooth audio is the only one
+                self.assertIn("- firmware: hyperrig\n            folder: firmware\n            only: \"'fw:*' stage_target installer pytest\"", workflow)
+                self.assertNotIn('firmware-bt', workflow)
+            else:
+                self.assertIn("- firmware: bluetooth\n            folder: firmware-bt\n            only: \"'fw:*'\"", workflow)
             self.assertIn('--firmware build/release-parts/${{ matrix.folder }}', workflow)
             self.assertIn('needs: [program, checks, checks-pages, checks-program]', workflow)
 

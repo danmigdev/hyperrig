@@ -27,10 +27,7 @@ computer, not to a hub**, and switch it on.
 
 1. Press **Install HyperRig on a pedal** in the bar, or the gear, **Firmware**, **Install,
    update or restore**. The program says which firmware the pedal has.
-2. Choose which HyperRig: **HyperRig**, with all of the pedal's memory for captures, cab IRs and effects, or
-   **HyperRig with Bluetooth audio**, which also plays a phone's music but leaves much less memory: heavy presets may
-   not fit there ([manual](docs/MANUAL.md#bluetooth-audio)). You can change later.
-3. Press **Install HyperRig**. It first saves the whole pedal on your computer and checks the
+2. Press **Install HyperRig**. It first saves the whole pedal on your computer and checks the
    copy, then writes HyperRig and checks every byte.
 4. It takes about two minutes. **Leave the cable and the power alone.**
 5. **Open the editor**, and play. On a pedal with no HyperRig presets yet, it first adds three to start
@@ -46,8 +43,8 @@ are only for this pedal. Do not send them to anyone.
 
 Start a newer HyperRig program and connect the pedal. It says **Update your pedal?**; press
 **Update now**, then **Update HyperRig**. Your presets stay. Until then the editor only looks.
-The update keeps the firmware you have, with or without Bluetooth audio; choose the other on the same screen if you
-want it. A pedal that is up to date can change with **Change firmware**.
+Since 1.3.0 there is one HyperRig, which also plays a phone's music over Bluetooth: a pedal with either firmware of an
+earlier version updates to it.
 
 The first update to 1.2.0 takes longer than usual, up to about five minutes: the program gives the pedal a new loader, which
 widens the part of the flash HyperRig may use, and for that the original firmware comes back for a moment. Your

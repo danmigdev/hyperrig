@@ -507,8 +507,7 @@ async function hrPutPreset(pre, n, ctx, note, on) {
   for (const x of [...plan.warn, ...res.warn]) note(T(x.k, { ...x, why: x.why ? T(x.why) : "" }));
 }
 /* What to do when the pedal has no memory left, the same wherever it is said. */
-const HR_MEM_WAY = "A capture, a cab IR, a delay and a reverb together may not fit: take out a block that needs memory. " +
-  "HyperRig with Bluetooth audio has much less memory than HyperRig; to change, open Firmware and choose Change firmware.";
+const HR_MEM_WAY = "A capture, a cab IR, a delay and a reverb together may not fit: take out a block that needs memory.";
 async function hrImportAll(r) {
   if (pioBusy) return false;
   try { const p = await readPlist(); if (!p.ok) throw new Error(p.why || "no answer"); plist = p.list; plistHave = true; } catch (e) { toast("Couldn't read the presets of the pedal. Try again.", "err"); return false; }

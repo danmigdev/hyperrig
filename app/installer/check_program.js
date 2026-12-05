@@ -283,8 +283,10 @@ function stockFlash(unit) {
     steps.copy = copies[0];
     await run.press("home");
     await run.until("!!document.querySelector('#actions button[data-act=restore]')", "restoring is offered");
-    /* the program carries two firmwares, so Change firmware sits beside Open the editor */
-    assert.deepEqual((await run.state()).actions, ["editor", "install", "restore"]);
+    /* a program that carries several firmwares has Change firmware beside Open the editor; one that carries one has nothing to change */
+    const several = Array.isArray(about.variants) && about.variants.length > 1;
+    assert.deepEqual((await run.state()).actions, several ? ["editor", "install", "restore"] : ["editor", "restore"]);
+    steps["firmwares to choose from"] = several ? about.variants.length : 1;
     await run.press("restore");
     await run.answer();
     await run.title("The original is back", 120);
