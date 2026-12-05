@@ -65,6 +65,11 @@ source of the build and the SDK's lock. Up to commit `9ec7bae` the build gave th
 apart from the build id it says and the checksums over it. Since then the SDK's log and print functions are made empty
 in the linked IR, so their calls and texts are left out, the Classic link's send pool is 2,048 bytes instead of 6,144,
 and the Bluetooth parts are linked without debugging information: about 10.8 KB more of the heap for the pedal.
+From 1.2.0 all of the Bluetooth parts' code and constants run from flash, as the SDK lays them out for a chip without
+SDRAM, and only their data is in RAM: about 58.7 KB more of the heap. The area of this firmware may fill the application
+partition widened up to `0xB5000` (`widened_partition_bytes` in `firmware/ultrarig/mini/area.json`); on a pedal, the
+installer widens the partition once with loader 023 ([the installer](INSTALLER.md#the-widened-partition-since-120)) and
+checks that what the firmware uses fits it.
 
 The battery runs on it with `--firmware` (the workflow's job `checks`, in its shards for this firmware); without `--firmware` the battery
 builds and checks the product firmware. The checks model the application of the product build without Bluetooth audio, and a few

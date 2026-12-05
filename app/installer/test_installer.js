@@ -488,8 +488,10 @@ test("desktop expansion records both phases and restores the original backup", a
   assert.deepEqual(await installer.carryOut("install", loader, hello), { expansionUnit: "one-pedal" });
   assert.equal(note.expansion.phase, "payload");
   assert.deepEqual(phases[0], { end: from, note: "directory", sectors: [F.APP] });
-  await assert.rejects(() => installer.carryOut("install", loader, hello, "another-pedal"), { kind: "backup" });
-  await installer.carryOut("install", loader, hello, "one-pedal");
+  assert.ok(flash.subarray(F.APP, F.APP + F.SECTOR).every(b => b === 255), "the directory step leaves the header blank");
+  const blank = { ...hello, application: false };
+  await assert.rejects(() => installer.carryOut("install", loader, blank, "another-pedal"), { kind: "backup" });
+  await installer.carryOut("install", loader, blank, "one-pedal");
   assert.equal(phases[1].end, to);
   assert.ok(phases[1].sectors.some(at => at >= from));
   assert.equal(note.expansion.backup, "original-stock.bin");
@@ -579,7 +581,7 @@ if (ENGINE && assets) {
     assert.equal(pedal.mode, "stock");
   });
 
-  test("an explicit expansion reopens the loader after the stock app boots", async () => {
+  test("an explicit expansion: the header made blank, the stored loader writes HyperRig with the widened partitions", async () => {
     const before = stockFlash(), end = 0xa0000;
     before.fill(255, 0x95000, end);
     const pedal = await pedalWith(before), computer = new Computer();
@@ -591,7 +593,7 @@ if (ENGINE && assets) {
     assert.equal(run.last().screen, "done", run.lines.join("\n"));
     const reset = pedal.log.indexOf("leave 3");
     assert.ok(reset >= 0);
-    assert.deepEqual(pedal.log.slice(reset + 1).filter(mode => mode === "stock" || mode === "loader"), ["stock", "loader"]);
+    assert.deepEqual(pedal.log.slice(reset + 1).filter(mode => mode === "stock" || mode === "loader"), ["loader"], "the original does not start with the widened partitions");
     const migrated = await pedal.flash();
     assert.equal(F.describe(migrated).layout.vm, end);
     const withLoader = before.slice();
@@ -604,7 +606,7 @@ if (ENGINE && assets) {
     assert.equal(again.last().title, "The original is back", again.lines.join("\n"));
     assert.ok(W.same(await pedal.flash(), withLoader));
 
-    for (const [session, operation, phase] of [[1, 3, "directory"], [2, 200, "payload"]]) {
+    for (const [session, operation, phase] of [[1, 1, "directory"], [2, 200, "payload"]]) {
       const interrupted = await pedalWith(before, { cutIn: [session, operation] });
       const sameComputer = new Computer();
       const firstTry = await installed(sameComputer, interrupted, { own });

@@ -49,6 +49,11 @@ Start a newer HyperRig program and connect the pedal. It says **Update your peda
 The update keeps the firmware you have, with or without Bluetooth audio; choose the other on the same screen if you
 want it. A pedal that is up to date can change with **Change firmware**.
 
+The first update to 1.2.0 takes about five minutes instead of two: the program gives the pedal a new loader, which
+widens the part of the flash HyperRig may use, and for that the original firmware comes back for a moment. Your
+presets, captures and IRs stay. It needs the copy of the original firmware that was saved on the computer HyperRig was
+installed with: use that computer. Later updates are plain ones.
+
 From 0.7.0 on, 11A and 11B keep HyperRig's own settings, and there are ten banks. Presets that were
 there move into the first free slots the first time you press **Save to pedal**, with their names and
 scenes; nothing is written over.

@@ -53,6 +53,28 @@ stopped, in whichever loader the pedal is. If it stops while the original is on 
 original does not take the new loader, the program says so: Install HyperRig, then or after starting the
 program again, goes on, and the presets come back with it. Later updates are plain ones.
 
+## The widened partition, since 1.2.0
+
+The pedal's VM partition runs from `0x95000` to `0xBE000`, but the original keeps its settings in its
+last 8 KB and stores the loader of an update just below them; the rest of it stays empty. From 1.2.0
+the application partition is widened once into that empty part, up to the first sector of the VM
+partition that holds anything: on the one pedal seen, the stored loader at `0xB5000`, 128 KB more than
+011's partition. The firmware with Bluetooth audio runs all of its Bluetooth code from
+there instead of from the pedal's memory; the rest is room for later releases.
+
+Only the directory at the head of the application changes: its VM record starts where the widened
+partition ends, and its PRCT record ends there. The VM's settings, the stored loader with its update
+record (the way back), the radio data and the user area stay where they are. Loader 023 writes up to
+that end, never above `0xBC000`, and only with the way back above it; loader 022, which every HyperRig
+from 0.6.0 to 1.1.1 has, stops at `0xA0000`. So the first update to 1.2.0 goes once through the
+original, as above, for loader 023; then the new loader widens the partition from the original and
+installs HyperRig with the presets, captures and IRs of the copy made before. From the original, an
+installation widens the partition first. It needs the copy of the original on this computer; without
+it the program says so and changes nothing. Restoring the original puts its partitions back, also from
+a computer that has the copy of the original but no note of the widening.
+
+This is so in the simulator, power cuts at each step included.
+
 If the cable or the power goes, the program finds the pedal again by its own numbers and offers to
 finish. A note beside the copies says which job it was. This is so in the simulator; it was not tried
 on a pedal, and nothing is promised for it.

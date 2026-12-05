@@ -217,7 +217,7 @@
       }
       if (result && result.expansionUnit) {
         await this.gone(id);
-        // A directory-only write leaves a bootable application. The reset can boot it.
+        // The header is blank now: the restart leads to the stored loader (an older program's directory-only write led to the original).
         const next = await this.appears(x => x.what === "loader" || x.what === "stock" || x.what === "hyperrig", this.times.loader);
         id = await this.enter(next, p);
         result = await this.inLoader(id, (loader, hello) => this.work("install", loader, hello, result.expansionUnit));
@@ -385,8 +385,11 @@
             if (!W.same(now.subarray(F.APP + F.SECTOR, expansion.expandedEnd),
                         original.subarray(F.APP + F.SECTOR, expansion.expandedEnd)))
               throw new Trouble("backup", "the original application changed during the directory update");
+            /* The header is made blank: the original does not start again with partitions it was not made for, and the
+             * restart leads to the stored loader, which writes HyperRig with the widened directory (a blank header says
+             * nothing, so the loader's bounds and the way back decide how far it writes). */
             const directory = now.slice();
-            directory.set(preparedHead, F.APP);
+            directory.fill(0xff, F.APP, F.APP + F.SECTOR);
             /* an update through the original keeps the copy of HyperRig it came with, for the presets */
             const going = job === "upgrade" && note && note.backup ? { job: "upgrade", backup: note.backup } : { job: "install", backup: expansion.backup };
             await this.writeAll(going.job, unit, loader, now, directory, expansion.originalEnd, is,
