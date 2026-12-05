@@ -8,6 +8,9 @@
  *   read only.
  * - PROBE CRAM FILL: a pattern written over those words and read back.
  * - PROBE CRAM CHECK: the pattern read again (after sound, flash reads, a flash write).
+ * - PROBE POOL: what the application sized the effects' pool from when it made it (main_task: the free heap, its largest
+ *   block, the reserve it kept, the pool's size, the 16 KB it holds meanwhile).
+ * - PROBE RESTART: the pedal restarts into the application, as after the power was off (no update request).
  * HyperRig code. Nothing here is a hardware test by itself: it reports what the pedal holds. */
 #include <stdint.h>
 
@@ -16,6 +19,10 @@ typedef int hyperrig_probe_file;                     /* a translation unit is ne
 #ifdef HYPERRIG_PROBE
 extern void bond_records_and_prints_print_b(const char *format, ...);
 extern uint8_t ultrarig_bss_start[], ultrarig_heap_end[];
+extern void L0203feb8(unsigned turns);                    /* waits, ten milliseconds a turn */
+void hyperrig_restart_with(const uint32_t *request);      /* restart.S; does not come back */
+
+uint32_t hyperrig_probe_pool[5];                          /* main_task writes them: free, largest, reserve, pool, the 16 KB */
 
 enum { CRAM_FROM = 0x01F28020u, CRAM_TO = 0x01F2F000u, RUN_WORDS = 16, MOST_LINES = 64 };
 
@@ -106,7 +113,19 @@ int hyperrig_probe_console(const char *rest)
             return 1;
         }
     }
-    bond_records_and_prints_print_b("ERR PROBE A5 | CRAM LOOK | CRAM FILL | CRAM CHECK\n");
+    if (same_word(rest, "POOL")) {
+        bond_records_and_prints_print_b("POOL free=%u largest=%u reserve=%u pool=%u held=%08x\n", (unsigned)hyperrig_probe_pool[0],
+                                        (unsigned)hyperrig_probe_pool[1], (unsigned)hyperrig_probe_pool[2],
+                                        (unsigned)hyperrig_probe_pool[3], (unsigned)hyperrig_probe_pool[4]);
+        return 1;
+    }
+    if (same_word(rest, "RESTART")) {
+        static const uint32_t none[20];
+        bond_records_and_prints_print_b("PROBE RESTART\n");
+        L0203feb8(10);                                    /* the answer leaves before the port closes */
+        hyperrig_restart_with(none);
+    }
+    bond_records_and_prints_print_b("ERR PROBE A5 | CRAM LOOK | CRAM FILL | CRAM CHECK | POOL | RESTART\n");
     return 1;
 }
 #endif

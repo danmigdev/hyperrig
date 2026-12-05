@@ -421,6 +421,13 @@ L02017fd4:
     r6 = r0
     call heap_access_heap_probe
     r4 = r0
+; HyperRig probe build: what the pool is sized from (mini/product/probe.c)
+.if HYPERRIG_PROBE
+    r1 = hyperrig_probe_pool
+    [r1+0] = r6
+    [r1+4] = r4
+    [r1+16] = r9
+.endif
     r0 = r6 - r4
     if (r6 <= r4) {
     r0 = 0
@@ -459,6 +466,22 @@ L02018038:
     if (r4 <= r7) {
     r6 = 0
     }
+; HyperRig MINI, product option: the pool keeps its size. The rule above follows what the heap holds at this moment, and a
+; block held only during the start (as at a clock above 360 MHz) made the pool 8 KiB smaller for good. This firmware's pool
+; is 64 KiB, as that rule gives at 360 MHz: taken whenever the largest block holds it with a page to spare.
+.if MINI_PRODUCT
+    r0 = 0x10000
+    if (r6 >= r0) goto hyperrig_pool_kept
+    r1 = r0 + 4096
+    if (r4 < r1) goto hyperrig_pool_kept
+    r6 = r0
+hyperrig_pool_kept:
+.endif
+.if HYPERRIG_PROBE
+    r1 = hyperrig_probe_pool
+    [r1+8] = r7
+    [r1+12] = r6
+.endif
     if (r6 < 32768) goto L02018064
     r0 = r6
     call L0203c15c  ; @call.xl
