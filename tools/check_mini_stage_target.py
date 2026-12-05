@@ -532,7 +532,8 @@ def main(argv=None):
     loader.enumerate()
     hello = loader.ask(0x01)[2]
     assert struct.unpack_from('<I', hello, 10)[0] == 0x856014 and hello[18] == 1
-    assert len(hello) == 51 and struct.unpack_from('<I', hello, 47)[0] == APP_END, 'a new loader says its window'
+    assert len(hello) == 55 and struct.unpack_from('<I', hello, 47)[0] == APP_END, 'a new loader says its window'
+    assert struct.unpack_from('<I', hello, 51)[0] == 0xBC000, 'and since 023 how wide it may become'
     order, results = loader.install(wide_now, wide_want, end=0x95000)
     assert all(r[0] == 0 for r in results) and results[-1][1] == 3 and bytes(loader.mem.nor.data) == bytes(wide_want), results
     assert {0x82000, 0x88000, 0x94000} <= set(order) and struct.unpack_from('<I', loader.ask(0x01)[2], 47)[0] == 0x95000
@@ -543,6 +544,26 @@ def main(argv=None):
     begin = struct.pack('<IIHBII', zlib.crc32(bytes(other)), 2, 3, 1, 0x214D5241, 0x95000)
     assert loader.ask(0x10, begin)[:2] == (2, 0) and not loader.mem.nor.erases and not loader.mem.nor.programs
     steps['wide'] = {'jedec': '0x856014', 'sectors': len(order), 'up_to': '0x95000', 'refused_on_a_009_directory': True}
+
+    # since 023: widened up to the stored loader (0xB7000 here), as the directory says; not over it
+    widest_now = bytearray(now)
+    directory(widest_now, 0xB7000)
+    widest_want = bytearray(widest_now)
+    for a in (APP + 300, 0x95000, 0xA0000, 0xB6FFF, 0xBF010):
+        widest_want[a] ^= 0x5A
+    loader = Loader(args.build, widest_now)
+    loader.mem.nor.app_end = 0xB7000
+    loader.enumerate()
+    order, results = loader.install(widest_now, widest_want, end=0xB7000)
+    assert all(r[0] == 0 for r in results) and bytes(loader.mem.nor.data) == bytes(widest_want), results
+    assert {0x95000, 0xA0000, 0xB6000} <= set(order) and struct.unpack_from('<I', loader.ask(0x01)[2], 47)[0] == 0xB7000
+    over = bytearray(widest_now)
+    directory(over, 0xB8000)
+    loader = Loader(args.build, over)
+    loader.enumerate()
+    begin = struct.pack('<IIHBII', zlib.crc32(bytes(over)), 2, 3, 1, 0x214D5241, 0xB8000)
+    assert loader.ask(0x10, begin)[:2] == (8, 0) and not loader.mem.nor.erases and not loader.mem.nor.programs
+    steps['widest'] = {'up_to': '0xB7000', 'refused_over_the_stored_loader': True}
 
     loader = Loader(args.build, now, jedec=0x856015)
     loader.enumerate()
