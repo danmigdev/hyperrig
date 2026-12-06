@@ -10,6 +10,10 @@ The pedal is a Bluetooth MIDI device: a wireless MIDI controller, or a MIDI app 
 
 Only a device that has paired is heard and told anything.
 
+::: note A pedal that started without Bluetooth
+Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds: the pedal restarts with Bluetooth. Devices it already knew find it again; for a new one, hold A and B for three seconds once more after that restart.
+:::
+
 ## Controllers that ask to pair each time
 
 Many controllers ask to pair each time they connect. The pedal remembers the last four controllers that paired within the minute, and lets them pair again by themselves; it keeps this with HyperRig's settings (on a pedal where those were never saved, **Save to pedal** keeps it).

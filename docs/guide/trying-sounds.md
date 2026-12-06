@@ -13,9 +13,9 @@ Trying plays a sound on the pedal before anything is saved: a preset from a file
 
 A bar at the top says what you are trying, whose it is and under which licence. **Previous** and **Next** go through the list.
 
-::: picture-to-be-made
-The bar at the top of the editor while a preset is tried: its name, whose it is and its licence, with Previous, Next, Quieter, Louder, Back and Keep.
-:::
+![Try 3 presets: the presets of the file with whose each is, and Try](images/try-list.png "What a file has, before it is tried: here the program's own presets to start with. Simulated pedal.")
+
+![The bar while a preset is tried: its name, 1 of 3, by HyperRig, not saved on the pedal, with Previous, Next, Quieter, Louder, Back to 1A and Keep](images/try-bar.png "A preset being tried, with a simulated pedal: the bar at the top, and the preset's chain under it. Nothing is heard in this picture.")
 
 ## Volume, Back and Keep
 

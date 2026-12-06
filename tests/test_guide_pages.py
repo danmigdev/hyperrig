@@ -28,6 +28,30 @@ class TheGuideOfTheRepository(unittest.TestCase):
         self.assertEqual(guide.check(self.files), [])
         self.assertEqual(self.report['pages'], len(self.pages))
 
+    def test_every_page_says_which_hyperrig_it_is_for(self):
+        product = (ROOT / 'firmware/ultrarig/mini/product/VERSION').read_text(encoding='utf-8').strip()
+        release = product.split('-')[0]                                                  # 1.3.0 of 1.3.0-dev.6
+        self.assertIn(f'For HyperRig {release}', self.nav['edition'])
+        self.assertTrue(self.nav['edition_short'].startswith(release))
+        for words in (self.nav['edition'], self.nav['edition_short']):
+            self.assertEqual('in development' in words, '-' in product, words)          # until the release, and not after it
+        for name, text in self.pages.items():
+            top = text[text.index('<header'):text.index('</header>')]
+            self.assertIn(f'<span class="edition-tag">{self.nav["edition_short"]}</span>', top, name)
+
+    def test_it_says_what_1_3_0_changed(self):
+        steps = self.pages['footswitches.html']
+        for words in ('Next bank', 'Previous bank', '2B from 1B', 'what plays is not loaded again', 'checked in the simulator only'):
+            self.assertIn(words, steps)
+        for page, words in (('usb-audio.html', 'Turn on and restart'), ('usb-audio.html', 'stays on through restarts'),
+                            ('bluetooth-editor.html', 'id="a-pedal-without-bluetooth"'), ('bluetooth-editor.html', 'holding A and B themselves was not tried yet'),
+                            ('pedal.html', 'restarts with it'), ('limits.html', '10 KB of memory'), ('processor-speed.html', 'passed as with it'),
+                            ('updating.html', 'Not tried: the same with the program of the release itself'),
+                            ('troubleshooting.html', 'id="nothing-reaches-the-pedal-over-bluetooth"'), ('midi-reference.html', 'a step does nothing')):
+            self.assertIn(words, self.pages[page], page)
+        for name, text in self.pages.items():
+            self.assertNotIn('1.6.0', text, name)                                        # the guide ships with 1.3.0
+
     def test_it_has_what_a_player_needs(self):
         for page in ('index', 'first-run', 'chains', 'scenes', 'footswitches', 'midi', 'midi-reference', 'stage-view', 'guitar-profiles', 'captures-and-irs',
                      'usb-audio', 'bluetooth-editor', 'bluetooth-midi', 'bluetooth-audio', 'processor-speed', 'troubleshooting', 'limits', 'recovery', 'platforms'):

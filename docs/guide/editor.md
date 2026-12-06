@@ -54,7 +54,7 @@ The gear at the top right opens six categories. Choose one instead of scrolling 
 |---|---|
 | Sound | Global EQ, input filters, output limiter, tails and smooth scene changes ([levels and global settings](levels.md)) |
 | Controls | Footswitches and lights, MIDI channels and message mapping ([footswitches](footswitches.md), [MIDI](midi.md)) |
-| Connections | USB audio, when the connected pedal supports it ([USB recording and playback](usb-audio.md)) |
+| Connections | USB audio, when the connected pedal supports it ([USB recording and playback](usb-audio.md)); over the cable, whether the pedal starts with Bluetooth ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)) |
 | Presets | Back up or restore the pedal; earlier versions of presets on this computer ([backups and copies](backup.md)) |
 | App & help | Keyboard shortcuts, the tour, support links and TONE3000 account options when available |
 | Maintenance | Firmware installation, update and restore in the desktop program; the processor's speed; audio-engine controls and diagnostics ([processor speed test](processor-speed.md)) |

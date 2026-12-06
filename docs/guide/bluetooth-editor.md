@@ -4,7 +4,7 @@ The program can edit the pedal over Bluetooth, without the cable, on a computer 
 
 ## Connect
 
-1. Turn Bluetooth on at the pedal: hold A and B for three seconds. Keep the pedal near the computer.
+1. Turn Bluetooth on at the pedal: hold A and B for three seconds. Keep the pedal near the computer. A pedal that [started without Bluetooth](#a-pedal-without-bluetooth) restarts with it.
 2. In the program, press **Connect via Bluetooth**. It is on the screen shown when nothing is connected, and in the menu of the connection, which also has **Connect via USB** to go back to the cable.
 3. The pedal shows as **HyperRig** and four characters; when there are several, the program asks which one.
 
@@ -53,11 +53,13 @@ While a [MIDI controller](bluetooth-midi.md) is connected over Bluetooth, the ed
 
 ## A pedal without Bluetooth
 
-A pedal that is only used on the cable can start without Bluetooth, and the memory Bluetooth takes then goes to the sound: on the pedal it was measured on, 16 KB more room for effects and 18 KB more free memory.
+Since 1.3.0 a pedal that is only used on the cable can start without Bluetooth, and the memory Bluetooth takes then goes to the sound. On the pedal it was measured on, that gave 34 KB: 16 KB more room for effects and 18 KB more free memory (a capture with a cab IR, a delay and Ambience left 47 KB free instead of 29 KB). The time a block of sound takes did not change on average; the longest blocks were 1 to 3% shorter.
 
 1. Connect the pedal with the USB cable and open the editor.
 2. In the settings, **Connections**, **Bluetooth**, **When the pedal starts**: **Off**, and answer **Turn off and restart**.
 3. The pedal restarts, which takes a few seconds and stops the sound meanwhile. The editor finds it again by itself.
+
+![The question before the pedal starts without Bluetooth: what stops reaching it, the memory it gives back, and how to have Bluetooth again](images/bluetooth-start-question.png "The question before Bluetooth is left out of the pedal's start, with a simulated pedal.")
 
 While it is off, nothing reaches the pedal over Bluetooth: not the editor or the [Android app](android.md), not a [MIDI controller](bluetooth-midi.md), not [music from a phone](bluetooth-audio.md).
 
@@ -68,5 +70,7 @@ Holding A and B for six seconds is something else: it turns the radio off at onc
 :::
 
 ::: tried
-Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. Starting without Bluetooth, and with it again, was tried on one pedal over the cable from the editor; holding A and B to bring it back was not tried on the switches themselves yet.
+Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
+
+A pedal without Bluetooth was tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with Bluetooth; holding A and B themselves was not tried yet. The test of the [processor speed](processor-speed.md) ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back.
 :::

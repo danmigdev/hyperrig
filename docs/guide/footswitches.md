@@ -38,6 +38,31 @@ In Custom, under the switches, A+B and B+C each have a tap and a hold (one secon
 
 Beside the preset's name, the editor marks a pedal that is bypassed or in live mode.
 
+### Bank steps for the pairs
+
+Since 1.3.0 the pairs alone can also be **Next bank** and **Previous bank**: the same place in the next bank or in the one before, 2B from 1B for example, around the ten banks. When no preset is in that place, nothing happens.
+
+To keep the banks on the pairs while the switches have actions of your own:
+
+1. Choose **Custom**.
+2. Under **Two switches together**, choose **Previous bank** for A+B and **Next bank** for B+C.
+3. Press **Save to pedal**.
+
+![Two switches together: A+B tap is the previous bank, B+C tap the next bank, B+C held the tuner](images/footswitches-pairs.png "The pairs in Custom, with their bank steps. Simulated pedal.")
+
+## Steps: the next and the previous preset or scene
+
+The next and the previous preset or scene, wherever they are chosen (a switch or a pair in Custom, the pairs of Stomp, A and C held in Scenes, the stage view, MIDI), go to another one that is there.
+
+- When there is no other, with one preset or with one scene, the step does nothing: what plays is not loaded again, and what you changed and did not save stays.
+- A preset or a scene that a switch of Custom or Scenes, or a MIDI message, chooses by its number is loaded as before, also when it plays already.
+
+Before 1.3.0 such a step came round to the one that played and loaded it again: the sound paused, and what was changed and not saved was gone.
+
+::: tried
+Steps and bank steps as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for two switches together) were checked in the simulator only: they were not tried on a pedal.
+:::
+
 ## On while held
 
 **On while held** is a choice for the hold of A, B or C: the block you choose, as for Toggle block, is on while the switch is held and off when you let go; a boost for a solo, for example. A block that was on already stays as it was. The tap of the switch stays what it was.

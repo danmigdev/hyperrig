@@ -13,11 +13,11 @@ The pedal is a sound card over the USB cable. What it plays goes to the computer
 2. In the settings, **Connections**, **USB audio**: **On**, and answer **Turn on and restart**.
 3. The pedal restarts, which takes a few seconds and stops the sound meanwhile, and comes back as a sound card too. The editor finds it again by itself.
 
-::: picture-to-be-made
-The settings, category Connections, with USB audio and its Off and On. The simulated pedal of the picture tool does not answer for USB audio yet, so the category is empty there.
-:::
+![The settings, category Connections: USB audio with Off and On, and under it Bluetooth, when the pedal starts, with Off and On](images/connections.png "The connections, with a simulated pedal. The simulated pedal has no USB audio: its section is drawn here as the editor shows it for a pedal that has it.")
 
 USB audio stays on through restarts until you choose **Off**. When a computer does not take the sound card, the pedal goes on without it until it is started again.
+
+The restart is new in 1.3.0, and it is what gives memory back: while USB audio is off, the pedal keeps the 10 KB of memory that USB audio needs for the sound instead.
 
 ## Record the pedal
 
@@ -33,7 +33,9 @@ USB audio stays on through restarts until you choose **Off**. When a computer do
 
 ## What it costs
 
-While it is turned on, USB audio keeps 10 KB of the pedal's memory; while a computer records, and while it plays, it also takes a little of the time for blocks ([CPU and memory limits](limits.md)). While it is off, that memory is with the sound: after **Off**, from the pedal's next start.
+While it is turned on, USB audio keeps 10 KB of the pedal's memory: on the pedal it was measured on, a capture with a cab IR, a delay and Ambience left 29 KB free with USB audio off and 19 KB with it on. While a computer records, and while it plays, it also takes a little of the room for blocks ([CPU and memory limits](limits.md)).
+
+While it is off, that memory is with the sound: after **Off**, from the pedal's next start.
 
 ## Without a cable
 

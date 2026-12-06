@@ -54,6 +54,8 @@ Switches, Bank and Scenes are in one row at most: choosing one for a row that th
 
 **As at first** brings back the switches above and the bank below.
 
+A tile for the next or the previous preset or scene goes to another one that is there. With one preset, or one scene, it does nothing: what plays is not loaded again ([steps](footswitches.md#steps-the-next-and-the-previous-preset-or-scene)).
+
 ## A setlist for a concert
 
 1. In **Rows**, choose **Setlist** for one row.

@@ -28,6 +28,8 @@ On a Windows computer the port shows as **Tank-M HyperRig**. No driver is needed
 | Controller 7 | Volume |
 | MIDI clock | Tempo |
 
+A step (the values 8 and 9 of the scene's controller, and the next and the previous preset or scene of your own messages) goes to another one that is there. With one preset, or one scene, it does nothing: what plays is not loaded again. A preset or a scene that a message names is loaded also when it plays already ([steps](footswitches.md#steps-the-next-and-the-previous-preset-or-scene)).
+
 ## Change the numbers, and give knobs to controllers
 
 **What the messages do…** changes the numbers, and gives up to four controllers a knob of a block each, as with an expression pedal: each turns one knob of the block at a place of the chain, from one end to the other of a range you set.
@@ -50,9 +52,7 @@ The actions: a scene, a preset, the next or the preset before, a scene step, tap
 
 A program change or a controller can ask for one value only (controller 20 at 3, for example).
 
-::: animation-to-be-made
-Learn in Your own messages: press Learn, a message arrives from the controller, the entry fills in. It needs a MIDI message sent to the editor, which the simulated pedal of the picture tool does not send yet.
-:::
+![Learn in three steps: an entry for the tuner, the entry listening with Press it, and the entry with the message that came: a controller on channel 6](images/midi-learn-steps.gif "Learn in three pictures, with a simulated pedal, which also stands for the controller here: before, listening, and the message learnt. No controller is played in these pictures.")
 
 ## Feedback: what the pedal sends back
 

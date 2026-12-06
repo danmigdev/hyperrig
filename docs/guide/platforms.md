@@ -17,6 +17,7 @@ Where HyperRig runs, where it does not, and how far each part was tried on a rea
 - **Level volumes**.
 - The [processor speed test](processor-speed.md).
 - [USB audio](usb-audio.md), and MIDI over USB.
+- Choosing whether the pedal [starts with Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth): the setting is the cable's.
 - The copies of your presets on the computer (earlier versions) are made while the pedal is connected by the cable.
 
 Apart from these, what the editor does over the cable it does over Bluetooth.
@@ -30,11 +31,15 @@ On one pedal the first update to 1.2.0 went once through the original firmware, 
 :::
 
 ::: tried One firmware, since 1.3.0
-On one pedal at 396 MHz, with no music playing, the two builds of 1.3.0 were read on the same four presets: the one with Bluetooth audio had 4,960 bytes less free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and Ambience whole. That pedal went from one to the other and back with its presets kept each time. Not tried: the update to 1.3.0 from each firmware of 1.2.0 with the released program.
+On one pedal at 396 MHz, with no music playing, the two builds of 1.3.0 were read on the same four presets: the one with Bluetooth audio had 4,960 bytes less free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and Ambience whole. That pedal went from one to the other and back with its presets kept each time. The update from each firmware of 1.2.0 was tried on that pedal with a program the release's builder made of a development version of 1.3.0: one question, about 35 seconds, and the presets, the settings and the processor's speed were as before. Not tried: the same with the program of the release itself, and on a pedal that still has an older HyperRig.
 :::
 
 ::: tried Processor speed
 Tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and the pedal played at 396 MHz through an evening of trials with captures, effects and music from a phone. Not tried: another pedal, a warm pedal on a stage, a long session, the test over a preset of every kind. A pedal that passes on the desk may not pass warm ([processor speed test](processor-speed.md)).
+:::
+
+::: tried A pedal without Bluetooth
+Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with Bluetooth; holding A and B themselves was not tried yet. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
 :::
 
 ::: tried Bluetooth
@@ -55,6 +60,7 @@ Tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and 
 - The second flash memory that some TANK-MINIs have (ID `0x856014`): it is known to the loader and the installer from 1.1.0, in simulation only. No such pedal was tried. A flash chip that they do not know is named with its ID, and nothing is written to it.
 - Finishing an interrupted installation on a real pedal: it holds in the simulator, power cuts at each step included.
 - Headphones, charging, very long sessions and a comparison with the original firmware by ear.
+- Steps and bank steps as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for two switches together): they were checked in the simulator only, not on a pedal ([footswitches](footswitches.md#steps-the-next-and-the-previous-preset-or-scene)).
 
 ## Differences from the original firmware
 

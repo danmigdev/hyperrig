@@ -43,8 +43,8 @@ Beside a capture, about 94 KB are for blocks.
 | The cab's Low cut and High cut | Some 3 % each while it is on |
 | The low cut and the gate of a guitar profile | A little, as the global EQ does; the offset none |
 | Tails that ring out | Each needs one of the 16 places, memory and time: with a preset that is nearly full they stop at once |
-| USB audio, while it is turned on | 10 KB of memory, and a little of the time for blocks while a computer records and while it plays |
-| Bluetooth, started with the pedal | About 34 KB of memory on the pedal it was measured on: 16 KB of the room for effects and 18 KB of free memory |
+| USB audio, while it is turned on | 10 KB of memory, and a little of the room for blocks while a computer records and while it plays |
+| Bluetooth, started with the pedal | 34 KB of memory on the pedal it was measured on: 16 KB of the room for effects and 18 KB of free memory (a capture with a cab IR, a delay and Ambience left 47 KB free without it instead of 29 KB). The time a block of sound takes did not change on average |
 | A device connected over Bluetooth | Less time for the blocks while it is connected |
 | Bluetooth audio, with no music playing | About 5 KB less free memory and about 1% more of the processor's time, on the pedal it was measured on |
 | Acoustic with 12 strings, each voice of the harmonizer | More of the pedal than 6 strings, or one voice |
@@ -57,6 +57,7 @@ Where there is no room for a band of the EQ the editor says so; a preset that is
 - **Out of time while a preset plays (CPU overload):** it lowers the oversampling of a block or switches one off by itself, and the editor says which. **Turn it on** in that message switches it on again.
 - **Over Bluetooth:** a heavy preset that fits over the cable may have a block eased or switched off, and the editor says which.
 - **Acoustic beside the amp:** there is room for 6 strings, not for 12: the pedal then lets the block go by.
+- **Bluetooth back on a pedal that started without it:** a preset made while Bluetooth was off can need the room it had then, and lose an effect when Bluetooth is back.
 
 ## Get more room
 

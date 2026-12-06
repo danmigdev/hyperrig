@@ -12,6 +12,10 @@ Since 1.3.0 every HyperRig has it: there is one firmware, where 1.1.1 and 1.2.0 
 
 A phone can only pair inside that minute.
 
+::: note A pedal that started without Bluetooth
+Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds: the pedal restarts with Bluetooth. Devices it already knew find it again; for a new one, hold A and B for three seconds once more after that restart.
+:::
+
 ## If the music breaks up
 
 Bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it: in a trial, music that broke up played correctly that way.
@@ -26,7 +30,7 @@ With a very heavy preset a slight drop in the music can still be heard from time
 
 ## What it costs when no music plays
 
-Having Bluetooth audio costs little while no music plays: on the pedal it was measured on, about 5 KB less free memory and about 1% more of the processor's time than the firmware without it. A very heavy preset may still not fit whole, and then the block that does not fit is left out; loading a capture or a cab IR, or saving a preset, can be refused when the memory is used up ([CPU and memory limits](limits.md)).
+Having Bluetooth audio costs little while no music plays: on the pedal it was measured on, about 5 KB less free memory and about 1% more of the processor's time than the firmware without it; a pedal that never uses Bluetooth can [start without it](bluetooth-editor.md#a-pedal-without-bluetooth) and have all of its memory. A very heavy preset may still not fit whole, and then the block that does not fit is left out; loading a capture or a cab IR, or saving a preset, can be refused when the memory is used up ([CPU and memory limits](limits.md)).
 
 ## What was tried, and what was not
 

@@ -42,4 +42,6 @@ Eight scenes always fit with up to eleven blocks; with more it depends on how ma
 - **Stage view:** a tile for each scene ([stage view](stage-view.md)).
 - **MIDI:** controller 20, with 0 to 7 for a scene, 8 for the next and 9 for the one before ([MIDI](midi.md)).
 
+A step to the next scene or to the one before goes to another scene that is there. In a preset with one scene it does nothing: the scene is not loaded again, and what you changed and did not save stays ([steps](footswitches.md#steps-the-next-and-the-previous-preset-or-scene)).
+
 **Smooth scene changes**, in the settings under **Sound**, makes the knobs move to the new scene; off, they jump.

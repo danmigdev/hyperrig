@@ -12,7 +12,7 @@ What the three footswitches and the wheel do when no computer is connected. This
 | A+B | The bank before |
 | B+C | The next bank |
 | B+C held one second | Tuner; a tap closes it |
-| A+B held three seconds | Bluetooth on, and for one minute a computer may unlock editing over Bluetooth (the lights pulse blue) |
+| A+B held three seconds | Bluetooth on, and for one minute a computer may unlock editing over Bluetooth (the lights pulse blue). A pedal that [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) restarts with it |
 | A+B held six seconds | Bluetooth off |
 | The wheel | Volume; in the editor it can be switched off |
 
@@ -30,7 +30,7 @@ In the original firmware the pedal switches itself off three minutes after the b
 
 ## Bluetooth from the pedal
 
-Holding A and B for three seconds turns Bluetooth on and opens one minute in which a device may pair or be let in: a computer for [the editor](bluetooth-editor.md), a [MIDI controller](bluetooth-midi.md), or a phone for [its music](bluetooth-audio.md). Holding them for six seconds turns Bluetooth off.
+Holding A and B for three seconds turns Bluetooth on and opens one minute in which a device may pair or be let in: a computer for [the editor](bluetooth-editor.md), a [MIDI controller](bluetooth-midi.md), or a phone for [its music](bluetooth-audio.md). Holding them for six seconds turns Bluetooth off: the radio at once, without a restart, and the memory it takes stays taken.
 
 A pedal that was [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound, restarts with Bluetooth when A and B are held for three seconds.
 

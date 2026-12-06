@@ -23,7 +23,7 @@ No telemetry, no donations, no automatic reports.
 
 - The program sends nothing over the network, except to TONE3000 when you open **Browse TONE3000**, and to Patchstorage when you open **Browse Patchstorage**.
 - Reporting an issue opens GitHub, where you look at it and send it yourself.
-- This guide is plain pages: it loads nothing from elsewhere, sets no cookies and counts no visits. Its search runs in your browser.
+- This guide is plain pages: they load nothing from elsewhere, set no cookies and have no counter in them. Its search runs in your browser. From 1.3.0 on, each release has the guide as `HyperRig-<version>-guide.zip`, to be read without a network.
 
 ## Support
 

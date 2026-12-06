@@ -39,4 +39,6 @@ Processor speed was tried on one pedal: its test passed 372, 384 and 396 MHz eve
 **Not tried:** another pedal, a warm pedal on a stage, a long session, the test over a preset of every kind. A pedal that passes on the desk may not pass warm.
 
 On that pedal, after stops that were forced at the faster speed, it started again at the standard speed for that session, kept what its test had found, and went back to the faster speed at its next normal start.
+
+The test also ran on that pedal [without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) and passed as with it.
 :::
