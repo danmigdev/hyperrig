@@ -93,7 +93,7 @@ class TheGuideOfTheRepository(unittest.TestCase):
                             ('bluetooth-editor.html', 'id="a-pedal-without-bluetooth"'), ('bluetooth-editor.html', 'for three seconds and let go'),
                             ('bluetooth-editor.html', 'waits until the switches are up'), ('bluetooth-editor.html', 'its lights pulsed blue, once'),
                             ('pedal.html', 'restarts with it'), ('limits.html', '10 KB of memory'), ('processor-speed.html', 'passed as with it'),
-                            ('updating.html', 'Not tried: the same with the program of the release itself'),
+                            ('updating.html', 'Not tried: the update from 1.2.0 with the program of the release itself'),
                             ('troubleshooting.html', 'id="nothing-reaches-the-pedal-over-bluetooth"'), ('midi-reference.html', 'a step does nothing')):
             self.assertIn(words, self.pages[page], page)
         for name, text in self.pages.items():
