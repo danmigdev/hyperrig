@@ -24,6 +24,9 @@ extern uint32_t hr_audio_probe_hist[12];
  * times were over 1,900,000 ticks (about 30 ms, what the output's queue holds), and when the last came. A gap here with
  * an underrun is the link's; an underrun without one is the pedal's. */
 extern uint32_t hr_audio_probe_gap[3];
+/* [2] the longest time between two runs of the timer work below while a stream is on, which is how long the task that moves
+ * the packets was kept from the processor; [4] when it last ran, 0 before the first run of a stream. */
+extern uint32_t hr_audio_probe_more[5];
 #define PROBE_NOW() (*(volatile uint32_t *)0x10704u)
 static inline __attribute__((always_inline)) void probe_took(uint32_t from)
 {
@@ -124,6 +127,9 @@ int hr_audio_owner_start(struct hr_audio_owner *o, const uint8_t codec[4])
     o->reset_waiting = 0;
     ++o->generation;
     o->running = 1;
+#ifdef HYPERRIG_PROBE
+    hr_audio_probe_more[4] = 0;
+#endif
     o->timer = hr_bt_resident_sys_timer_add((void *)(uintptr_t)o->generation, timer_work,
         HR_AUDIO_TIMER_MS);
     if (!o->timer) {
@@ -227,6 +233,13 @@ int hr_audio_owner_work(struct hr_audio_owner *o, uint32_t generation)
         ++o->stale;
         return leave(o, HR_AUDIO_STALE);
     }
+#ifdef HYPERRIG_PROBE
+    {
+        uint32_t now = PROBE_NOW(), gap = now - hr_audio_probe_more[4];
+        if (hr_audio_probe_more[4] && gap > hr_audio_probe_more[2]) hr_audio_probe_more[2] = gap;
+        hr_audio_probe_more[4] = now ? now : 1u;
+    }
+#endif
     if (output_ready) {
         result = output_ready();
         if (result) return leave(o, result);

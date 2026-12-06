@@ -128,6 +128,7 @@ int hr_audio_handoff_publish(struct hr_audio_handoff *h, uint32_t epoch,
 #ifdef HYPERRIG_PROBE                             /* a trial build that measures: see audio_owner.c */
 extern uint32_t hr_audio_probe_time[8];
 extern uint32_t hr_audio_probe_pcm[4];          /* the mixer's underruns, starts, frames queued and refusals, at the last half block */
+extern uint32_t hr_audio_probe_more[5];         /* [0] the fewest frames queued while it played, and 1; [1] half blocks with a stream on and nothing played */
 static inline __attribute__((always_inline)) int render(struct hr_audio_handoff *h, void *half, unsigned bytes);
 int hr_audio_handoff_render(struct hr_audio_handoff *h, void *half, unsigned bytes)
 {
@@ -172,6 +173,10 @@ int hr_audio_handoff_render(struct hr_audio_handoff *h, void *half, unsigned byt
     hr_audio_probe_pcm[1] = status.starts;
     hr_audio_probe_pcm[2] = status.queued_frames;
     hr_audio_probe_pcm[3] = status.backpressure;
+    if (h->enabled && !status.playing)
+        ++hr_audio_probe_more[1];
+    else if (h->enabled && (!hr_audio_probe_more[0] || status.queued_frames + 1u < hr_audio_probe_more[0]))
+        hr_audio_probe_more[0] = status.queued_frames + 1u;
 #endif
     n = h->enabled ? h->written - h->pcm.written : 0;
     if (n > HR_AUDIO_IRQ_PUSH_FRAMES) n = HR_AUDIO_IRQ_PUSH_FRAMES;

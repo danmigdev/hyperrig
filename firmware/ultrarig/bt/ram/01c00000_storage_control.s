@@ -19,6 +19,12 @@ storage_control_bus_enter:
     if (r1 != 0) goto L01c00030
     r1_r0 = 0
     call storage_platform_enter
+; HyperRig probe build: how long a flash transaction keeps interrupts masked and the other core stopped (mini/product/probe.c)
+.if MINI_PRODUCT
+.if HYPERRIG_PROBE
+    call hyperrig_probe_flash_in
+.endif
+.endif
 L01c00030:
     r0 = 1
     b[r5+66] = r0
@@ -487,6 +493,12 @@ L01c0041a:
     csync
     r0 = b[r0+17] (u)
     if (r0 != 0) goto L01c00436
+; HyperRig probe build: the end of the flash transaction, before interrupts and the other core come back (mini/product/probe.c)
+.if MINI_PRODUCT
+.if HYPERRIG_PROBE
+    call hyperrig_probe_flash_out
+.endif
+.endif
     call storage_platform_leave
 L01c00436:
     r0 = b[r4+67] (u)

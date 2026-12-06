@@ -69,6 +69,12 @@ int hr_audio_output_hook_restore(struct hr_audio_output_hook *h)
         else {
             *h->binding.context_slot = h;
             *h->binding.callback_slot = hr_audio_output_hook_callback;
+#ifdef HYPERRIG_PROBE                             /* a trial build that measures (firmware/ultrarig/mini/product/probe.c, PROBE MUSIC) */
+            {
+                extern uint32_t hr_audio_probe_more[5];     /* [3] how often the application's own callback was back and the hook was put in again */
+                ++hr_audio_probe_more[3];
+            }
+#endif
         }
     }
     hr_bt_resident_irq_local_enable();

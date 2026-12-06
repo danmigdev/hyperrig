@@ -128,6 +128,13 @@ L01c01fa0:
     r0 = r15
     }
     [sp+64] = r0
+; HyperRig probe build: the block of the input as the converter gave it, before a stroke is played in its place (mini/product/probe.c)
+.if MINI_PRODUCT
+.if HYPERRIG_PROBE
+    r0 = r9
+    call hyperrig_probe_input
+.endif
+.endif
     r0 = b[r8+18] (u)
     if (r0 != 0) goto L01c02c80
 L01c01fd6:
@@ -1275,6 +1282,12 @@ L01c02b5a:
 ; HyperRig MINI, product option: the block just made, for the USB microphone (mini/product/uac.c).
 .if MINI_PRODUCT
     call hyperrig_uac_block
+.endif
+; HyperRig probe build: the block just made, as it leaves the output stage (mini/product/probe.c)
+.if MINI_PRODUCT
+.if HYPERRIG_PROBE
+    call hyperrig_probe_block
+.endif
 .endif
     r0 = r8 + 384
     [r0+0] += 1  ; @rmw.add.s12

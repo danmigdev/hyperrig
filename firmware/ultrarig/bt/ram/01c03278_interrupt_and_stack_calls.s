@@ -11,6 +11,14 @@ interrupt_and_stack_calls_timer_interrupt:
     [--sp] = {r12-r0}
     r5 = reti
     call storage_platform_clock
+; HyperRig probe build: the time between two of the sound's interrupts (mini/product/probe.c)
+.if MINI_PRODUCT
+.if HYPERRIG_PROBE
+    r8 = r0
+    call hyperrig_probe_irq
+    r0 = r8
+.endif
+.endif
     r10 = L01c26890
     r1 = [r10+356]
     r8 = r0

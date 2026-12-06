@@ -12,6 +12,10 @@
 .ifndef MINI_PRODUCT
 .set MINI_PRODUCT, 0
 .endif
+; HYPERRIG_PROBE: a trial build that measures (mini/product/probe.c); never a release
+.ifndef HYPERRIG_PROBE
+.set HYPERRIG_PROBE, 0
+.endif
 .section .ram,"ax",@progbits
 ultrarig_ram_start:
 .global L01c008b4
