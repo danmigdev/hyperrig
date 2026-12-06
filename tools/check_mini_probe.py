@@ -445,8 +445,13 @@ def check(build, row):
         render()
         queued.append(answers.music(p.line('PROBE MUSIC'))['out']['queued'])
     now = more()
-    row('while it plays, the fewest frames it had queued', published == [0] * 12 and now['least'] > 1000 and now['least'] in queued and 3 < now['dry'] < 17,
-        [published, queued, now])
+    # Since 1.3.0 the playback also waits for a reserve that is still packets before the decoder (pcm.h). This scene hands frames to
+    # the queue and no packets to their owner, so a build with a reserve never starts here: every half is dry, and nothing was
+    # ever the fewest. A build without one plays from 30 ms on.
+    playing = now['least'] > 1000 and now['least'] in queued and 3 < now['dry'] < 17
+    waiting = now['least'] == -1 and now['dry'] == 17 and queued[-1] == max(queued) >= 1408
+    row('while it plays, the fewest frames it had queued; a playback that waits for packets that this scene does not give stays dry',
+        published == [0] * 12 and (playing or waiting), [published, queued, now, 'plays' if playing else 'waits for its reserve'])
     p.word(CLOCK, 1000)
     work = [p.call('hr_audio_owner_work', owner, generation, limit=20_000_000)[0]]
     for clock in (1000 + 2 * PER_MS, 1000 + 2 * PER_MS + 45 * PER_MS, 1000 + 49 * PER_MS):
