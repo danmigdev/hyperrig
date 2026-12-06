@@ -105,7 +105,7 @@ class Shots:
         (self.raw / f'{name}.png').write_bytes(data)
         if frame_of:
             self.animations.setdefault(frame_of, []).append(name)
-        else:
+        elif name not in self.pictures:                               # a picture taken again takes the place of the first
             self.pictures.append(name)
 
     def frame(self, animation, selector=None, pad=10):
@@ -266,6 +266,65 @@ class Shots:
             self.js('[...document.querySelectorAll(".mdlg button")].find(e => /don.t save|discard/i.test(e.innerText))?.click()')
         self.wait('!document.getElementById("fsm").classList.contains("on")', "the footswitches' window closed")
 
+    def pairs(self):
+        """Two switches together, in Custom, with the bank steps that the pairs alone have: A+B the bank before, B+C the next, as
+        tools/check_mini_dev_editor.py chooses them (the firmware's kinds 23 and 22)."""
+        self.size(VIEW[0], 1040)
+        self.js('localStorage.removeItem("hyperrig.footswitches"); void fsOpen()')
+        self.wait('document.getElementById("fsm").classList.contains("on") && !!document.querySelector("#fsQuick .fseg button")', "the footswitches' window")
+        choose = lambda label: self.js(f'[...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === {json.dumps(label)}).click()')
+        pick = lambda ident, value: self.js(f'(() => {{ const s = document.getElementById("{ident}"); s.value = "{value}"; s.onchange(); }})()')
+        choose('Stomp')
+        self.wait('__pedal.layout === "custom" && !!document.getElementById("fsA00") && ' + QUIET, 'Stomp', 20)
+        pick('fsA00', 3)                                              # a tap of A is the next preset: the switches are Custom now
+        self.wait('!!document.getElementById("hrPair0") && ' + QUIET, 'Custom, with its pairs', 20)
+        for ident, value, pairs in (('hrPair0', 23, '1700ff' + '00' * 9), ('hrPair2', 22, '1700ff' + '000000' + '1600ff' + '000000'),
+                                    ('hrPair3', 9, '1700ff' + '000000' + '1600ff' + '0900ff')):
+            pick(ident, value)
+            self.wait(f'__pedal.pairs === "{pairs}" && ' + QUIET, f'the pair {ident}', 20)
+        self.clean()
+        self.js('document.getElementById("hrPairs").scrollIntoView({block: "center"})')
+        self.shot('footswitches-pairs', '#hrPairs', 14)
+        for ident in ('hrPair0', 'hrPair2', 'hrPair3'):               # as it was: no pair, and Presets
+            pick(ident, 0)
+            time.sleep(0.5)
+            self.quiet()
+        choose('Presets')
+        time.sleep(0.6)
+        if self.js('!!document.querySelector(".mdlg")'):
+            self.js('[...document.querySelectorAll(".mdlg button")].find(e => !/cancel/i.test(e.innerText))?.click()')
+        self.wait('document.querySelector("#fsQuick .fseg button.on")?.innerText === "Presets" && ' + QUIET, 'Presets again', 20)
+        self.js('fsClose()')
+        time.sleep(0.5)
+        if self.js('!!document.querySelector(".mdlg")'):
+            self.js('[...document.querySelectorAll(".mdlg button")].find(e => /don.t save|discard/i.test(e.innerText))?.click()')
+        self.wait('!document.getElementById("fsm").classList.contains("on")', "the footswitches' window closed")
+
+    def connections(self):
+        """Settings, Connections: USB audio, and whether the pedal starts with Bluetooth. The simulated pedal answers for Bluetooth
+        (HRFEAT). It has no USB audio, so that section is drawn from an answer of a pedal that has it, put in its place without
+        a command sent, as tools/check_mini_dev_editor.py does (settings_navigation)."""
+        self.js('__pedal.features = {want: 0, now: 0, can: 3}; HR_BTS.is = null')
+        self.settings('connections')
+        self.wait('!!HR_BTS.is && ' + QUIET, 'what the pedal starts with, read with the settings', 15)
+        shown = ('document.querySelector(".hrsettings-empty").hidden && !!document.getElementById("hrUac").getClientRects().length && '
+                 '!!document.getElementById("hrBtStart").getClientRects().length')
+        for _ in range(3):                                            # a reading of the settings that comes late takes the section away again
+            self.js('HR_UAC.is = hrUacParse(["UAC 0 0 0 0 0 0 0 0 0 0"]); hrUacShow()')
+            self.wait(shown, 'USB audio and Bluetooth in the connections')
+            self.clean()
+            self.js('document.querySelector("#settings .dbox").scrollTop = 0')
+            self.shot('connections', PANEL, 0)
+            if self.js(shown):
+                break
+        require(self.js(shown), 'the connections did not stay as they were drawn')
+        self.js('[...document.querySelectorAll("#hrBtStart [data-hrbts]")].find(b => b.dataset.hrbts === "off").click()')
+        self.wait('/Start the pedal without Bluetooth/i.test((document.querySelector(".mdlg h2") || {}).textContent || "")', 'the question before Bluetooth is left out')
+        self.shot('bluetooth-start-question', '.mdlg', 14)
+        self.press('Cancel')
+        self.wait('!document.querySelector(".mdlg")', 'the question closed')
+        self.js('HR_UAC.is = null; hrUacShow()')
+
     def midi(self):
         self.settings('controls')
         self.wait('!!hrMidi.is && !document.getElementById("hrMidiMap").disabled', 'the MIDI settings', 15)
@@ -281,6 +340,21 @@ class Shots:
         self.js('[...document.querySelectorAll(".mdlg button")].find(e => /another message/i.test(e.innerText))?.click()')
         time.sleep(0.6)
         self.shot('midi-own', '.mdlg', 14)
+        # Learn: the entry listens, a message comes, and the entry has it. The simulated pedal says which message came last, as
+        # tools/check_mini_dev_editor.py has it say: controller 70 on channel 6. No controller is played here.
+        row = 'document.querySelector(".mdlg .hrmown:not([hidden])")'
+        self.js('(() => { const act = [...%s.querySelectorAll("select")].find(s => [...s.options].some(o => o.textContent === "Tuner")); act.value = "9"; act.onchange(); })()' % row)
+        time.sleep(0.4)
+        self.frame('midi-learn-steps', '.mdlg', 14)
+        asked = self.js('__pedal.sent.filter(c => c === "MAP last").length')
+        self.js('[...%s.querySelectorAll("button")].find(b => b.textContent === "Learn").click()' % row)
+        self.wait('/Press it/.test(%s?.innerText || "")' % row, 'the entry listens', 10)
+        self.frame('midi-learn-steps', '.mdlg', 14)
+        self.wait(f'__pedal.sent.filter(c => c === "MAP last").length >= {asked + 2}', 'the editor asks what came', 15)
+        self.js('__pedal.mapLast = ["b5", "46", "09", 1]')
+        self.wait('/Learn/.test(%s?.innerText || "")' % row, 'the message learnt', 15)
+        time.sleep(0.4)
+        self.frame('midi-learn-steps', '.mdlg', 14)
         self.js('[...document.querySelectorAll(".mdlg button")].find(e => /cancel|close/i.test(e.innerText))?.click()')
         self.wait('!document.querySelector(".mdlg")', 'your own messages closed')
 
@@ -422,8 +496,30 @@ class Shots:
         self.js('document.querySelector(".ccall .tskip")?.click()')
         self.wait('!document.body.classList.contains("touring")', 'the tour left')
 
-    ORDER = ['editor', 'chain', 'room', 'scenes', 'footswitches', 'midi', 'settings_views', 'processor_speed', 'libraries', 'tuner', 'guitars',
-             'level_volumes', 'stage', 'tour', 'first_preset']
+    def trying(self):
+        """A preset tried before anything is saved: the list of what the file has, and the bar at the top while one plays. The file is
+        the program's own presets to start with (HyperRig-Factory.hyperrig.json, beside the editor's page). The simulated pedal gets
+        what tools/check_mini_try.py gives it for a try; this view is the last one, since the pedal stays so."""
+        import check_mini_try as tried
+        self.js(tried.MORE)
+        self.js('window.__tryFile = null; void fetch("HyperRig-Factory.hyperrig.json").then(r => r.text()).then(t => { window.__tryFile = new File([t], "HyperRig-Factory.hyperrig.json"); })')
+        self.wait('!!window.__tryFile', "the program's presets to start with")
+        self.js('void hrTry.files("preset", [__tryFile])')
+        self.wait('/^try /i.test((document.querySelector(".mdlg h2") || {}).textContent || "")', 'the list of what the file has', 20)
+        self.shot('try-list', '.mdlg', 14)
+        self.press('Try')
+        # The simulated pedal's cab IR is in no slot, so the editor asks before it lets it go: here nothing of it is to be kept.
+        self.wait('hrTry.state !== "off" || /without losing anything/i.test((document.querySelector(".mdlg") || {}).innerText || "")', 'the try, or the question before it', 30)
+        if self.js('/without losing anything/i.test((document.querySelector(".mdlg") || {}).innerText || "")'):
+            self.js('[...document.querySelectorAll(".mdlg button")].find(e => /^try anyway/i.test(e.innerText.trim())).click()')
+        self.wait('hrTry.state === "playing" && !hrTry.volume.rising && ' + QUIET, 'the first preset of the file, playing', 90)
+        self.clean()
+        self.shot('try-bar', ['#hrTry', '#bhead', '.board'], 10)
+        self.js('[...document.querySelectorAll("#hrTry button")].find(e => /^back/i.test(e.innerText.trim())).click()')
+        self.wait('hrTry.state === "off" && document.getElementById("hrTry").hidden && ' + QUIET, 'back to what played', 60)
+
+    ORDER = ['editor', 'chain', 'room', 'scenes', 'footswitches', 'pairs', 'midi', 'settings_views', 'connections', 'processor_speed', 'libraries',
+             'tuner', 'guitars', 'level_volumes', 'stage', 'tour', 'first_preset', 'trying']
 
     def run(self, only=None):
         for name in self.ORDER:
