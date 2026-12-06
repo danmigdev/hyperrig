@@ -17,9 +17,10 @@ TEXT = (ROOT / '.github/workflows/guide.yml').read_text(encoding='utf-8')
 CODE = '\n'.join(line.split(' #')[0] for line in TEXT.split('\n') if not line.lstrip().startswith('#'))      # without its comments
 USES = re.findall(r'^\s*(?:- )?uses: (\S+)', CODE, re.M)
 PAGES = {'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages'}
-# The three actions of Pages are named by their major version: their commits could not be looked up where this was written,
-# without a network. Each that is pinned to its commit, as the others are, leaves this set.
-NAMED_BY_VERSION = set(PAGES)
+# An action named by its major version instead of its commit would be listed here. None is: the three of Pages are pinned to the
+# commits of their releases of 6 December 2026 (configure-pages 6.0.0, upload-pages-artifact 5.0.0, deploy-pages 5.0.1), as the
+# others are.
+NAMED_BY_VERSION = set()
 
 
 class TheText(unittest.TestCase):

@@ -297,8 +297,8 @@ nothing else; the job that builds may only read, and the job that publishes may 
 was written and read as YAML, and its triggers, permissions and steps are held by a test; it was not run. Two things
 are set on GitHub, once, by a person: **Settings > Pages > Source: GitHub Actions**, and in **Settings >
 Environments > github-pages** the release tags (`v*`) among the branches and tags that may deploy, since that
-environment lets only the default branch deploy at first. The three actions of Pages are named by their major
-version in the workflow; pin each to its commit, as the others are, before the first run.
+environment lets only the default branch deploy at first. The three actions of Pages are pinned to the commits of
+their releases, as the others are.
 
 ## The Android app of a release
 
