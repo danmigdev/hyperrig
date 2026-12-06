@@ -1,5 +1,5 @@
 {
-  "about": "What HyperRig on the TANK-MINI does with MIDI, for makers of controllers, switchers and apps. The text is MIDI_REFERENCE.md. Numbers are as on the wire (program change and controller values from 0); presets are named as on the pedal.",
+  "about": "What HyperRig on the TANK-MINI does with MIDI, for makers of controllers, switchers and apps. The text is guide/midi-reference.md. Numbers are as on the wire (program change and controller values from 0); presets are named as on the pedal.",
   "hyperrig": "0.9.0",
   "transports": {
     "usb": {

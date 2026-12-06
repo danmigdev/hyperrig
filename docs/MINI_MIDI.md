@@ -102,4 +102,4 @@ simulated.
 Since 0.8.0 all of this goes over Bluetooth as well: the pedal is a Bluetooth MIDI device (`ble_midi.c`), whose packets
 reach the same row and the same code, with the same settings. How it is made and checked is in
 [MINI_MIDI_TRANSPORTS.md](MINI_MIDI_TRANSPORTS.md); what a controller sends and gets, on either way, is in the
-[MIDI reference](MIDI_REFERENCE.md).
+[MIDI reference](guide/midi-reference.md).

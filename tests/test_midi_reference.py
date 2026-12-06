@@ -1,4 +1,4 @@
-"""The MIDI reference (docs/MIDI_REFERENCE.md and docs/midi-reference.json) against the code it describes: MIDI's defaults and limits
+"""The MIDI reference (docs/guide/midi-reference.md and docs/midi-reference.json) against the code it describes: MIDI's defaults and limits
 (midi.c), the player's own messages (map.c, actions.c, the editor's list of actions), Bluetooth (ble_midi.c). Without a build."""
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = ROOT / 'firmware/ultrarig/mini/product'
 JSON = json.loads((ROOT / 'docs/midi-reference.json').read_text(encoding='utf-8'))
-TEXT = (ROOT / 'docs/MIDI_REFERENCE.md').read_text(encoding='utf-8')
+TEXT = (ROOT / 'docs/guide/midi-reference.md').read_text(encoding='utf-8')
 
 
 def source(name):

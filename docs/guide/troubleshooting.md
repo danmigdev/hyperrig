@@ -60,12 +60,10 @@ Under each of these the installer also says whether anything was changed on the 
 
 Since 1.3.0 a pedal can start without Bluetooth, to have its memory for the sound. While it is off, nothing reaches the pedal over Bluetooth: not the editor or the Android app, not a Bluetooth MIDI controller, not music from a phone.
 
-- Hold A and B on the pedal for three seconds and let go: the pedal restarts with Bluetooth when the switches are up, and its lights then pulse blue for one minute, in which a device may pair or be let in. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back.
-- Or, over the cable, choose **On** in the settings under **Connections**, **Bluetooth**, **When the pedal starts**. This way was tried on a pedal; the hold of A and B as it is now was not tried on one yet ([what was tried](bluetooth-editor.md#a-pedal-without-bluetooth)).
+- Hold A and B on the pedal for three seconds and let go, and keep your feet off the switches: the pedal restarts with Bluetooth, and its lights then pulse blue for one minute.
+- Or, over the cable, choose **On** in the settings under **Connections**, **Bluetooth**, **When the pedal starts**.
 
-A+B held six seconds is something else: it turns the radio off at once, without a restart, and the memory stays taken. A+B held three seconds turns it on again.
-
-More is in [a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth).
+Both ways, what to mind at the restart, and what A+B held six seconds does instead, are in [a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth).
 
 ## MIDI over USB turned itself off
 

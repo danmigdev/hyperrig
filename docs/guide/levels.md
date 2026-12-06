@@ -39,6 +39,10 @@ Each band of the EQ that is in use takes about 3 % of the pedal's time for block
 
 On stage, **Quick EQ** in the [stage view](stage-view.md) opens the global EQ and the high-pass as large sliders.
 
+::: tried
+The low-pass was checked in the simulator, where its level follows its filter at many frequencies, and heard once on one pedal at 3 kHz and at 12 kHz; no click was reported when it was turned.
+:::
+
 ## The input level of a capture
 
 In the amp's block, **Calibrate** listens to the guitar for as long as you play your loudest chords, then suggests the input trim for that capture. Nothing is changed until you press the button that sets it, and it stops by itself after three minutes.

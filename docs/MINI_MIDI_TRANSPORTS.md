@@ -1,8 +1,8 @@
 # MIDI from a controller on the pedal's port, and over Bluetooth
 
-MIDI reaches the pedal over the USB cable from a computer or a USB MIDI host ([MANUAL](MANUAL.md#midi)). In 0.8.0 it comes over
+MIDI reaches the pedal over the USB cable from a computer or a USB MIDI host ([guide](guide/midi.md)). In 0.8.0 it comes over
 Bluetooth as well, the pedal being a Bluetooth MIDI device that an app or a wireless controller connects to
-([MANUAL](MANUAL.md#midi-over-bluetooth)). Still to come: a controller (an M-VAVE Chocolate, a MIDI Captain, a keyboard) plugged
+([guide](guide/bluetooth-midi.md)). Still to come: a controller (an M-VAVE Chocolate, a MIDI Captain, a keyboard) plugged
 straight into the pedal's USB port. Whatever comes in by them is done as the cable's is, by the same code, so the MIDI map of 0.7.0
 acts on them without a change.
 

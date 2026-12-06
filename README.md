@@ -3,7 +3,7 @@
 Firmware, editor and installer for the **M-VAVE TANK-MINI**, independently maintained and
 based on UltraRig.
 
-[Install it](INSTALLATION.md) | [Guide](https://danmigdev.github.io/hyperrig/) | [Manual](docs/MANUAL.md) |
+[Guide](https://danmigdev.github.io/hyperrig/) | [Install it](https://danmigdev.github.io/hyperrig/first-run.html) |
 [What is new](docs/CHANGES.md) | [Downloads](https://github.com/danmigdev/hyperrig/releases) |
 [Report an issue](https://github.com/danmigdev/hyperrig/issues/new/choose)
 
@@ -13,36 +13,31 @@ based on UltraRig.
 
 ## What it does
 
-- **Your own chain.** 47 kinds of blocks in series or in two paths, and a NAM amp capture
-  between them: among them Ambience, a light room, and Dual Delay.
-- **30 presets, eight scenes in each.** A scene changes knobs and switches blocks without a gap.
-- **Your guitars.** Up to four profiles, each with an offset of the input, a low cut and a gate, so
-  that every guitar meets your presets as the one they were made with; the next one from a pair of
-  switches, a tile of the stage view or MIDI.
-- **Your footswitches.** Presets, Stomp or Scenes, or any action on each switch, and on A+B and
-  B+C. A switch held can keep a block on, or move a knob up and back in the time you give it.
-- **MIDI both ways.** Over USB or Bluetooth, a controller or a program changes presets, scenes, blocks
-  and knobs, with messages of your own learnt by pressing them; what changes on the pedal is sent back
-  ([MIDI reference](docs/MIDI_REFERENCE.md)).
-- **A sound card too.** Over the USB cable the pedal's sound is an input of the computer, to record
-  it, and what the computer plays comes out of the pedal beside it, to play along.
-- **Music over Bluetooth.** A phone's music comes out of the pedal beside the guitar: a backing track
-  without a cable. Since 1.3.0 every HyperRig has it; there is one firmware.
-- **On stage.** A stage view with tiles you can read from two metres, in rows you set up yourself,
-  and Quick EQ.
-- **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of
-  every preset kept on your computer.
-- **Acoustic.** A block that makes an acoustic guitar of an electric one, with 6 or 12 strings.
-- **Harmonizer and Pitch Glide.** One or two voices that follow your notes in the key and the scale
-  of the song, or one that slides up to two octaves up or down while you stand on a switch.
-- **Captures and cabs.** 15 NAM captures and 8 cab IRs in the pedal, from files or straight from
-  [TONE3000](https://www.tone3000.com). Powered by TONE3000.
-- **Presets of others.** From [Patchstorage](https://patchstorage.com/platform/hyperrig/), heard on
-  the pedal before you keep them. A backup of the whole pedal in one file.
-- **One program.** The editor finds the pedal by itself over USB; the installer is in it. No
-  administrator rights, no drivers, nothing else to install.
-- **The way back.** Before anything changes the whole pedal is saved on your computer, and the
-  original firmware comes back from that copy as it was, with its amps and presets.
+How each of these is used is in the [guide](https://danmigdev.github.io/hyperrig/), one task to a page, with pictures.
+
+- **Your own chain:** 47 kinds of blocks in series or in two paths, around a NAM amp capture
+  ([chains and blocks](https://danmigdev.github.io/hyperrig/chains.html)).
+- **30 presets, eight scenes in each,** changed without a gap ([scenes](https://danmigdev.github.io/hyperrig/scenes.html)).
+- **Your guitars:** up to four profiles, so that every guitar meets your presets as the one they were made with
+  ([guitar profiles](https://danmigdev.github.io/hyperrig/guitar-profiles.html)).
+- **Your footswitches:** Presets, Stomp or Scenes, or any action on each switch and on two together
+  ([footswitches](https://danmigdev.github.io/hyperrig/footswitches.html)).
+- **MIDI both ways,** over USB or Bluetooth, with messages of your own
+  ([MIDI](https://danmigdev.github.io/hyperrig/midi.html), [MIDI reference](https://danmigdev.github.io/hyperrig/midi-reference.html)).
+- **A sound card** over the USB cable, to record the pedal and to play along
+  ([USB recording and playback](https://danmigdev.github.io/hyperrig/usb-audio.html)).
+- **Music from a phone** over Bluetooth, beside the guitar
+  ([music from a phone](https://danmigdev.github.io/hyperrig/bluetooth-audio.html)).
+- **A stage view** to read from two metres ([stage view](https://danmigdev.github.io/hyperrig/stage-view.html)).
+- **Captures and cabs:** 15 NAM captures and 8 cab IRs in the pedal, from files or straight from
+  [TONE3000](https://www.tone3000.com). Powered by TONE3000
+  ([captures and cab IRs](https://danmigdev.github.io/hyperrig/captures-and-irs.html)).
+- **Presets of others** from [Patchstorage](https://patchstorage.com/platform/hyperrig/), heard on the pedal before
+  you keep them ([trying sounds](https://danmigdev.github.io/hyperrig/trying-sounds.html)).
+- **One program:** the editor finds the pedal by itself over USB, and the installer is in it. No administrator
+  rights, no drivers, nothing else to install.
+- **The way back:** before anything changes the whole pedal is saved on your computer, and the original firmware
+  comes back from that copy ([restoring the original firmware](https://danmigdev.github.io/hyperrig/recovery.html)).
 
 ## Start
 
@@ -51,30 +46,25 @@ based on UltraRig.
 1. Download [HyperRig-1.3.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Windows-x64.zip)
    and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
-3. Follow the [installation guide](INSTALLATION.md).
+3. Follow the guide's [first run](https://danmigdev.github.io/hyperrig/first-run.html).
 
 ### Android
 
 The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.3.0: update the pedal with the
-Windows program first. It includes Browse TONE3000 and Browse Patchstorage, native file exports and connection
-recovery. It does not install firmware, has no USB transport and plays no music;
-**Level volumes** still needs the desktop editor over USB.
-
-Download [HyperRig-1.3.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Android.apk).
-See the [Android guide](app/android/README.md) for installation, build instructions and what was checked.
+Windows program first. Download [HyperRig-1.3.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Android.apk);
+what it does and does not is in the guide's [Android app](https://danmigdev.github.io/hyperrig/android.html), and how
+it is built and what was checked in the [Android guide](app/android/README.md).
 
 Everything of a version is in one release:
 [release v1.3.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.3.0) has the program, the app, the
-firmware by itself, `SHA256SUMS` and `provenance.json`. Earlier ones stay where they were: firmware and program
-0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the Android app 1.0.0 for that
-firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
+firmware by itself, the guide to read without a network, `SHA256SUMS` and `provenance.json`. Earlier ones stay where
+they were: firmware and program 0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the
+Android app 1.0.0 for that firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
 
 ## What it was tried on
 
-One TANK-MINI. On it: the whole pedal saved from the original firmware 011, HyperRig
-installed, the original brought back byte for byte, HyperRig updated to a newer one, and
-then played. HyperRig is installed from 011 only, and no second pedal was tried.
-What is not there and what was not tried is in the [manual](docs/MANUAL.md#limits).
+One TANK-MINI. What was tried on it and what was not is in the guide's
+[platforms and what was tried](https://danmigdev.github.io/hyperrig/platforms.html).
 
 Installing HyperRig replaces the firmware of the pedal, at your own risk and without any
 warranty.

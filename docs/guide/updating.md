@@ -30,7 +30,7 @@ Some updates give the pedal a new loader, and for that the original firmware com
 | The first update to 1.2.0 | It takes longer than usual, up to about five minutes: the new loader widens the part of the flash HyperRig may use |
 | The first update to 0.6.0 | It goes once through the original firmware, by itself, for more room |
 
-The program says so before it starts such an update: *This time it takes about five minutes*.
+The program says so before it starts such an update: *This time it takes about five minutes*. On one pedal the first update to 1.2.0 went this way from HyperRig 1.1.1 in about a minute and a half, and the presets stayed.
 
 If the power or the cable goes on the way, the program goes on from where it stopped: see [troubleshooting](troubleshooting.md#an-installation-or-an-update-was-interrupted).
 

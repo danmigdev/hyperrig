@@ -11,7 +11,7 @@ The pedal is a Bluetooth MIDI device: a wireless MIDI controller, or a MIDI app 
 Only a device that has paired is heard and told anything.
 
 ::: note A pedal that started without Bluetooth
-Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds and let go: the pedal restarts with Bluetooth when the switches are up, and its lights then pulse blue for one minute, in which a device may pair or be let in. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back.
+Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds and let go, and it restarts with Bluetooth: that page says how, and what to mind.
 :::
 
 ## Controllers that ask to pair each time

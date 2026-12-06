@@ -395,7 +395,7 @@ class Release(unittest.TestCase):
         with mock.patch.object(release, 'changes', return_value='- new'), mock.patch.object(release, 'android_release', return_value=None):
             text = release.notes({'version': '9.9.9', 'firmware': {'build_id': '0' * 16}, 'commit': '0' * 40})
         self.assertIn('- `HyperRig-9.9.9-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n', text)
-        self.assertIn('The [guide](https://danmigdev.github.io/hyperrig/) goes through all of it', text)
+        self.assertIn('The [guide](https://danmigdev.github.io/hyperrig/) goes through everything', text)
         self.assertEqual(release.GUIDE_PAGES, 'https://danmigdev.github.io/hyperrig/')
         self.assertNotRegex(text, r'\]\((?!https://)')
 

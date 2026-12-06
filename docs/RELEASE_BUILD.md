@@ -274,6 +274,13 @@ The same sources give the same bytes. After the pages are made, every link, anch
 address outside the site that is not the project's own on GitHub is refused: the build then fails and writes nothing.
 The guide's pages link only to each other and to the project on GitHub; the other documents may link to the guide.
 
+**One place for each thing.** How HyperRig is used is said in the guide and nowhere else: the README is a short way in,
+[`INSTALLATION.md`](../INSTALLATION.md), [`MANUAL.md`](MANUAL.md) and [`MIDI_REFERENCE.md`](MIDI_REFERENCE.md) keep their
+sections as one line each that leads to the guide's page, so that old links still arrive, and the change list links to
+the guide's sources (`guide/page.md#section`). Inside the guide, a thing is described on one page and the others lead to
+it; the record of what was tried on a pedal is on the page of the thing itself, and the page of the platforms lists
+them. Tests hold the links from all of these, and that the MIDI reference's page agrees with the code.
+
 **In a release.** `finish` adds `HyperRig-X.Y.Z-guide.zip`: that site with the list of its files (`guide-site.json`),
 a word on how to open it and the notice. It reads nothing of the firmware, the program or the editor for it. The
 archive is in `provenance.json` (`guide`: its edition, the number of its pages and files, the SHA-256 of its list)

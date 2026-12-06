@@ -17,7 +17,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
   sound takes two and a half times less; and the capture itself takes about 5% less of each core than on 1.2.0. On one pedal
   at 396 MHz, with one Android phone, a capture with a compressor, a delay and Ambience played with the music without a break,
   where 1.2.0 broke up. At the standard speed a capture with music leaves no time for effects, which is what the point on
-  the processor's speed is for ([manual](MANUAL.md#bluetooth-audio)).
+  the processor's speed is for ([guide](guide/bluetooth-audio.md)).
 - **A reserve for music that is streamed.** A phone playing from a streaming app sends the music in groups of packets with
   pauses of 30 to 67 ms between them, and the 30 ms of music the pedal held ran out several times a minute beside a
   capture. The pedal now keeps about 90 ms: 30 as sound and the rest as packets before the decoder, which costs 3 KB of
@@ -26,16 +26,16 @@ stay ([installation guide](../INSTALLATION.md#update)).
 - **Memory back from USB audio.** The 10 KB that USB audio needs are now taken only while it is turned on, so a pedal that
   does not use it has them for the sound: on the pedal it was measured on, a capture with a cab IR, a delay and Ambience
   left 29 KB free instead of 19 KB. For that, turning USB audio on now restarts the pedal (a few seconds), and it stays on
-  through restarts until it is turned off ([manual](MANUAL.md#usb-audio)).
+  through restarts until it is turned off ([guide](guide/usb-audio.md)).
 - **A pedal without Bluetooth.** A pedal that is only used on the cable can start without Bluetooth, and its memory goes
   to the sound: 34 KB on the pedal it was measured on, 16 KB more room for effects and 18 KB more free. It is turned off in
   **Settings**, **Connections**, over the cable, and the pedal restarts; A and B held three seconds on the pedal and let
-  go, or the same setting, bring Bluetooth back with another restart ([manual](MANUAL.md#a-pedal-without-bluetooth)).
+  go, or the same setting, bring Bluetooth back with another restart ([guide](guide/bluetooth-editor.md#a-pedal-without-bluetooth)).
 - **Processor speed.** The pedal's processor starts at 360 MHz, and most can run faster. In **Settings**, under
   **Maintenance**, the editor can now ask the pedal to test three faster speeds with its own sound, which takes about a
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music
   with Bluetooth audio. **Standard speed** goes back. Tried on one pedal, which passed 396 MHz; not on a warm pedal on a stage
-  ([manual](MANUAL.md#processor-speed)).
+  ([guide](guide/processor-speed.md)).
 - **A preset that is not whole says so.** When the pedal has no room for a block of a preset it leaves it out; the editor
   said how many, and only after a load of its own. It now names the blocks, also after a footswitch or MIDI loaded the
   preset, and says when music over Bluetooth is what takes the time; the message of a CPU overload says the same while
@@ -53,7 +53,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
   footswitch, two switches together, the stage view, MIDI), go to another one that is there. With one preset, or one
   scene, a step came round to the one that played and loaded it again: the sound paused, and what was changed and not
   saved was gone. Now such a step does nothing. A preset or a scene chosen by its own switch or MIDI message is loaded as
-  before ([manual](MANUAL.md#footswitches)).
+  before ([guide](guide/footswitches.md)).
 - **Bank steps for two switches together.** In Custom, A+B and B+C can be the next bank and the previous bank: the same
   place in that bank, as MIDI's bank steps are. A place with no preset in it is left alone. Both were checked in
   the simulator and tried on one pedal.
@@ -61,10 +61,10 @@ stay ([installation guide](../INSTALLATION.md#update)).
   when it is let go: 45 ms after the press, the time two switches have to be pressed together for the bank. It is a
   choice in **Footswitches**, off at first. While it is on, holding the switch of another preset no longer saves what
   plays into it; the switch of the preset that plays, and of an empty place, still save
-  ([manual](MANUAL.md#footswitches)). Checked in the simulator, with the switches' times, and tried once on one pedal.
+  ([guide](guide/footswitches.md)). Checked in the simulator, with the switches' times, and tried once on one pedal.
 - **A low-pass at the input.** Beside the high-pass in **Settings**, **Sound**: off at first, or 3 to 12 kHz, 12 dB an
   octave, before the guitar's profile and the amp, for hiss and the harshness of a pick. While it is on it takes about
-  3% of the pedal's time for blocks ([manual](MANUAL.md#settings-for-every-preset)). Checked in the simulator, where its
+  3% of the pedal's time for blocks ([guide](guide/levels.md#settings-for-every-preset)). Checked in the simulator, where its
   level follows its filter within 0.1 dB and it comes and goes without a step; heard once on one pedal, at 3 and at
   12 kHz.
 
@@ -73,7 +73,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
 - **More memory for HyperRig with Bluetooth audio.** Its Bluetooth parts now run from the pedal's flash, as JieLi's SDK
   lays them out, instead of from its memory: about 73 KB free beside a capture instead of about 14 KB on 1.1.1. Cab IRs,
   Ambience and modulations get their memory there now; a delay beside a cab IR still does not fit there, where with
-  **HyperRig** it does ([manual](MANUAL.md#bluetooth-audio)).
+  **HyperRig** it does ([guide](guide/bluetooth-audio.md)).
 - **A wider partition for HyperRig.** The first update to 1.2.0 widens, once, the part of the flash HyperRig may use, up to
   where the pedal keeps its loader: 128 KB more on the pedal it was tried on, for the Bluetooth parts and for later
   releases. For that the pedal gets a new loader through the original firmware, which comes back for a moment, as with
@@ -92,7 +92,7 @@ stay ([installation guide](../INSTALLATION.md#update)).
   - **HyperRig with Bluetooth audio**: the phone's music as in 1.1.0, with little memory: about 14 KB free beside a capture
     instead of about 4 KB on 1.1.0, since its Bluetooth parts no longer keep logs that nothing read, nor a send buffer larger
     than a receiver needs. Heavy presets still do not fit, and loading or saving can be refused. Change to the other one any
-    time in the program; your presets stay ([manual](MANUAL.md#bluetooth-audio)).
+    time in the program; your presets stay ([guide](guide/bluetooth-audio.md)).
 - **The firmware with Bluetooth audio is built from the repository.** Its Bluetooth parts come from the pinned libraries of
   JieLi's AC79 SDK and HyperRig's own sources; the release builds it twice and compares, as every other part
   ([building a release](RELEASE_BUILD.md#the-firmware-with-bluetooth-audio)).
@@ -105,9 +105,9 @@ Android app are released together.
 
 - **Bluetooth audio.** The pedal plays the music of a phone over Bluetooth, mixed with the guitar at its output: a backing
   track without a cable. Hold A and B for three seconds and, within the minute, choose **HyperRig** with the headphones symbol
-  in the phone's Bluetooth settings. The phone's volume sets how loud the music is ([manual](MANUAL.md#bluetooth-audio)).
+  in the phone's Bluetooth settings. The phone's volume sets how loud the music is ([guide](guide/bluetooth-audio.md)).
 - **Settings in six categories.** Sound, Controls, Connections, Presets, App & help and Maintenance, instead of one long
-  list. **Save to pedal** and the line that says what is unsaved stay in view in each ([manual](MANUAL.md#settings)).
+  list. **Save to pedal** and the line that says what is unsaved stay in view in each ([guide](guide/editor.md#settings)).
 - **A second flash memory.** Some TANK-MINIs have another flash chip (ID `0x856014`), on which the installer stopped with
   *This pedal is different*. The loader and the installer now know it. A chip they do not know is named with its ID, and
   nothing is written to it ([issue 8](https://github.com/danmigdev/hyperrig/issues/8)). This is not confirmed on such a pedal yet.
@@ -118,7 +118,7 @@ Android app are released together.
   program are built from the commit ([building a release](RELEASE_BUILD.md#the-sealed-firmware-of-110)).
 
 Bluetooth audio was tried on one TANK-MINI with one Android phone: pairing, and music at the output. What was not tried is
-in the manual's [limits](MANUAL.md#limits).
+in the manual's [limits](guide/platforms.md).
 
 ## Android 1.0.0 (app-only)
 
@@ -147,10 +147,10 @@ See the [Android guide](../app/android/README.md) for the exact validation scope
 - **Guitar profiles.** Up to four, in a window of their own: **GUITAR** in the main row, with the name of the one in use. For
   each guitar an offset of the input, measured, a low cut and an input gate, for every preset; a profile in use brings each
   guitar to the one your presets were made with. **Next guitar** steps through them from a pair of switches, a tile of the
-  stage view or MIDI ([manual](MANUAL.md#guitars)).
+  stage view or MIDI ([guide](guide/guitar-profiles.md)).
 - **USB audio.** The pedal as a sound card over the USB cable, two channels at 48 kHz: its sound as an input of a computer or
   a phone, to record it, and what the computer plays out of the pedal, beside its own sound, to play along. Settings, **USB
-  audio** ([manual](MANUAL.md#usb-audio)).
+  audio** ([guide](guide/usb-audio.md)).
 - **Fixed:** preset names in the stage view could become too small when the computer's reduced-motion preference was enabled.
 - **Fixed:** disconnecting during a background meter read no longer produces an unhandled connection error; replies from an
   earlier connection are ignored.
@@ -158,17 +158,17 @@ See the [Android guide](../app/android/README.md) for the exact validation scope
 ## 0.8.0
 
 - **Ambience**, a new block (Reverb): a small room that takes about half of what the lightest of the other reverbs takes, so
-  it fits beside a drive, a delay and a modulation ([manual](MANUAL.md#ambience)).
+  it fits beside a drive, a delay and a modulation ([guide](guide/effects.md#ambience)).
 - **Dual Delay**, a new block (Delay): two repeats, the first at a part of the time of the second, as a dotted eighth and a
   quarter; while you play they go down, and they come up when you rest; with Sync the time follows the tap tempo
-  ([manual](MANUAL.md#dual-delay)).
+  ([guide](guide/effects.md#dual-delay)).
 - **MIDI over Bluetooth:** the pedal is a Bluetooth MIDI device too. A wireless controller, or a MIDI app on a phone, a
   tablet or a computer, pairs with it in the minute after A and B were held, and plays it with the same messages as
   the cable, both ways. A controller that asks to pair each time it connects is let in again by itself, to play the
-  pedal only ([manual](MANUAL.md#midi-over-bluetooth)).
+  pedal only ([guide](guide/bluetooth-midi.md)).
 - **The stage view's rows are yours:** each row shows the switches, the bank, a setlist of up to eight presets, every
   scene of the preset, up to eight tiles of your own (a scene, a preset, tap tempo, a block, the tuner, the amp…), or
-  nothing. **Rows** sets them up, and Save to pedal keeps them on the pedal ([manual](MANUAL.md#stage-view)).
+  nothing. **Rows** sets them up, and Save to pedal keeps them on the pedal ([guide](guide/stage-view.md)).
 - **The editor by itself:** each release has `HyperRig-<version>-editor.zip`, the editor's checked bundle, byte for byte
   the one in the program, which the builder of the Android editor takes
   ([issue #2](https://github.com/danmigdev/hyperrig/issues/2)).
@@ -177,16 +177,16 @@ See the [Android guide](../app/android/README.md) for the exact validation scope
 
 - **Stage view for two metres:** large tiles in two rows that follow the layout of the switches, the bank's presets
   below, the near view for setting up, and **Quick EQ**: the global EQ and the high-pass as large sliders
-  ([manual](MANUAL.md#stage-view)).
+  ([guide](guide/stage-view.md)).
 - **On while held:** the hold of a footswitch can turn a block on for as long as it is held
-  ([manual](MANUAL.md#footswitches)).
+  ([guide](guide/footswitches.md)).
 - **A ramp can switch its block on** when it starts, and off when it is back.
 - **Two switches together in Custom:** A+B and B+C can each have a tap and a hold of their own,
-  so block switches and preset or bank steps live side by side ([manual](MANUAL.md#footswitches)).
+  so block switches and preset or bank steps live side by side ([guide](guide/footswitches.md)).
 - **MIDI both ways.** What a message changed is sent out as well, so a controller's lights follow
-  the pedal, and the whole state goes out when the pedal connects ([manual](MANUAL.md#midi)).
+  the pedal, and the whole state goes out when the pedal connects ([guide](guide/midi.md)).
 - **Your own MIDI messages:** up to 24 messages of your controller, each to an action of the pedal,
-  learnt by pressing them; what they act on is sent back ([manual](MANUAL.md#midi)).
+  learnt by pressing them; what they act on is sent back ([guide](guide/midi.md)).
 - **Typed values:** a click on the value under a knob lets you type it; Shift with the arrows or
   the wheel moves a knob by its finest step.
 - **Undo and redo** of what you change in a preset, a step at a time (Ctrl+Z, Ctrl+Y).
@@ -212,10 +212,10 @@ See the [Android guide](../app/android/README.md) for the exact validation scope
 - **Ramp while held.** The hold of a footswitch can move a knob of a block while it is held, and
   back when it is let go, each in its own time: a tremolo that speeds up while you stand on the
   switch, a delay that swells, a drive that grows. In Footswitches, the hold of A, B or C
-  ([manual](MANUAL.md#footswitches)).
+  ([guide](guide/footswitches.md)).
 - **Pitch Glide**, a new block: one voice whose pitch slides to an interval, up to two octaves up
   or down, and back, as its Bend moves; moved by a footswitch, by MIDI, or by hand
-  ([manual](MANUAL.md#pitch-glide)).
+  ([guide](guide/effects.md#pitch-glide)).
 - **Ramp on/off** for the tap of a footswitch: one press goes there, the next comes back. A ramp
   while held starts at once when the switch's tap and double press do nothing.
 - **Patchstorage's list** can be sorted by the newest, the most downloaded or the most liked.
@@ -229,7 +229,7 @@ See the [Android guide](../app/android/README.md) for the exact validation scope
   Bluetooth**, also in the menu of the connection. A computer that was connected once with the cable
   edits at once; another one is let in by holding A and B on the pedal for three seconds and pressing
   **Unlock editing** within a minute. Level volumes and updates still need the cable
-  ([manual](MANUAL.md#bluetooth)).
+  ([guide](guide/bluetooth-editor.md)).
 - The pedal ends a Bluetooth link on which nothing came for 90 seconds, and when the editor
   disconnects, so that a computer that keeps the link does not hold the pedal.
 - The lights stop pulsing blue as soon as the device that came is let in.

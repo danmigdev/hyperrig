@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -40,14 +41,16 @@ class TheGuideOfTheRepository(unittest.TestCase):
             self.assertIn(f'<span class="edition-tag">{self.nav["edition_short"]}</span>', top, name)
 
     def test_the_documents_that_point_to_the_guide_point_to_pages_it_has(self):
-        """The guide is read at one address (.github/workflows/guide.yml puts it there). The README, the installation guide, the
-        manual and the release's notes may name it, and a page they name is a page of the guide; the guide itself does not."""
+        """The guide is read at one address (.github/workflows/guide.yml puts it there). It is the one place for how HyperRig is used:
+        the README, the installation guide, the pages that were the manual and the MIDI reference, the support page and the
+        release's notes lead to it, and a page or a section they name is one the guide has; the guide itself does not name that
+        address."""
         pages, found = 'https://danmigdev.github.io/hyperrig/', {}
-        for name in ('README.md', 'INSTALLATION.md', 'SUPPORT.md', 'docs/MANUAL.md', 'docs/CHANGES.md', 'docs/RELEASE_BUILD.md', 'tools/build_product_release.py'):
+        for name in ('README.md', 'INSTALLATION.md', 'SUPPORT.md', 'docs/MANUAL.md', 'docs/MIDI_REFERENCE.md', 'docs/CHANGES.md', 'docs/RELEASE_BUILD.md',
+                     'tools/build_product_release.py'):
             text = (ROOT / name).read_text(encoding='utf-8')
             found[name] = [u.rstrip('.,;>') for u in guide.URL.findall(text) if 'github.io' in u]
-        self.assertEqual(len(found['README.md']), 1)
-        for name in ('README.md', 'INSTALLATION.md', 'docs/MANUAL.md', 'docs/RELEASE_BUILD.md', 'tools/build_product_release.py'):
+        for name in ('README.md', 'INSTALLATION.md', 'SUPPORT.md', 'docs/MANUAL.md', 'docs/MIDI_REFERENCE.md', 'docs/RELEASE_BUILD.md', 'tools/build_product_release.py'):
             self.assertTrue(found[name], name)
         parsers = {}
         for name, urls in found.items():
@@ -64,6 +67,23 @@ class TheGuideOfTheRepository(unittest.TestCase):
         for name, data in self.files.items():
             if name.endswith(('.html', '.css', '.js')):
                 self.assertNotIn(b'github.io', data, name)
+
+    def test_the_documents_that_link_to_the_guides_sources_link_to_pages_and_sections_it_has(self):
+        """The change list and the technical documents name a page of the guide by its source (guide/page.md#section), which reads
+        on GitHub and which the release's notes turn into a link into the release's tag."""
+        parsers, links = {}, 0
+        for name in ('docs/CHANGES.md', 'docs/MANUAL.md', 'docs/MIDI_REFERENCE.md', 'docs/MINI_MIDI.md', 'docs/MINI_MIDI_TRANSPORTS.md'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertNotRegex(text, r'\]\((?:docs/)?MANUAL\.md', name)                   # the manual is the guide now
+            for page, anchor in re.findall(r'\]\(guide/([a-z0-9-]+)\.md(?:#([a-z0-9-]+))?\)', text):
+                links += 1
+                self.assertIn(page + '.html', self.pages, f'{name}: {page}')
+                if anchor:
+                    parser = parsers.setdefault(page, guide.Links())
+                    if not parser.ids:
+                        parser.feed(self.pages[page + '.html'])
+                    self.assertIn(anchor, parser.ids, f'{name}: {page}#{anchor}')
+        self.assertGreater(links, 20)
 
     def test_it_says_what_1_3_0_changed(self):
         steps = self.pages['footswitches.html']

@@ -442,10 +442,10 @@ def notes(about):
     return (f"Firmware, editor and installer for the **M-VAVE TANK-MINI**{', and the editor for Android' if app else ''}.\n\n"
             f'**New in {version}**\n\n{linked(changes(version), docs)}\n\n'
             f'**To install it** you need a TANK-MINI with the original firmware **011** and a Windows PC. Download `HyperRig-{version}-Windows-x64.zip`, extract the whole of it, '
-            f'start `HyperRig.exe` and follow the [installation guide]({docs}/INSTALLATION.md). Then the [manual]({docs}/docs/MANUAL.md); what is not there and what was not tried is in '
-            f'its [limits]({docs}/docs/MANUAL.md#limits). The [guide]({GUIDE_PAGES}) goes through all of it one task at a time, with pictures.\n\n'
+            f'start `HyperRig.exe` and follow the guide\'s [first run]({GUIDE_PAGES}first-run.html). The [guide]({GUIDE_PAGES}) goes through everything one task at a time, with pictures; '
+            f'what was tried on a pedal and what was not is in its [platforms and what was tried]({GUIDE_PAGES}platforms.html).\n\n'
             f'**To update** a pedal that has an older HyperRig, start the new program and connect the pedal: it offers **Update now**, and your presets stay '
-            f'([how]({docs}/INSTALLATION.md#update)).\n\n'
+            f'([how]({GUIDE_PAGES}updating.html)).\n\n'
             + (f'**On Android,** `HyperRig-{version}-Android.apk` is the editor over Bluetooth for a pedal that has HyperRig {version}: it installs no firmware and plays no music '
                f'([Android guide]({docs}/app/android/README.md)). Update the pedal with the Windows program first.\n\n' if app else '')
             + 'Installing it replaces the firmware of the pedal, at your own risk and without any warranty. The whole pedal is saved on your computer first, and the original comes back from that '

@@ -24,35 +24,21 @@ Apart from these, what the editor does over the cable it does over Bluetooth.
 
 ## What was tried on a pedal
 
-::: tried Installation and the way back
-One TANK-MINI. On it: the whole pedal saved from the original firmware 011, HyperRig installed, the original brought back byte for byte, HyperRig updated to a newer one, and then played. HyperRig is installed from 011 only, and no second pedal was tried.
+Everything was tried on one TANK-MINI, and no second pedal was tried. The record of each trial, with what was not tried, is on the page of the thing itself:
 
-On one pedal the first update to 1.2.0 went once through the original firmware, from HyperRig 1.1.1, in about a minute and a half; the presets stayed.
-:::
-
-::: tried One firmware, since 1.3.0
-On one pedal at 396 MHz, with no music playing, the two builds of 1.3.0 were read on the same four presets: the one with Bluetooth audio had 4,960 bytes less free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and Ambience whole. That pedal went from one to the other and back with its presets kept each time. The update from each firmware of 1.2.0 was tried on that pedal with a program the release's builder made of a development version of 1.3.0: one question, about 35 seconds, and the presets, the settings and the processor's speed were as before. Not tried: the same with the program of the release itself, and on a pedal that still has an older HyperRig.
-:::
-
-::: tried Processor speed
-Tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and the pedal played at 396 MHz through an evening of trials with captures, effects and music from a phone. Not tried: another pedal, a warm pedal on a stage, a long session, the test over a preset of every kind. A pedal that passes on the desk may not pass warm ([processor speed test](processor-speed.md)).
-:::
-
-::: tried A pedal without Bluetooth
-Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in its update mode, and switching it off and on again without touching the switches brought it back. The build after it waits until the switches are up and opens the minute after the restart; on that pedal it restarted after the switches were let go and its lights pulsed blue, once. After a restart the phone that had been paired for music did not come back by itself: it connected when the minute was opened and its entry chosen. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
-:::
-
-::: tried Bluetooth
-- **Music from a phone** was tried with one Android phone on one pedal. After the pedal was switched off and on the phone did not come back by itself: the minute has to be [opened again](bluetooth-audio.md#after-the-pedal-was-off). Not tried: another phone or an iPhone, a long session, the editor over Bluetooth at the same time ([music from a phone](bluetooth-audio.md#what-was-tried-and-what-was-not)).
-- **Editing over Bluetooth** was tried on one Windows computer with its USB Bluetooth adapter.
-- **The Android app** of this version was checked offline only, not with a phone and a pedal.
-- **MIDI over Bluetooth** was tried with one wireless controller.
-:::
-
-::: tried USB
-- **MIDI over the cable** was tried with one computer and a MIDI monitor.
-- **USB audio**, recording and playing along, was tried with one Windows computer.
-:::
+| What | In short | The record |
+|---|---|---|
+| Installing, and the way back | The whole pedal saved from the original firmware 011, HyperRig installed, updated, and the original brought back byte for byte | [Restoring the original firmware](recovery.md#what-was-tried) |
+| Updating | From each firmware of 1.2.0 to 1.3.0 with the presets kept; the first update to 1.2.0, from 1.1.1, in about a minute and a half | [Updating HyperRig](updating.md) |
+| Memory and time of the one firmware | Read on four presets beside the build without Bluetooth audio | [CPU and memory limits](limits.md#how-the-firmware-uses-its-memory) |
+| Processor speed | The test passed 372, 384 and 396 MHz every time it ran | [Processor speed test](processor-speed.md#what-was-tried-and-what-was-not) |
+| A pedal without Bluetooth | Off and on again from the editor, and back from the pedal by A and B | [A pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) |
+| Editing over Bluetooth | One Windows computer with its USB Bluetooth adapter | [The editor over Bluetooth](bluetooth-editor.md) |
+| Music from a phone | One Android phone; the phone does not come back by itself after the pedal was off | [Music from a phone](bluetooth-audio.md#what-was-tried-and-what-was-not) |
+| MIDI | Over the cable with one computer and a MIDI monitor, over Bluetooth with one wireless controller | [MIDI mapping and feedback](midi.md#what-was-tried), [MIDI over Bluetooth](bluetooth-midi.md) |
+| USB audio | Recording and playing along with one Windows computer | [USB recording and playback](usb-audio.md) |
+| Footswitches, a preset at the press, the low-pass | Tried once each on that pedal | [Footswitches](footswitches.md), [levels and global settings](levels.md#settings-for-every-preset) |
+| The Android app | Checked offline only for this version, not with a phone and a pedal | [Android app](android.md#what-was-checked) |
 
 ## What was not tried
 
