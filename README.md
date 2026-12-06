@@ -3,8 +3,8 @@
 Firmware, editor and installer for the **M-VAVE TANK-MINI**, independently maintained and
 based on UltraRig.
 
-[Install it](INSTALLATION.md) | [Manual](docs/MANUAL.md) | [What is new](docs/CHANGES.md) |
-[Downloads](https://github.com/danmigdev/hyperrig/releases) |
+[Install it](INSTALLATION.md) | [Guide](https://danmigdev.github.io/hyperrig/) | [Manual](docs/MANUAL.md) |
+[What is new](docs/CHANGES.md) | [Downloads](https://github.com/danmigdev/hyperrig/releases) |
 [Report an issue](https://github.com/danmigdev/hyperrig/issues/new/choose)
 
 ![The HyperRig editor, with a simulated pedal](docs/images/editor.png)

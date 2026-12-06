@@ -4,6 +4,9 @@ You need a Windows 10 or 11 PC (64 bit), a TANK-MINI with the original firmware 
 (update it with M-Upgrade first if it has another), and a USB cable that carries data.
 TANK-G and TANK-B need other firmware: do not use this one on them.
 
+The guide has the same steps with pictures, and goes on to the first preset:
+[first run](https://danmigdev.github.io/hyperrig/first-run.html).
+
 ## 1. Download
 
 Download [HyperRig-1.2.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.2.0/HyperRig-1.2.0-Windows-x64.zip),
@@ -65,6 +68,9 @@ you want them again. What is on the pedal is saved on the computer as well, but 
 no button that puts that copy back.
 
 ## If something is wrong
+
+More cases, with what the installer says in each, are in the guide's
+[troubleshooting](https://danmigdev.github.io/hyperrig/troubleshooting.html).
 
 - **The pedal is not found:** another cable, another USB port of the computer, and no program
   that uses the pedal; then switch it off and on.

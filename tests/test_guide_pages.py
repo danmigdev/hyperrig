@@ -39,6 +39,32 @@ class TheGuideOfTheRepository(unittest.TestCase):
             top = text[text.index('<header'):text.index('</header>')]
             self.assertIn(f'<span class="edition-tag">{self.nav["edition_short"]}</span>', top, name)
 
+    def test_the_documents_that_point_to_the_guide_point_to_pages_it_has(self):
+        """The guide is read at one address (.github/workflows/guide.yml puts it there). The README, the installation guide, the
+        manual and the release's notes may name it, and a page they name is a page of the guide; the guide itself does not."""
+        pages, found = 'https://danmigdev.github.io/hyperrig/', {}
+        for name in ('README.md', 'INSTALLATION.md', 'SUPPORT.md', 'docs/MANUAL.md', 'docs/CHANGES.md', 'docs/RELEASE_BUILD.md', 'tools/build_product_release.py'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            found[name] = [u.rstrip('.,;>') for u in guide.URL.findall(text) if 'github.io' in u]
+        self.assertEqual(len(found['README.md']), 1)
+        for name in ('README.md', 'INSTALLATION.md', 'docs/MANUAL.md', 'docs/RELEASE_BUILD.md', 'tools/build_product_release.py'):
+            self.assertTrue(found[name], name)
+        parsers = {}
+        for name, urls in found.items():
+            for url in urls:
+                self.assertTrue(url.startswith(pages), f'{name}: {url}')
+                path, _, anchor = url[len(pages):].partition('#')
+                path = path or 'index.html'
+                self.assertIn(path, self.pages, f'{name}: {url}')
+                if anchor:
+                    parser = parsers.setdefault(path, guide.Links())
+                    if not parser.ids:
+                        parser.feed(self.pages[path])
+                    self.assertIn(anchor, parser.ids, f'{name}: {url}')
+        for name, data in self.files.items():
+            if name.endswith(('.html', '.css', '.js')):
+                self.assertNotIn(b'github.io', data, name)
+
     def test_it_says_what_1_3_0_changed(self):
         steps = self.pages['footswitches.html']
         for words in ('Next bank', 'Previous bank', '2B from 1B', 'what plays is not loaded again', 'checked in the simulator only'):

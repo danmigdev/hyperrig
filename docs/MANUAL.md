@@ -1,5 +1,8 @@
 # HyperRig on the TANK-MINI: manual
 
+This manual says what each thing does. The [guide](https://danmigdev.github.io/hyperrig/) goes through the same one task at a
+time, with pictures; each release from 1.3.0 on has it as `HyperRig-X.Y.Z-guide.zip`, to read without a network.
+
 ## On the pedal
 
 | Do | What happens |
