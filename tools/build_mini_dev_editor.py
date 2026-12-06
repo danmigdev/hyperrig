@@ -199,7 +199,10 @@ PRODUCT_PAGE = [
      '  const n = ["Unison", "Minor 2nd", "Major 2nd", "Minor 3rd", "Major 3rd", "4th", "Tritone", "5th", "Minor 6th", "Major 6th", "Minor 7th", "Major 7th", "Octave"];\n'
      '  return Array.from({ length: 49 }, (_, i) => { const v = i - 24, a = Math.abs(v), w = a === 24 ? "Two octaves" : a > 12 ? "Octave and " + n[a - 12].toLowerCase() : n[a];\n'
      '    return v ? w + (v > 0 ? " up" : " down") : w; }); })() };\n'
-     'const HR_PARAM = { key: ["Key", "hrkey"], scale: ["Scale", "hrscale"], voice1: ["Voice 1", "hrvoice"], voice2: ["Voice 2", "hrvoice"], interval: ["Interval", "hrsemi"] };\n'
+     '/* The voiced boost (mini/product/fx_vboost.c): its three voices by name. */\n'
+     'HR_LIST.hrvoicing = { first: 0, names: ["Treble", "Tape", "Preamp"], tip: "Treble lifts the highs and leaves the lows as they are. Tape rounds early and softens the top. Preamp is the whole guitar, a little uneven." };\n'
+     'const HR_PARAM = { key: ["Key", "hrkey"], scale: ["Scale", "hrscale"], voice1: ["Voice 1", "hrvoice"], voice2: ["Voice 2", "hrvoice"], interval: ["Interval", "hrsemi"],\n'
+     '  voicing: ["Voicing", "hrvoicing"] };\n'
      'const SYNC = ["free",'),
     ('function plabel0(n) { ', 'function plabel0(n) { if (HR_PARAM[n]) return { lab: HR_PARAM[n][0], unit: HR_PARAM[n][1] }; '),
     ('function fmtVal0(v, unit) {\n', 'function fmtVal0(v, unit) {\n  if (HR_LIST[unit]) return HR_LIST[unit].names[v - HR_LIST[unit].first] || v;\n'),

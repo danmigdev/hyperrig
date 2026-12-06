@@ -8,7 +8,7 @@
 #include "effects.h"
 
 /* The list. A new effect goes to its end: the place is its id, and the id is in the presets that people have. */
-#define EFFECTS(X) X(octaver) X(swell) X(reverse) X(ensemble) X(vintage) X(glide) X(ambience) X(dual)
+#define EFFECTS(X) X(octaver) X(swell) X(reverse) X(ensemble) X(vintage) X(glide) X(ambience) X(dual) X(vboost)
 
 enum { FIRST = 40, PARAMETERS = 70, MEMORY = 84, STATE = 288, ROWS = 7, GLIDE = 256, LIMIT = (1 << 27) - 1, CLOCK = 20 };
 enum { UP_A_DECIBEL = 73533, DOWN_A_DECIBEL = 58409 };
@@ -23,7 +23,10 @@ extern uint8_t L01c1f7f0[];                             /* the application's; th
 
 const uint32_t hyperrig_effect_end = FIRST + COUNT;     /* the first id that nothing has */
 
-/* What is before the memory of the effect itself. */
+/* What is before the memory of the effect itself: the head, and for an effect that is not lean the two copies of a chunk. */
+struct head {
+    int32_t clock, now[SETTINGS];
+};
 struct frame {
     int32_t clock, now[SETTINGS];
     int32_t source[CHUNK], x[CHUNK];
@@ -58,7 +61,7 @@ const struct parameter *hyperrig_effect_rows(unsigned type)
 uint32_t hyperrig_effect_memory(unsigned type)
 {
     const struct effect *e = effect_of(type);
-    return e ? (sizeof(struct frame) + e->bytes + 1) / 2 : 0;
+    return e ? ((e->lean ? sizeof(struct head) : sizeof(struct frame)) + e->bytes + 1) / 2 : 0;
 }
 
 /* The ticks it takes. Also called while sound is made. */
@@ -105,23 +108,29 @@ SOUND void hyperrig_effect_process(uint8_t *object, int32_t *samples, unsigned c
     const int32_t *goal = (const int32_t *)(object + STATE);
     int32_t clock = *(volatile int32_t *)(L01c1f7f0 + CLOCK);
     const struct effect *e;
+    int32_t *own;
     unsigned n, k;
     if (which >= COUNT || !m)
         return;
     e = effects[which];
+    own = e->lean ? (int32_t *)((struct head *)m + 1) : (int32_t *)(m + 1);
     if ((uint32_t)(clock - m->clock) > 1) {                     /* it is new, or it was off */
         for (k = 0; k < SETTINGS; ++k)
             m->now[k] = goal[k];
         for (k = 0; k < e->clear / sizeof(int32_t); ++k)
-            ((int32_t *)(m + 1))[k] = 0;
+            own[k] = 0;
     }
     m->clock = clock;
     for (; count; count -= n, samples += n) {
         int32_t dry = m->now[DRY], wet = m->now[WET], by_dry = (goal[DRY] - dry) / GLIDE, by_wet = (goal[WET] - wet) / GLIDE;
         n = count < CHUNK ? count : CHUNK;
-        for (k = OWN; k < SETTINGS; ++k) {
+        for (k = e->lean ? WET : OWN; k < SETTINGS; ++k) {
             int32_t step = e->glides >> k & 1 ? (goal[k] - m->now[k]) * (int32_t)n / GLIDE : 0;
             m->now[k] = step ? m->now[k] + step : goal[k];
+        }
+        if (e->lean) {                                          /* in place: what it leaves is the block's sound */
+            e->run(own, m->now, samples, n);
+            continue;
         }
         for (k = 0; k < n; ++k)
             m->x[k] = m->source[k] = held(samples[k], -LIMIT, LIMIT);

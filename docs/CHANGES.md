@@ -6,6 +6,11 @@ stay ([installation guide](../INSTALLATION.md#update)).
 
 ## 1.4.0
 
+- **Voiced Boost.** A new block among the drives: a boost of 0 to 24 dB with a voice of its own, one of three. Treble lifts
+  the highs and leaves the lows as they are; Tape rounds early and evenly and softens the top; Preamp is the whole guitar on
+  a slightly uneven curve. A Tone for each voice and a Level of its own. It takes about 14 % of the pedal's time for blocks
+  beside a capture at the faster speed and 72 bytes of memory ([guide](guide/effects.md#voiced-boost)). Checked in the
+  simulator against its arithmetic, sample for sample; not heard on a pedal.
 - **A level for Chorus, Flanger, Phaser and Tremolo.** Each has a **Level** knob, -12 to +12 dB, so that a modulation
   need not be softer or louder than the sound without it. At 0 dB the block is as it was, sample for sample, and a
   preset from before reads 0; presets and scenes keep the level. Another level takes some 3 % of the pedal's time for

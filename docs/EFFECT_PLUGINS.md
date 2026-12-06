@@ -83,6 +83,17 @@ of a beat a minute: read once for each part of a block, the notes as those of th
 second); the check's pedal and the model have the same tempo, and the check plays it at six tempos and notes. 720 bytes of flash and
 528 of RAM in all.
 
+**Voiced boost.** One path for three voices: a one-pole corner under which the sound is kept as it is (Treble, a shelf: the highs
+get the gain) or left out (Tape at 40 Hz, Preamp at 50 to 160 Hz by the tone); the curve v - 4/27 v^3, level from 1.5 on, whose 1 is
+twice the full level, met early (twice for Tape, one and a half times for Preamp) and off its middle (0.15 for Treble, 0.30 for
+Preamp, none for Tape, which is therefore even); what stands still behind the curve taken off again; a one-pole low-pass (Tape 3 to
+10 kHz, Preamp 4 to 12 kHz, none for Treble); the level. What follows the curve puts a small sound back at the gain of the knob. It
+is the first effect that works in place (`lean` in `effects.h`): the frame gives it the samples as they came and takes what it
+leaves, without its two copies and its mix, and keeps 44 bytes before the effect's memory in place of 300; the level is the
+effect's own last step. So it takes 2,707 ticks where the frame as it is gave 3,538, and 72 bytes of the pool where that gave 328.
+No oversampling: a tone of 5 kHz at half the full level folds back under 60 dB at the defaults, and at the full gain one of a
+sixteenth of the full level does. 592 bytes of flash and 416 of RAM in all.
+
 All of them are written here from published methods and own derivation. No code, table or recording of
 others is in them, so they add nothing to [the notice](../release/NOTICE.md).
 

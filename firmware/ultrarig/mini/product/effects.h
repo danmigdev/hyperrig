@@ -28,6 +28,11 @@ struct effect {
     const char *name;                   /* as the console says it: small letters and digits */
     struct parameter parameters[7];
     uint8_t like;
+    /* It works in place: the frame gives it the samples as they came and takes what it leaves, without its two copies and its mix of
+     * dry and wet, and keeps 44 bytes before the effect's memory in place of 300. Such an effect holds what comes in within what its
+     * own arithmetic takes and what it leaves within 2^27, and its level is its own: WET is a setting like its others, which glides
+     * when its bit is in glides, and DRY is not used. */
+    uint8_t lean;
     uint16_t glides;                    /* a bit for each setting from OWN on that moves in steps, and not at once */
     uint16_t cost;                      /* ticks of a block of 128 samples */
     uint16_t bytes;                     /* of its own memory, which is clear when it is made */

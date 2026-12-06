@@ -261,6 +261,52 @@ class Sounds(unittest.TestCase):
         x = sine(330, 4800)
         self.assertEqual(reference.Block('dual', mezcla_pct=0).run(list(x)), x)
 
+    def test_the_voiced_boost_has_three_voices(self):
+        decibels = lambda v: 20 * math.log10(max(v, 1e-12))
+
+        def gain(hertz, size=0.01, **parameters):
+            out = reference.Block('vboost', **parameters).run(sine(hertz, 12000, size))[4000:]
+            return decibels(level(out, hertz) / size)
+
+        # Treble lifts what is over its corner by the gain and leaves the lows as they are; at no gain it is the sound itself.
+        self.assertLess(abs(gain(82, voicing=0, ganancia_db=12)), 0.3)
+        self.assertGreater(gain(5000, voicing=0, ganancia_db=12), 10.5)
+        self.assertLess(gain(5000, voicing=0, ganancia_db=12), 12.1)
+        for hertz in (82, 660, 5000):
+            self.assertLess(abs(gain(hertz, voicing=0, ganancia_db=0)), 0.1)
+        self.assertGreater(gain(1500, voicing=0, ganancia_db=12, tono_pct=0), gain(1500, voicing=0, ganancia_db=12, tono_pct=100) + 3)    # the corner moves
+        # Tape and Preamp give a small sound the gain of the knob in the middle, and round the top by the tone.
+        for voice in (1, 2):
+            for db in (0, 8, 24):
+                self.assertLess(abs(gain(660, size=0.001, voicing=voice, ganancia_db=db) - db), 0.5, (voice, db))
+            self.assertLess(gain(10000, voicing=voice, tono_pct=0), gain(10000, voicing=voice, tono_pct=100) - 4)
+        self.assertGreater(gain(82, voicing=1), gain(82, voicing=2) + 1.5)                    # the preamp is tighter at the bottom
+        self.assertLess(gain(82, voicing=2, tono_pct=100), gain(82, voicing=2, tono_pct=0) - 3)
+
+        # The curve: Tape is even (no second harmonic) and rounds a loud sound within the full level; Preamp is uneven; Treble gently.
+        def harmonic(k, size, **parameters):
+            out = reference.Block('vboost', **parameters).run(sine(440, 16000, size))[6000:]
+            return decibels(level(out, 440 * k) / level(out, 440))
+
+        self.assertLess(harmonic(2, 0.5, voicing=1), -80)
+        self.assertGreater(harmonic(3, 0.5, voicing=1), -30)
+        self.assertGreater(harmonic(2, 0.125, voicing=2), -40)
+        self.assertLess(harmonic(2, 0.125, voicing=0), -45)
+        self.assertGreater(harmonic(2, 0.125, voicing=0), -60)
+        loud = reference.Block('vboost', voicing=1, ganancia_db=24).run(sine(440, 8000, 1.0))[2000:]
+        self.assertLess(max(abs(v) for v in loud), 8388608 * 1.06)
+        # The level is the frame's: 12 dB more is four times.
+        quiet, more = (reference.Block('vboost', voicing=2, nivel_db=db).run(sine(660, 8000, 0.01))[4000:] for db in (0, 12))
+        self.assertLess(abs(decibels(level(more, 660) / level(quiet, 660)) - 12), 0.1)
+        # Without oversampling a high tone folds back when it is driven into the level part of the curve. At the defaults a loud one
+        # does not, and at the full gain one a quarter as loud as a guitar's loudest does not either: where it lands is under 60 dB.
+        for size, parameters in ((0.5, {}), (0.5, {'voicing': 1}), (0.5, {'voicing': 2}), (0.06, {'ganancia_db': 24}), (0.06, {'voicing': 1, 'ganancia_db': 24}),
+                                 (0.06, {'voicing': 2, 'ganancia_db': 24})):
+            out = reference.Block('vboost', **parameters).run(sine(5000, 12000, size))[4000:]
+            tone = level(out, 5000)
+            folded = max(level(out, abs(5000 * k - FS * round(5000 * k / FS))) for k in range(5, 12))
+            self.assertLess(decibels(folded / tone), -60, parameters)
+
     def test_silence_stays_silence_and_the_loudest_stays_within(self):
         for name in NAMES:
             self.assertFalse(any(reference.Block(name).run([0] * 512)))

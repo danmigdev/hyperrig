@@ -96,6 +96,24 @@ In Delay. Repeats that grow darker and softer, with a slow waver (Depth), as of 
 
 In Modulation. Three voices of your sound, each a little late and a little out of tune, as in the string machines of the seventies. It is about as loud at every Mix.
 
+## Voiced Boost
+
+Since 1.4.0. A boost with a voice of its own, among the drives: it makes the guitar louder into what follows, and colours it on the way. **Voicing** chooses one of three:
+
+| Voicing | What it does | Tone |
+|---|---|---|
+| **Treble** | Lifts the highs by the gain and leaves the lows as they are: brighter and tighter into an amp, without thinning the sound | Where the lift begins, from 0.7 to 3 kHz |
+| **Tape** | The whole guitar, rounded early and evenly as it gets loud, with a soft top | How much of the top stays, from 3 to 10 kHz |
+| **Preamp** | The whole guitar on a slightly uneven curve, which adds a little warmth before it rounds | From full and dark to tight and bright |
+
+**Gain** is 0 to 24 dB, 8 at first: low, it is a clean lift; high, the peaks are rounded. **Level**, -12 to +12 dB, sets how loud it comes out, so that the voice can be had without more volume. Turn the Gain up and the Level down for more of the colour.
+
+It takes about 14 % of the pedal's time for blocks beside a capture at the faster processor speed, and almost no memory. At the standard speed beside a capture it will often not fit. It has no oversampling: at a high gain a very bright, very loud sound can come out rough.
+
+::: tried
+Checked in the simulator, where the firmware's samples are those of its arithmetic in every voicing, and by tests on tones: the lift of Treble, the gain of the knob for a small sound, Tape's even curve and Preamp's uneven one, and that a high tone does not fold back at the defaults. Not heard on a pedal.
+:::
+
 ## The level of Chorus, Flanger, Phaser and Tremolo
 
 Since 1.4.0 each of the four has a **Level**, from -12 to +12 dB, for a modulation that comes out softer or louder than the sound without it. At 0 dB, where it starts, the block sounds as it always did, and so does every preset from before. It can be turned while you play, and presets and scenes keep it.

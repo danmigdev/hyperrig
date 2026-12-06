@@ -550,7 +550,57 @@ class Ambience:
             self.sum = self.turn = 0
 
 
-EFFECTS = {e.NAME: e for e in (Octaver, Swell, Reverse, Ensemble, Vintage, Glide, Ambience, Dual)}
+class VBoost:
+    """A gain with a voice of its own: Treble lifts what is over its corner, Tape meets the curve early and rounds the top, Preamp is the
+    whole guitar on an uneven curve."""
+    NAME, ROWS = 'vboost', [(0, 24, 8, 'ganancia_db'), (0, 2, 0, 'voicing'), (0, 100, 50, 'tono_pct'), (-12, 12, 0, 'nivel_db')]
+    LOW, GAIN, LOWS, BIAS, REST, POST, TOP = range(OWN, OWN + 7)
+    GLIDED = 1 << WET | sum(1 << k for k in range(OWN, OWN + 7))
+    LEAN = True                                 # in place: no copies and no mix in the frame, and the level is its own
+    TREBLE, TAPE, PREAMP = range(3)
+    ONE = tables.VBOOST_ONE
+    MOST, IN = 3 * (ONE // 2), (1 << 25) - 1
+
+    def __init__(self):
+        self.start()
+
+    def start(self):
+        self.low = self.still = self.top = 0
+
+    @classmethod
+    def curve(cls, v):
+        """v - 4/27 v^3 from -1.5 to 1.5, where it is level, and level beyond."""
+        v = held(v, -cls.MOST, cls.MOST)
+        return v - ((((v * v) >> 24) * v >> 24) * tables.VBOOST_THIRD >> 16)
+
+    def set(self, p):
+        s = [0] * SETTINGS
+        voice, pre = p[1], tables.VBOOST_PRE[p[1]]
+        s[WET] = decibels(p[3])
+        s[self.LOW] = (knob(tables.VBOOST_TREBLE, p[2]), tables.VBOOST_TAPE_LOW, knob(tables.VBOOST_PREAMP_LOW, p[2]))[voice]
+        s[self.TOP] = (UNITY, knob(tables.VBOOST_TAPE, p[2]), knob(tables.VBOOST_PREAMP_TOP, p[2]))[voice]
+        s[self.GAIN] = decibels(p[0]) * pre >> 8
+        s[self.LOWS] = UNITY * pre >> 8 if voice == self.TREBLE else 0
+        s[self.BIAS] = tables.VBOOST_BIAS[voice]
+        s[self.REST] = self.curve(tables.VBOOST_BIAS[voice])
+        s[self.POST] = tables.VBOOST_POST[voice]
+        return s
+
+    def run(self, s, x):
+        corner, gain, lows, bias, rest, post, round_off = s[self.LOW:self.TOP + 1]
+        level = s[WET]
+        for i, v in enumerate(x):
+            v = held(v, -self.IN, self.IN)
+            self.low += (v - self.low) * corner >> 16
+            v = ((v - self.low) * gain >> 16) + (self.low * lows >> 16)
+            v = (self.curve(v + bias) - rest) * post >> 16
+            self.still += (v - self.still) >> 10
+            v -= self.still
+            self.top += (v - self.top) * round_off >> 16
+            x[i] = held(self.top * level >> 16, -LIMIT, LIMIT)
+
+
+EFFECTS = {e.NAME: e for e in (Octaver, Swell, Reverse, Ensemble, Vintage, Glide, Ambience, Dual, VBoost)}
 
 
 class Block:
@@ -579,15 +629,21 @@ class Block:
             self.now, self.ready = list(self.goal), True
             self.effect.start()
         out = []
+        lean = getattr(self.effect, 'LEAN', False)
         for k in range(0, len(samples), CHUNK):
-            source = [held(v, -LIMIT, LIMIT) for v in samples[k:k + CHUNK]]
-            n = len(source)
-            for j in range(OWN, SETTINGS):
+            n = len(samples[k:k + CHUNK])
+            for j in range(WET if lean else OWN, SETTINGS):
                 if self.effect.GLIDED >> j & 1:
                     step = toward((self.goal[j] - self.now[j]) * n, GLIDE)
                     self.now[j] = self.now[j] + step if step else self.goal[j]
                 else:
                     self.now[j] = self.goal[j]
+            if lean:                                # in place: the samples as they came, and what it leaves is the block's sound
+                x = list(samples[k:k + CHUNK])
+                self.effect.run(self.now, x)
+                out += x
+                continue
+            source = [held(v, -LIMIT, LIMIT) for v in samples[k:k + CHUNK]]
             x = list(source)
             self.effect.run(self.now, x)
             dry, wet = self.now[DRY], self.now[WET]
