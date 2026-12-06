@@ -81,11 +81,13 @@ A change that only moves knobs or switches blocks comes without a gap. One that 
 |---|---|---|
 | The same chain with other knobs; a scene of knobs or of blocks switched | none | not measured |
 | Another chain, the same capture and cab IR | about 20 ms | about 25 ms |
-| Another capture | 0.15 to 0.18 s | 0.25 to 0.32 s |
-| Another cab IR | 0.06 to 0.2 s | not measured |
-| A capture and a cab IR both | 0.25 to 0.55 s | 0.45 to 1.2 s |
-| A scene with a capture of its own | about 0.13 s | not measured |
-| A scene with the cab block's own IR | 0.04 to 0.2 s | not measured |
+| A preset with another capture | about 0.1 s | 0.25 to 0.32 s |
+| A preset with another cab IR | 0.06 to 0.09 s | not measured |
+| A preset with another capture and another cab IR | 0.2 to 0.28 s | 0.45 to 1.2 s |
+| A scene with a capture of its own | none: the rest of the chain plays on | not measured |
+| A scene with the cab block's own IR | 0.08 to 0.09 s | not measured |
+
+Since 1.4.0 a scene that brings its own capture no longer mutes the output: only the capture is held for a moment, and what stands behind it, a delay or a reverb, goes on. At the faster speed the pedal also reads a capture and a cab IR in larger pieces while the output is muted, which is what shortened the other rows; in 1.3.0 they were 0.15 to 0.18 s, 0.06 to 0.2 s, 0.25 to 0.55 s and 0.04 to 0.2 s. At the standard speed a piece is as small as it was, because there the sound has less time to spare around each read, so the second column is that of 1.3.0.
 
 A save (**Save**, a held footswitch, a scene saved) mutes the output for about 15 to 20 ms. While USB audio is on, also the changes of the first row were silent for about 20 ms in the recording.
 
@@ -96,7 +98,7 @@ So for a song without gaps, keep its sounds in one preset as [scenes](scenes.md)
 From the input to the output the pedal takes 8.5 ms before anything of the chain, of which 1.7 ms are its converters. The output limiter of the [settings](levels.md#settings-for-every-preset) adds 1 ms: 9.5 ms in all for a preset without a capture. The two presets with a capture that were measured came to 13 and 14.5 ms in all.
 
 ::: tried
-Measured on one pedal with 1.3.0, on 6 December 2026. The silences are from the pedal's own trace of each block, five to twenty changes of each kind, and from a recording of its output over USB with a tone in place of the guitar; the latency is from a patch cable from the output to the input. One pedal and one set of presets: other captures, cab IRs and chains take other times.
+Measured on one pedal on 6 December 2026: the faster speed's column with a development build of 1.4.0, the standard speed's column, the save and the latency with 1.3.0. The silences are from the pedal's own trace of each block, five to twenty changes of each kind; with 1.3.0 also from a recording of its output over USB with a tone in place of the guitar, which the build of 1.4.0 has not had yet, so what a scene with its own capture sounds like at the output was not recorded or heard. The latency is from a patch cable from the output to the input. One pedal and one set of presets: other captures, cab IRs and chains take other times.
 :::
 
 ## How the firmware uses its memory

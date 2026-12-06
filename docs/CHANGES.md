@@ -19,6 +19,14 @@ stay ([installation guide](../INSTALLATION.md#update)).
   sample for sample, both channels of a block that makes two, a level that moves, blocks switched off and on, stored
   presets and scenes, and that an older build can have left nothing but 0 where the level is kept. Not tried on a pedal,
   and not heard yet.
+- **Shorter gaps when a sound changes.** A scene that brings its own capture, and a capture chosen from the library, no longer
+  mute the output: only the capture is held for a moment and the rest of the chain plays on, where 1.3.0 was silent for about
+  0.13 s. At the faster processor speed a preset that brings another capture or another cab IR mutes the output for about half
+  as long as before: another capture about 0.1 s (0.16 before), another cab IR 0.06 to 0.09 s (0.13), both 0.2 to 0.28 s
+  (0.43 to 0.48). At the standard speed those preset changes are as they were ([guide](guide/limits.md#changing-sounds-how-long-the-pedal-is-silent)).
+  Measured on one pedal by its own trace of each block, ten changes of each kind; not recorded at the output and not heard
+  yet. Two things that were tried and measured did not go in: reads twice as large, which made the output run dry now and
+  then, and saves written in small pieces, which made a save slower.
 - **As much memory for presets as in 1.3.0.** The two additions took 0.9 KB of the pedal's RAM, and a preset that fills the
   memory for effects then refused a cab block that went back to the pedal's own IR. The descriptions of HyperRig's own
   effects are in the flash now, with only what the sound needs of them in the RAM, and the heap is as large as it was.
