@@ -36,7 +36,7 @@
  * first packet (so the first trial on a pedal: Windows saw the microphone, and three packets went in all).
  * Seen on the pedal: endpoint 3 is switched on by the bit 22 of CON0 (as endpoint 1 by the bit 20), and takes both directions at once.
  *
- * UAC: the state; UAC on, UAC off: the trial, and off. The answer is UAC <port 0 off, 1 waiting, 2 on, 3 refused> <streaming> <packets>
+ * UAC: the state; UAC on, UAC off: the trial, and off. The answer is UAC <port 0 off, 1 waiting, 2 on, 3 refused, 4 not turned on for this start (HRFEAT, features.c)> <streaming> <packets>
  * <frames> <starts again> <empty> <playing> <packets heard> <frames heard> <starts of the playback>. HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of
  * this code has been made. */
 #include <stdint.h>
@@ -55,7 +55,7 @@ enum { S_PRESENT = 1, S_CONFIGURED = 3, S_FUNCTIONS = 3376, S_WRITER = 540, S_TW
 enum { TX_CSR2 = 18, CSR2_ISO = 0x40, CSR2_MODE = 0x20, READY = 1, ACKNOWLEDGE = 0, STALL = 3 };
 enum { TXCSR_SEND = READY | (CSR2_ISO | CSR2_MODE) << 8 };          /* TxPktRdy, with the direction in and isochronous kept */
 enum { TRIAL_MS = 45000, REFUSED_MS = 15000, OUT_MS = 3000, ANSWER_TURNS = 20 };
-enum { PORT_OFF, PORT_WAITING, PORT_ON, PORT_REFUSED };
+enum { PORT_OFF, PORT_WAITING, PORT_ON, PORT_REFUSED, PORT_NO_MEMORY };       /* the last: USB audio is not turned on for this start */
 #define CON0 (*(volatile uint32_t *)0x11800)
 #define EP3_COUNT (*(volatile uint32_t *)0x11814)
 #define EP3_OFF (1u << 22)
@@ -119,16 +119,18 @@ _Static_assert(CONTROL_BYTES == 10 + 12 + 9 + 12 + 9 && AT_CONTROL == 8 + 2 && A
                && AT_STREAM0 == 8 + 9 + CONTROL_BYTES + 2 && AT_STREAM1 == AT_STREAM0 + 9
                && AT_PLAY0 == AT_STREAM0 + 9 + 9 + 7 + 11 + 9 + 7 && AT_PLAY1 == AT_PLAY0 + 9, "the places of the interface numbers");
 
-static uint32_t ring[RING] __attribute__((aligned(4)));          /* frames: left in the low half, right in the high */
-static uint8_t packet[PACKET + 4] __attribute__((aligned(4)));
-static uint32_t heard[HEARD] __attribute__((aligned(4)));        /* the computer's frames, as ring's */
+/* The rings and the endpoints' buffers are taken from the heap once, at the pedal's start, when USB audio is turned on for it
+ * (features.c): a pedal that does not use it keeps their 10.4 KB for the sound. Without them the function is not offered. */
+static uint32_t *ring;                                    /* RING frames: left in the low half, right in the high */
+static uint8_t *packet;                                   /* PACKET + 4 bytes */
+static uint32_t *heard;                                   /* HEARD of the computer's frames, as ring's */
 /* The playback endpoint's buffer. The controller takes the computer's packets into two places of it in turn: the buffer itself, and
  * a place further on (seen on the pedal: with a buffer of 200 bytes, every other packet went over the ring that followed it; with
  * 404 bytes, past them). The pedal finds the second place where a packet first comes in that is not in the first. The buffer is
  * marked all through before the endpoint starts; a place read is marked again in its first two words, and the place not marked is
  * the new packet, so a packet out of step or lost is followed. */
 enum { AREA = 2048, MARK = 0x5aa5a55a, PAST_FIRST = (OUT_PACKET + 7) / 8 * 8 / 4 };
-static uint32_t inbox[AREA / 4] __attribute__((aligned(4)));
+static uint32_t *inbox;                                   /* AREA / 4 words */
 
 static volatile struct {
     uint32_t made;                                        /* frames put into the ring */
@@ -464,12 +466,31 @@ unsigned hyperrig_uac_describe(unsigned usb, uint8_t *to, unsigned *interface)
     return sizeof function;
 }
 
+/* At the pedal's start, when USB audio is turned on for it (features.c): the memory of the rings and of the endpoints' buffers, and
+ * the wish for the port, which is then offered as soon as the USB device starts. 1 when the memory is there. */
+extern void *L0203c15c(uint32_t bytes);                   /* gives memory, or 0 */
+int hyperrig_uac_memory(void)
+{
+    uint32_t *memory;
+    if (ring)
+        return 1;
+    memory = L0203c15c((RING + HEARD) * 4 + AREA + (PACKET + 4 + 3) / 4 * 4);
+    if (!memory)
+        return 0;
+    heard = memory;
+    inbox = heard + HEARD;
+    packet = (uint8_t *)(inbox + AREA / 4);
+    ring = (uint32_t *)(packet + (PACKET + 4 + 3) / 4 * 4);
+    port.wanted = 1;
+    return 1;
+}
+
 /* The USB device starts: after the serial port and MIDI, the microphone, when it is wanted (from midi_usb.h). */
 void hyperrig_uac_functions(void)
 {
     unsigned k;
     void **list = (void **)(L01c26890 + S_FUNCTIONS);
-    port.offered = port.wanted && !port.refused;
+    port.offered = port.wanted && !port.refused && ring;
     port.described = 0;
     port.fresh = 1;
     run.streaming = 0;
@@ -486,6 +507,8 @@ void hyperrig_uac_functions(void)
 
 static void port_ask(unsigned wanted)
 {
+    if (!ring)                                            /* not turned on for this start: nothing to offer */
+        return;
     port.refused = 0;
     port.wanted = wanted;
     port.trial = wanted > port.offered;
@@ -494,7 +517,7 @@ static void port_ask(unsigned wanted)
 
 static unsigned state(void)
 {
-    return port.refused ? PORT_REFUSED : !port.offered ? PORT_OFF : L01c26890[S_CONFIGURED] ? PORT_ON : PORT_WAITING;
+    return !ring ? PORT_NO_MEMORY : port.refused ? PORT_REFUSED : !port.offered ? PORT_OFF : L01c26890[S_CONFIGURED] ? PORT_ON : PORT_WAITING;
 }
 
 /* Once in each turn of the control scan, in the main task. */

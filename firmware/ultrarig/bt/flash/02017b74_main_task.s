@@ -414,6 +414,11 @@ L02017fb6:
     call L0203c15c
     r9 = r0
 L02017fd4:
+; HyperRig MINI: the parts that are turned on take their memory here, before the pool is made from what is left
+; (mini/product/features.c).
+.if MINI_PRODUCT
+    call hyperrig_features_start  ; @call.xl
+.endif
     r0 = 613
     r0 = [r14+r0<<2]
     if (r0 != 0) goto L02018064

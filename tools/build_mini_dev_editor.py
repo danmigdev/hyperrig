@@ -48,8 +48,8 @@ FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'S
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
          'SNAPNAME', 'SNAPDEL', 'FSA', 'FSMODE', 'FSPRESS', 'FSLED', 'LEDCFG', 'FSDO', 'GSAVE']    # of app/mini/mini-dev-rules.js
 PRODUCT_ADDED = ['KNOB', 'IRBEGIN', 'IRB', 'IREND', 'ISAVE', 'ILOAD', 'IDEL', 'IREAD', 'FXIR',
-                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES', 'GTR', 'UAC', 'CLKTEST', 'CLKSTATE']
-CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB', 'CLKTEST', 'CLKSTATE']      # of a product build: not over Bluetooth (the firmware keeps the first four to the cable; the clock's test is the page's to keep there)
+                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES', 'GTR', 'UAC', 'CLKTEST', 'CLKSTATE', 'HRFEAT']
+CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB', 'CLKTEST', 'CLKSTATE', 'HRFEAT']      # of a product build: not over Bluetooth (the firmware keeps the first four to the cable; the clock's test is the page's to keep there)
 RULES = ROOT / 'app/mini/mini-dev-rules.js'
 PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the sizes of the controls, and the size of everything;
                  'product-try.css', 'product-presetfile.js', 'product-try.js', 'product-share.js',      # trying without saving; Patchstorage in the desktop program

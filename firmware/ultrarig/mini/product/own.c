@@ -59,12 +59,14 @@ struct section {
     unsigned (*put)(uint8_t *to, unsigned room);           /* how many bytes it put */
 };
 unsigned hyperrig_profiles_put(uint8_t *to, unsigned room);                          /* profiles.c */
+unsigned hyperrig_features_put(uint8_t *to, unsigned room);                          /* features.c */
 static const struct section sections[] = {
     { 'P', hyperrig_pairs_put },                          /* the pairs A+B and B+C in Custom */
     { 'M', hyperrig_map_put },                            /* MIDI's map */
     { 'T', tiles_put },                                   /* the stage view's rows, the editor's bytes */
     { 'C', hyperrig_ble_midi_put },                       /* the Bluetooth MIDI controllers that are let in again */
     { 'G', hyperrig_profiles_put },                       /* the guitar profiles, and the one in use */
+    { 'F', hyperrig_features_put },                       /* the parts turned on for the next start, when not the default */
 };
 
 static struct {

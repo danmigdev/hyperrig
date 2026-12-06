@@ -299,10 +299,15 @@ The pedal as a sound card over the USB cable. What it plays goes to the computer
 backing track. The recording has the pedal's sound alone, without what the computer plays. The computer's volume sets how loud
 that is.
 
-In the editor, **Settings**, **Connections**, **USB audio**: **On**. The pedal leaves the computer for a moment and comes back as a sound card too;
-when the editor does not find it again, the pedal turns it off by itself. It is off again when the pedal is switched off. On
-Windows it is **Microphone (Tank-M HyperRig)** among the inputs, and **Speakers (Tank-M HyperRig)** among the outputs. While a
-computer records, and while it plays, it takes a little of the room for blocks.
+In the editor, **Settings**, **Connections**, **USB audio**: **On**. The pedal restarts, which takes a few seconds and stops the
+sound meanwhile, and comes back as a sound card too; the editor finds it again by itself. It stays a sound card through
+restarts until you choose **Off**. On Windows it is **Microphone (Tank-M HyperRig)** among the inputs, and **Speakers (Tank-M
+HyperRig)** among the outputs. While a computer records, and while it plays, it takes a little of the room for blocks.
+
+The restart is new in 1.3.0, and it is what gives memory back: while USB audio is off, the pedal keeps the 10 KB of memory that
+USB audio needs for the sound instead (on the pedal it was measured on, a capture with a cab IR, a delay and Ambience left
+29 KB free with USB audio off and 19 KB with it on). After **Off**, that memory is with the sound again from the pedal's next
+start. When a computer does not take the sound card, the pedal goes on without it until it is started again.
 
 ## Bluetooth audio
 

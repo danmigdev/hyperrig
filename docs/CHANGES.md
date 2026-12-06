@@ -19,6 +19,10 @@ stay ([installation guide](../INSTALLATION.md#update)).
   where 1.2.0 broke up; with the heaviest preset tried there, a slight drop was still heard from time to time. At the standard
   speed a capture with music leaves no time for effects, which is what the next point is for
   ([manual](MANUAL.md#bluetooth-audio)).
+- **Memory back from USB audio.** The 10 KB that USB audio needs are now taken only while it is turned on, so a pedal that
+  does not use it has them for the sound: on the pedal it was measured on, a capture with a cab IR, a delay and Ambience
+  left 29 KB free instead of 19 KB. For that, turning USB audio on now restarts the pedal (a few seconds), and it stays on
+  through restarts until it is turned off ([manual](MANUAL.md#usb-audio)).
 - **Processor speed.** The pedal's processor starts at 360 MHz, and most can run faster. In **Settings**, under
   **Maintenance**, the editor can now ask the pedal to test three faster speeds with its own sound, which takes about a
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music

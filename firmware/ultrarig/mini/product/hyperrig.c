@@ -100,6 +100,10 @@ int hyperrig_console(const char *word, const char *rest)
         return hyperrig_ramp_console(rest);
     if (same(word, "UAC"))
         return hyperrig_uac_console(rest);
+    if (same(word, "HRFEAT")) {                           /* the parts that can be turned off (features.c) */
+        int hyperrig_features_console(const char *rest);
+        return hyperrig_features_console(rest);
+    }
     if (same(word, "OWN"))
         return hyperrig_own_console(rest);
     if (same(word, "PAIRS"))
