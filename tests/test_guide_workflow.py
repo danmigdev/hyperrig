@@ -1,0 +1,110 @@
+"""The workflow that publishes the guide (.github/workflows/guide.yml): when it runs, what it may do, that it builds the site with
+the repository's own builder, and that nothing but GitHub's own actions takes part. Read as text, and as YAML where PyYAML is
+installed. Nothing is run or published here: the deployment itself can only be seen on GitHub."""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:                     # the checks of the text below hold without it
+    yaml = None
+
+ROOT = Path(__file__).resolve().parents[1]
+TEXT = (ROOT / '.github/workflows/guide.yml').read_text(encoding='utf-8')
+CODE = '\n'.join(line.split(' #')[0] for line in TEXT.split('\n') if not line.lstrip().startswith('#'))      # without its comments
+USES = re.findall(r'^\s*(?:- )?uses: (\S+)', CODE, re.M)
+PAGES = {'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages'}
+# The three actions of Pages are named by their major version: their commits could not be looked up where this was written,
+# without a network. Each that is pinned to its commit, as the others are, leaves this set.
+NAMED_BY_VERSION = set(PAGES)
+
+
+class TheText(unittest.TestCase):
+    def test_only_actions_of_github_take_part(self):
+        self.assertEqual({u.split('@')[0] for u in USES}, {'actions/checkout', 'actions/setup-python', *PAGES})
+        for use in USES:
+            name, _, ref = use.partition('@')
+            self.assertTrue(name.startswith('actions/'), use)
+            if name in NAMED_BY_VERSION:
+                self.assertRegex(ref, r'^v[0-9]+$', use)
+            else:
+                self.assertRegex(ref, r'^[0-9a-f]{40}$', use)                               # a commit, not a name that can move
+
+    def test_the_actions_it_shares_with_the_release_are_the_same_commits(self):
+        release = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        for name in ('actions/checkout', 'actions/setup-python'):
+            line = next(l.strip() for l in TEXT.split('\n') if f'uses: {name}@' in l)
+            self.assertIn(line, release, name)
+
+    def test_it_builds_the_site_with_the_builder_and_publishes_that_folder(self):
+        self.assertIn('run: python -B tools/build_guide_site.py --output build/guide-site\n', CODE)
+        self.assertIn('run: python -B tools/build_guide_site.py --check build/guide-site\n', CODE)
+        self.assertRegex(CODE, r'uses: actions/upload-pages-artifact@\S+\n\s+with:\n\s+path: build/guide-site\n')
+        self.assertLess(CODE.index('tools/build_guide_site.py --output'), CODE.index('actions/upload-pages-artifact'))
+        self.assertTrue((ROOT / 'tools/build_guide_site.py').is_file())
+        self.assertEqual(len(re.findall(r'^\s*(?:- )?run: ', CODE, re.M)), 2)               # nothing else is run
+
+    def test_it_asks_nothing_of_anyone_else(self):
+        for word in ('curl', 'wget', 'npm', 'pip ', 'apt', 'secrets.', 'http://', 'https://', 'docker', 'gh '):
+            self.assertNotIn(word, CODE, word)
+        self.assertEqual(re.findall(r'https?://[^\s)]+', TEXT), ['https://danmigdev.github.io/hyperrig/'])        # in a comment: where the guide is read
+        self.assertIn('persist-credentials: false', CODE)
+
+    def test_when_it_runs(self):
+        on = CODE[CODE.index('\non:\n'):CODE.index('\npermissions:')]
+        self.assertEqual(on.split(), ['on:', 'release:', 'types:', '[published]', 'workflow_dispatch:'])
+        for other in ('push:', 'pull_request', 'schedule:', 'workflow_run', 'issue'):
+            self.assertNotIn(other, CODE, other)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease", CODE)
+
+    def test_what_it_may_do(self):
+        granted = re.findall(r'^\s+([a-z-]+): (read|write|none)\s*$', CODE, re.M)
+        self.assertEqual(sorted(granted), [('contents', 'read'), ('contents', 'read'), ('id-token', 'write'), ('pages', 'read'), ('pages', 'write')])
+        self.assertNotIn('write-all', CODE)
+        build = CODE[CODE.index('\n  build:'):CODE.index('\n  deploy:')]
+        self.assertNotIn('write', build)                                                    # the job that runs the repository's code only reads
+
+
+@unittest.skipUnless(yaml, 'PyYAML is not installed')
+class AsYaml(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = yaml.safe_load(TEXT)
+        cls.on = cls.doc.get('on', cls.doc.get(True))                                       # YAML 1.1 reads the key "on" as true
+
+    def test_it_is_yaml_with_the_two_jobs(self):
+        self.assertEqual(self.doc['name'], 'Publish the guide')
+        self.assertEqual(list(self.doc['jobs']), ['build', 'deploy'])
+
+    def test_the_triggers(self):
+        self.assertEqual(self.on, {'release': {'types': ['published']}, 'workflow_dispatch': None})
+
+    def test_the_permissions(self):
+        jobs = self.doc['jobs']
+        self.assertEqual(self.doc['permissions'], {'contents': 'read'})
+        self.assertEqual(jobs['build']['permissions'], {'contents': 'read', 'pages': 'read'})
+        self.assertEqual(jobs['deploy']['permissions'], {'pages': 'write', 'id-token': 'write'})
+
+    def test_the_steps(self):
+        jobs = self.doc['jobs']
+        build = jobs['build']['steps']
+        self.assertEqual([s.get('uses', '').split('@')[0] or s['run'] for s in build],
+                         ['actions/checkout', 'actions/setup-python', 'python -B tools/build_guide_site.py --output build/guide-site',
+                          'python -B tools/build_guide_site.py --check build/guide-site', 'actions/configure-pages', 'actions/upload-pages-artifact'])
+        self.assertEqual(build[0]['with'], {'persist-credentials': False})
+        self.assertEqual(build[-1]['with'], {'path': 'build/guide-site'})
+        self.assertEqual(jobs['deploy']['needs'], 'build')
+        self.assertEqual(jobs['deploy']['environment']['name'], 'github-pages')
+        self.assertEqual([s['uses'].split('@')[0] for s in jobs['deploy']['steps']], ['actions/deploy-pages'])
+        self.assertEqual(self.doc['concurrency'], {'group': 'pages', 'cancel-in-progress': False})
+        for job in jobs.values():
+            self.assertLessEqual(job['timeout-minutes'], 10)
+            self.assertEqual(job['runs-on'], 'ubuntu-24.04')
+            self.assertFalse([s for s in job['steps'] if 'env' in s or 'token' in (s.get('with') or {})])
+
+
+if __name__ == '__main__':
+    unittest.main()
