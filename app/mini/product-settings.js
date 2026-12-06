@@ -7,7 +7,7 @@
   const groups = [
     ["sound", "Sound", "For every preset, including bypass. You hear changes now; Save to pedal keeps them."],
     ["controls", "Controls", "Footswitches, lights and MIDI messages. Save to pedal keeps changes to the pedal."],
-    ["connections", "Connections", "Choose how the pedal connects. Turning USB audio on or off briefly reconnects the USB port."],
+    ["connections", "Connections", "Choose how the pedal connects. A change here restarts the pedal, or reconnects its USB port for a moment."],
     ["presets", "Presets", "Keep a backup of the pedal, restore one, or recover an earlier version of a preset."],
     ["app", "App & help", "Options for this app, connected services and help. These options do not change your presets."],
     ["maintenance", "Maintenance", "Firmware, audio-engine controls and diagnostics. Reports are shared only when you choose to send them."],
