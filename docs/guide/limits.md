@@ -73,6 +73,32 @@ Where there is no room for a band of the EQ the editor says so; a preset that is
 
 At the standard speed, 360 MHz, a capture with music from a phone leaves the effects no time, and the pedal leaves them out. At 396 MHz, on the pedal it was tried on, a capture with a compressor, a delay and Ambience played with the music without a break. See [music from a phone](bluetooth-audio.md).
 
+## Changing sounds: how long the pedal is silent
+
+A change that only moves knobs or switches blocks comes without a gap. One that brings another capture or another cab IR mutes the output while the pedal puts it in, and that takes longer at the standard processor speed, because the pedal does it in the time the sound leaves free:
+
+| Change | At the faster speed, 396 MHz | At the standard speed, 360 MHz |
+|---|---|---|
+| The same chain with other knobs; a scene of knobs or of blocks switched | none | not measured |
+| Another chain, the same capture and cab IR | about 20 ms | about 25 ms |
+| Another capture | 0.15 to 0.18 s | 0.25 to 0.32 s |
+| Another cab IR | 0.06 to 0.2 s | not measured |
+| A capture and a cab IR both | 0.25 to 0.55 s | 0.45 to 1.2 s |
+| A scene with a capture of its own | about 0.13 s | not measured |
+| A scene with the cab block's own IR | 0.04 to 0.2 s | not measured |
+
+A save (**Save**, a held footswitch, a scene saved) mutes the output for about 15 to 20 ms. While USB audio is on, also the changes of the first row were silent for about 20 ms in the recording.
+
+So for a song without gaps, keep its sounds in one preset as [scenes](scenes.md) of knobs and switches, and give presets that follow each other the same capture and the same cab where you can. The [processor speed test](processor-speed.md) halves the long ones.
+
+## Latency
+
+From the input to the output the pedal takes 8.5 ms before anything of the chain, of which 1.7 ms are its converters. The output limiter of the [settings](levels.md#settings-for-every-preset) adds 1 ms: 9.5 ms in all for a preset without a capture. The two presets with a capture that were measured came to 13 and 14.5 ms in all.
+
+::: tried
+Measured on one pedal with 1.3.0, on 6 December 2026. The silences are from the pedal's own trace of each block, five to twenty changes of each kind, and from a recording of its output over USB with a tone in place of the guitar; the latency is from a patch cable from the output to the input. One pedal and one set of presets: other captures, cab IRs and chains take other times.
+:::
+
 ## How the firmware uses its memory
 
 Since 1.3.0 there is one firmware. 1.1.1 and 1.2.0 had two, with and without Bluetooth audio, because the one with it had much less memory: about 73 KB free beside a capture on 1.2.0, about 14 KB on 1.1.1.
