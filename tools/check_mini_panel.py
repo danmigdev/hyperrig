@@ -44,6 +44,7 @@ BASE, RAM = 0x02000120, 0x01C00000
 STATE, SETTINGS = 'L01c26890', 'L01c1f180'
 SCAN, LINE = 'panel_inputs_switch_scan', 'tuner_and_control_records_console_line'
 STEP = 'selection_preset_step'                # the next preset and the one before: a switch's action, the pairs of Stomp, MIDI
+PAIRS_TURN = 'hyperrig_pairs_turn'            # of a product build: its part of each turn of the control scan for the switches
 # Services of the switch event and of the console line: recorded, with what they answer.
 RECORDED = {'preset_storage_available': None, 'storage_coordination_notify': 0, 'preset_loader_load': 0,
             'footswitch_events_preset_save': 0, 'panel_inputs_event_queue': 0, 'console_helpers_ble_advertise': 0,
@@ -304,6 +305,8 @@ def check(panel, product, identity):
             saved.append([c[1] for c in panel.took('footswitch_events_preset_save')])
         row('live mode: the pairs change the bank, a hold saves', went == [(banks - 1, 1, 0), (1, 1, 0)] and saved == [[0], [1], [2]], (went, saved))
     steps(panel, product, row)
+    if product:
+        at_the_press(panel, row)
     bluetooth_holds(panel, product, row)
     if product:
         wheel_and_battery(panel, row)
@@ -365,6 +368,82 @@ def steps(panel, product, row):
         row('a preset that does not load is passed over, and the one that plays is not loaded in its place', passed == [9], passed)
     else:
         row('v4: a step with one preset stored loads it again, as the application does', alone == [[4], [4]] and passed == [9, 4], [alone, passed])
+
+
+def at_the_press(panel, row):
+    """A preset at the press (HRSET press=1, mini/product/options.c and pairs.c), in the factory layout: the application's own scan of the
+    switches and its switch event, with HyperRig's part of each turn after the scan, as the control scan has them."""
+    def fresh(plays, presets=range(32), bank=0, press=1):
+        panel.reset(presets)
+        panel.cpu.mem.write(panel.where[SETTINGS] + G_PRESET, (plays & sim.M).to_bytes(4, 'little'))
+        panel.byte(STATE, S_BANK, bank)
+        panel.lines.clear()
+        panel.console(f'HRSET press={press}')
+        said = panel.lines[:]
+        panel.calls.clear()
+        return said
+
+    def play(*steps):
+        """(switches, ms) one after the other: the presets loaded as (ms since the first, preset), and those saved."""
+        start, loads = panel.now, []
+        for switches, ms in steps:
+            for index in range(3):
+                panel.byte(STATE, S_LEVEL + index, int(index in switches))
+            for _ in range(ms // 10):
+                panel.now += 10
+                panel.run(SCAN, [10, 0, panel.now])
+                panel.run(PAIRS_TURN, [panel.now])
+                seen = panel.took('preset_loader_load')
+                while len(loads) < len(seen):
+                    loads.append((panel.now - start, seen[len(loads)][1]))
+        return loads, [c[1] & 0xFFFFFFFF for c in panel.took('footswitch_events_preset_save')]
+
+    said = fresh(1)
+    row('HRSET press=1 is taken and said', said == ['HRSET press=1 lpf=0\n'], said)
+    held = play(((A,), 300), ((), 60))
+    row('with it, a preset comes while its switch is still down, once the wait of a pair is over, and its release is nothing',
+        len(held[0]) == 1 and held[0][0][1] == 0 and 45 <= held[0][0][0] <= 70 and held[1] == [] and panel.byte(STATE, S_BYPASS) == 0, held)
+    fresh(1, press=0)
+    late = play(((A,), 300), ((), 60))
+    row('without it, the preset comes when the switch is let go, as before', len(late[0]) == 1 and late[0][0][1] == 0 and late[0][0][0] > 300, late)
+    fresh(1)
+    long = play(((A,), 1300), ((), 60))
+    row('held a second, that switch saves nothing: the preset has come', [x[1] for x in long[0]] == [0] and long[1] == [], long)
+    fresh(1)
+    short = play(((A,), 30), ((), 100))
+    row('let go before the wait is over, it is the application\'s tap at the release: the preset once', [x[1] for x in short[0]] == [0] and short[0][0][0] <= 50, short)
+    fresh(0)
+    own = play(((A,), 120), ((), 60))
+    bypass = panel.byte(STATE, S_BYPASS)
+    fresh(0)
+    own_held = play(((A,), 1300), ((), 60))
+    row('the switch of the preset that plays is bypass at its release, and saves when held, as before', own == ([], []) and bypass == 1 and own_held == ([], [0]),
+        [own, bypass, own_held])
+    fresh(0, presets=set(range(32)) - {2})
+    empty = play(((C,), 120), ((), 60))
+    fresh(0, presets=set(range(32)) - {2})
+    empty_held = play(((C,), 1300), ((), 60))
+    row('the switch of an empty place loads nothing, and saves there when held, as before', empty == ([], []) and empty_held == ([], [2]), [empty, empty_held])
+    went = {}
+    for name, steps in (('A then B', (((A,), 20), ((A, B), 120), ((), 60))), ('C then B', (((C,), 20), ((B, C), 120), ((), 60))),
+                        ('B and C held', (((B,), 20), ((B, C), 1200), ((), 60)))):
+        fresh(10, bank=3)
+        loads, saves = play(*steps)
+        went[name] = (loads, saves, panel.byte(STATE, S_BANK), panel.byte(STATE, S_TUNER))
+    row('two switches within the wait are a pair as before: the bank, B+C held the tuner, and no preset comes',
+        went == {'A then B': ([], [], 2, 0), 'C then B': ([], [], 4, 0), 'B and C held': ([], [], 3, 1)}, went)
+    fresh(10, bank=3)
+    apart = play(((A,), 80), ((A, B), 120), ((), 60))
+    row('a second switch later than the wait is a press of its own: each preset comes, and the bank stays',
+        [x[1] for x in apart[0]] == [9, 10] and apart[1] == [] and panel.byte(STATE, S_BANK) == 3, [apart, panel.byte(STATE, S_BANK)])
+    fresh(1)
+    panel.byte(STATE, S_TUNER, 1)
+    tuner = play(((A,), 300), ((), 60))
+    row('with the tuner on, a press closes it and no preset comes', tuner == ([], []) and panel.byte(STATE, S_TUNER) == 0, [tuner, panel.byte(STATE, S_TUNER)])
+    fresh(1)
+    panel.byte(STATE, S_MODE, 1)
+    live = play(((A,), 300), ((), 60))
+    row('in live mode no preset comes at a press', live == ([], []), live)
 
 
 def way_to_the_loader(panel, row):
@@ -534,7 +613,7 @@ def load(build):
     manifest = json.loads((build / 'build-manifest.json').read_bytes())
     wanted = {STATE, SETTINGS, SCAN, LINE, STEP, HOLD, HOLD_END, 'hyperrig_restart_with', BLE_COMMAND, *RECORDED}
     if manifest.get('product'):
-        wanted |= {TURN, 'phase3_p13_get_device_descriptor'}
+        wanted |= {TURN, PAIRS_TURN, 'phase3_p13_get_device_descriptor'}
     found = {}
     with (build / 'link/app.elf').open('rb') as elf:
         for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():

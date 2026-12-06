@@ -428,6 +428,7 @@ function hrFactory(el) {
   el.innerHTML = `<section class="fsfac" aria-label="What A, B and C do"><div class="fsfg"><span></span>${["A", "B", "C"].map(x => `<b class="fsk">${x}</b>`).join("")}` +
     `<span class="fsfl">Tap</span>${(S.fm && S.fm.live ? ["First reverb", "First delay", "First modulation"] : [0, 1, 2].map(f => `Preset ${slotTxt(((S.fm && S.fm.bank) || 1) * 3 - 3 + f)}`)).map(x => `<span class="fsfv">${x}</span>`).join("")}</div>` +
     `<p class="fsfx"><span>Bluetooth: hold A+B 3 s on, 6 s off</span></p></section>`;
+  if (typeof hrPressRow === "function") hrPressRow(el);      // a preset at the press (product-options.js)
 }
 /* Beside the preset's name: a mark when the pedal is bypassed or in live mode. What A, B and C do otherwise (Stomp, Scenes, Custom) is said in
  * Footswitches, and not again here. */

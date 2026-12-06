@@ -172,6 +172,9 @@
     put(out, "eq", each(own(raw, "eq"), 5, v => whole(v, -12, 12)));
     const hz = whole(own(raw, "high_pass_hz"), 0, 120);
     put(out, "high_pass_hz", hz === 0 || hz >= 20 && hz % 5 === 0 ? hz : null);
+    const top = whole(own(raw, "low_pass_hz"), 0, 12000);
+    put(out, "low_pass_hz", top === 0 || top >= 3000 && top % 500 === 0 ? top : null);
+    put(out, "presets_on_press", flag(own(raw, "presets_on_press")));
     put(out, "tails", flag(own(raw, "tails")));
     put(out, "whine_filter", flag(own(raw, "whine_filter")));
     if (obj(glide)) {
@@ -207,6 +210,8 @@
     if (s.light) for (const k of Object.keys(s.light)) out.push(`LEDCFG ${k}=${s.light[k]}`);
     if (s.eq) s.eq.forEach((v, i) => out.push(`GEQ ${i} ${v}`));
     if (s.high_pass_hz !== undefined) out.push(`HPF ${s.high_pass_hz}`);
+    if (s.low_pass_hz !== undefined) out.push(`HRSET lpf=${s.low_pass_hz}`);
+    if (s.presets_on_press !== undefined) out.push(`HRSET press=${bit(s.presets_on_press)}`);
     if (s.limiter) out.push(`LIM ${bit(s.limiter.on)} ${s.limiter.threshold} ${s.limiter.release}`);
     if (s.tails !== undefined) out.push(`SPILL ${bit(s.tails)}`);
     if (s.glide) out.push(`GLIDE ${s.glide.ms} ${bit(s.glide.scenes)}`);

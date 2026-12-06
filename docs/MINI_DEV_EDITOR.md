@@ -23,6 +23,7 @@ exact texts that must each be found once. What HyperRig adds is in `app/mini`:
 | `product-midi.js` | MIDI, in the settings |
 | `product-tone3000.js`, `.css` | Browse TONE3000 |
 | `product-globals.js`, `.css` | The settings for every preset, and the calibration of the input |
+| `product-options.js` | HyperRig's own settings for every preset: the input's low-pass, and a preset when the switch is pressed |
 | `product-loudness.js`, `product-loudness-ui.js`, `.css` | The same volume for every preset ([MINI_LOUDNESS.md](MINI_LOUDNESS.md)) |
 
 ## Which pedal it may change
@@ -47,6 +48,7 @@ and no update is offered for it.
 | `IRBEGIN IRB IREND ISAVE ILOAD IDEL IREAD FXIR` | Cab IRs: one upload at a time, its pieces within what it announced |
 | `LDBEGIN LDB LDEND CSAVE CLOAD CDEL CREAD CTRIM AUDIO` | NAM captures of architecture A2; the page converts a `.nam` itself |
 | `GEQ HPF LIM SPILL GLIDE SPUR` | The settings for every preset, once the pedal has said them; `GSAVE` keeps them |
+| `HRSET` | HyperRig's own settings for every preset: a preset at the press, and the input's low-pass within its steps; `GSAVE` keeps them |
 | `CALIB start`, `CALIB stop` | Listening to the input, for a suggestion of the input trim |
 | `HRLV REC RECD INJBEGIN INJB` | The measure of loudness, in the sizes it needs, and output gains into presets the pedal reported |
 
@@ -106,6 +108,7 @@ The words are UltraRig's; the rules permit exactly what the firmware takes as it
 | `GLIDE ms 0/1` | 0 to 170; the knobs of a scene glide | `GLIDE ms= blocks= snap=` | 42, on |
 | `MAP`, `MAP k =<16 hex digits>`, `MAP last` | MIDI's map of the player's own: 24 entries of eight bytes (the kind of message 1 to 3, the channel or 0, the number, the value or 255, an action's kind and three bytes); `MAP last` the last message that came, for learning. Kept by `GSAVE` in HyperRig's own record | `MAP k <16 hex digits>` for each entry that is not empty, then `MAP end`; `MAP last <status> <a> <b> <count>` | None |
 | `PREC n head`, `PREC n`, `PREC n begin <length> <checksum>`, `PREC n +<hex>`, `PREC n end` | A stored preset of the thirty read and written whole, as the store keeps it: its head and payload, in lines of 64 bytes; written through the store when it came whole and its checksum is right | `PREC n <length> <checksum>`, the record's lines and `PREC end`; `PREC n begin`, `PREC n <bytes so far>`, `PREC n ok` or `PREC n bad` | None |
+| `HRSET`, `HRSET press=<0 or 1>`, `HRSET lpf=<Hz>` | HyperRig's own settings for every preset (`product-options.js`): a preset of the Presets layout at the press, and the input's low-pass, 0 for off or 3000 to 12000 in steps of 500. Kept by `GSAVE` in HyperRig's own record | `HRSET press=<0 or 1> lpf=<Hz>` | 0 and 0 |
 | `PAIRS =<24 hex digits>` | The pairs A+B and B+C in Custom: A+B tap, A+B hold, B+C tap, B+C hold, three bytes each, an action as `FSA` takes it (kinds 0 to 10), 22 and 23 the next bank and the bank before, or 25 the next guitar. Kept by `GSAVE` in HyperRig's own record (preset 11A) | `PAIRS <24 hex digits>` | None |
 | `TILES`, `TILES =<up to 128 hex digits>` | The stage view's rows as the editor sets them (product-stage.js): the version 1, then for each row its kind (1 the bank, 2 the switches, 3 a setlist, 4 the scenes, 5 the player's own tiles, 6 nothing), a count and its items (a preset each, or an action of three bytes as `PAIRS` has). The firmware keeps the bytes and does not read them; `TILES =` keeps none. Kept by `GSAVE` in HyperRig's own record (preset 11A) | `TILES <hex>`, or `TILES none` | None: the switches above, the bank below |
 | `RAMP =<36 hex digits>` | The ramps of A, B and C, six bytes each: the kind of block (with 128 added, the ramp switches its block on while it moves), the knob from 0, the target (two bytes, the low first), rise and fall in steps of 50 ms. Used by `FSA f 1 11 0 255`, the hold of a switch, let through for the long press only, and by `FSA f 0 12 0 255`, the same ramp on and off, for the tap only. `FSA f 1 13 kind n` (or `place 255`), for the long press only, needs no setting: a block on while the switch is held | `RAMP <36 hex digits> <the ramps that move, a bit each>` | None |

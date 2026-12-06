@@ -81,6 +81,8 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
         `ck=c1ac6168 cr=00000000 best=${best} steps=${[360, 372, 384, 396].map((m, i) => m + ":" + this.steps[i]).join(",")} crash_step=0 bud=12715 lim=154950 base=142235 eng=1`; }};
   // The parts wished for the pedal's start (mini/product/features.c, HRFEAT): bit 1 USB audio on, bit 2 Bluetooth off.
   pedal.features = {want: 0, now: 0, can: 3};
+  // HyperRig's own settings for every preset (mini/product/options.c, HRSET): a preset at the press, the input's low-pass in Hz.
+  pedal.hrset = {press: 0, lpf: 0};
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
   pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
   pedal.tiles = "";                         // the stage view's rows, the editor's bytes (mini/product/own.c); "" for none
@@ -389,6 +391,12 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       return [`SNAPSAVE ok ${a[0]} preset=${pedal.current}`];
     }
     if (word === "GAIN") { if (a.length) pedal.gain = a.map(Number); return [`GAIN in=${pedal.gain[0]} out=${pedal.gain[1]} dB`]; }
+    if (word === "HRSET" && __IDENTITY__) {
+      const s = pedal.hrset, m = /^(press|lpf)=(0|[1-9]\d*)$/.exec(a.length === 1 ? a[0] : "");
+      if (m && m[1] === "press" && +m[2] <= 1) s.press = +m[2];
+      else if (m && m[1] === "lpf" && (+m[2] === 0 || +m[2] >= 3000 && +m[2] <= 12000 && +m[2] % 500 === 0)) s.lpf = +m[2];
+      return [`HRSET press=${s.press} lpf=${s.lpf}`];
+    }
     if (word === "HRFEAT" && __IDENTITY__) {
       const f = pedal.features;
       // The restart: the answer, and the wishes in force when the pedal is back (the check takes the port away and brings it back).
@@ -408,7 +416,7 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
     }
     if (["CLIST", "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO"].includes(word)) return captureAnswer(word, a);
     if (["ILIST", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR"].includes(word)) return irAnswer(word, a);
-    if (line === "LVL") return [`LVL in=-240 out=-253 ci=0 co=0 fx=${pedal.shown !== "0/22718" ? pedal.shown : pedal.ticks + pedal.globals.geq.reduce((x, v, b) => x + (v ? b ? 580 : 635 : 0), 0) + "/22718"} mem=0 sk=${pedal.sk || 0} m=${pedal.engine ?? 2} g=${pedal.gain.join("/")} b=${pedal.bpm} s=${pedal.scene} a=${pedal.amp} ` +
+    if (line === "LVL") return [`LVL in=-240 out=-253 ci=0 co=0 fx=${pedal.shown !== "0/22718" ? pedal.shown : pedal.ticks + pedal.globals.geq.reduce((x, v, b) => x + (v ? b ? 580 : 635 : 0), 0) + (pedal.hrset.lpf ? 760 : 0) + "/22718"} mem=0 sk=${pedal.sk || 0} m=${pedal.engine ?? 2} g=${pedal.gain.join("/")} b=${pedal.bpm} s=${pedal.scene} a=${pedal.amp} ` +
       `e=131732/154950 am=118688 c=${pedal.changes} p=${pedal.current} tu=${pedal.tuner[0]} lim=0 ce=0 und=${pedal.und || 0} ovl=0 cin=-241 ctg=-180 fm=${["factory", "scenes", "custom"].indexOf(pedal.layout)},${pedal.mode === "live" ? 1 : 0},${pedal.bank},${pedal.bypass || 0} stuck=0 bat=-1,0,1`];
     if (recorded[line]) return recorded[line];
     return ["ERR unknown command"];
@@ -1677,6 +1685,19 @@ def setup_0_7(page, output):
     page.wait('!document.getElementById("hrPairs") && ' + quiet, 'Stomp again, without pairs shown', 20)
     cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Presets"); if (b) b.click(); })()')
     page.wait('__pedal.layout !== "custom" && ' + quiet, 'Presets again', 20)
+    # a preset at the press, HyperRig's own setting (HRSET), in the Presets layout: off at first and said; set, unsaved, among the settings' lines; and back
+    page.wait('!!document.getElementById("hrPress") && ' + quiet, 'the Presets layout with its preset at the press', 20)
+    at_press = lambda: cdp.evaluate('({checked: document.getElementById("hrPress").checked, says: document.getElementById("hrPressSay").textContent, pedal: __pedal.hrset.press})')
+    out['press_first'] = at_press()
+    require(not out['press_first']['checked'] and 'let go' in out['press_first']['says'] and out['press_first']['pedal'] == 0, f"a preset at the press, at first: {out['press_first']}")
+    cdp.evaluate('document.getElementById("hrPress").click()')
+    page.wait('__pedal.hrset.press === 1 && __pedal.sent.includes("HRSET press=1") && document.getElementById("hrPress")?.checked && ' + quiet, 'a preset at the press', 20)
+    out['press_on'] = at_press()
+    require('pressed' in out['press_on']['says'] and 'no longer saves' in out['press_on']['says'] and 'Save as' in out['press_on']['says']
+            and cdp.evaluate('gdDirty && gdLinesG().includes("HRSET press=1")'), f"a preset at the press, set: {out['press_on']}")
+    cdp.screenshot(output / 'setup-press.png')
+    cdp.evaluate('document.getElementById("hrPress").click()')
+    page.wait('__pedal.hrset.press === 0 && document.getElementById("hrPress") && !document.getElementById("hrPress").checked && ' + quiet, 'and at the release again', 20)
     # "Don't save" puts the pairs back with the rest: they, the ramps and MIDI's map are read with the settings, so they are in what
     # was noted as saved before anything of them was shown or changed. (Read only when Custom was first shown, they were missing
     # there: the pairs stayed changed and the editor said it could not put everything back.)
@@ -2087,7 +2108,7 @@ def backup(page, output):
     kept = ('(() => { const p = __pedal, c = x => [x.name, x.trim || 0, x.gain || 0, x.fs || 0, Array.from(x.data).join()]; return JSON.stringify({'
             'presets: Object.fromEntries(Object.entries(p.store).map(([k, s]) => [k, [p.presets[k], s.scenes, s.names.filter((x, i) => s.scenes[i] === "1"), s.ampeq, s.gain, s.bpm, [...s.chain.P, ...s.chain.Q].map(x => [x.type, x.on, x.p])]])),'
             'captures: Object.fromEntries(Object.entries(p.caps).map(([k, x]) => [k, c(x)])), irs: Object.fromEntries(Object.entries(p.irs).map(([k, x]) => [k, c(x)])),'
-            'settings: [p.globals.geq, p.globals.hpf, p.globals.lim, p.globals.spill, p.globals.spur, p.fsa, p.press_bits, p.layout, p.leds, p.light, p.midi.set]}); })()')
+            'settings: [p.globals.geq, p.globals.hpf, p.globals.lim, p.globals.spill, p.globals.spur, p.fsa, p.press_bits, p.layout, p.leds, p.light, p.midi.set, p.hrset]}); })()')
     state = lambda: json.loads(cdp.evaluate(kept))
     sent = lambda n, *words: [c for c in cdp.evaluate('__pedal.sent')[n:] if c.split(' ')[0] in words]
     count = lambda: cdp.evaluate('__pedal.sent.length')
@@ -2127,7 +2148,7 @@ def backup(page, output):
         const ir = k => { const d = new Uint8Array(2048); for (let i = 0; i < d.length; i++) d[i] = (i * k) & 255; return d; };
         p.caps = {0: {data: nam(3), trim: -2.5, name: "Clean amp"}, 9: {data: new Uint8Array(4892), trim: 0, name: "Broken"}, 14: {data: nam(7), trim: 0, name: "Lead amp"}}; p.cap = p.caps[0]; p.cap_slot = 0;
         p.irs = {0: {n: 1024, data: ir(5), gain: -300, fs: 48, name: "Cab one"}, 7: {n: 1024, data: ir(9), gain: 0, fs: 24, name: "Cab last"}}; p.ir_slot = 0; p.ir = p.irs[0];
-        p.fsa[2][1] = [7, 3, 255]; p.press_bits = [1, 0, 1, 1]; p.leds[1] = ["ff0000", "200000"]; p.light.bright = "60"; })()""")
+        p.fsa[2][1] = [7, 3, 255]; p.press_bits = [1, 0, 1, 1]; p.leds[1] = ["ff0000", "200000"]; p.light.bright = "60"; p.hrset = {press: 1, lpf: 6500}; })()""")
     for line, word in (('GEQ 2 5', 'GEQ'), ('HPF 80', 'HPF'), ('LIM 1 -6 250', 'LIM '), ('SPILL 0', 'SPILL')):
         cdp.evaluate(f'window.__set = false; void Pedal.cmd("{word.strip()}", "{word}").then(() => Pedal.cmd("{line}", "{word}")).then(() => {{ window.__set = true; }})')
         page.wait('window.__set === true && ' + quiet, line, 15)
@@ -2153,7 +2174,7 @@ def backup(page, output):
     settings = doc['backup']['settings']
     require(settings['eq'] == [0, 0, 5, 0, 0] and settings['high_pass_hz'] == 80 and settings['limiter'] == {'on': True, 'threshold': -6, 'release': 250} and settings['tails'] is False and
             settings['switches'][2][1] == [7, 3, 255] and settings['press'] == [1, 0, 1, 1] and settings['switch_lights'][1] == ['ff0000', '200000'] and settings['light']['bright'] == '60' and
-            len(settings) == 12, f'the settings in the file: {settings}')
+            settings['low_pass_hz'] == 6500 and settings['presets_on_press'] is True and len(settings) == 14, f'the settings in the file: {settings}')      # two more from 1.3.0: HRSET's
 
     # ---- and back, on a pedal that went on: a preset gone, one changed, one more; captures, cabs and settings likewise
     def spoil():
@@ -2161,7 +2182,7 @@ def backup(page, output):
             delete s[{slots[1]}]; delete p.presets[{slots[1]}]; s[{slots[0]}].chain.Q = []; s[{slots[0]}].chain.P = []; s[{slots[0]}].scenes = "1" + "0".repeat(s[{slots[0]}].scenes.length - 1); p.presets[{slots[0]}] = "Spoilt";
             p.caps[0] = {{...p.caps[0], trim: 1}}; delete p.caps[14]; const d = p.caps[0].data.slice(); d[100] ^= 1; p.caps[5] = {{data: d, trim: 0, name: "Newer amp"}}; p.cap = p.caps[0]; p.cap_slot = 0;
             p.irs[7] = {{...p.irs[0], name: "Other cab"}}; p.irs[2] = {{...p.irs[0], name: "Newer cab"}}; p.globals.geq = [1, 1, 1, 1, 1]; p.globals.hpf = 0; p.globals.lim = {{on: 0, thr: -10, rel: 100}}; p.globals.spill = 1;
-            p.fsa[2][1] = [0, 0, 255]; p.press_bits = [1, 1, 1, 1]; p.leds[1] = null; p.light.bright = "100"; window.__spoilt = false; void loadPresets().then(() => {{ window.__spoilt = true; }}); }})()""")
+            p.fsa[2][1] = [0, 0, 255]; p.press_bits = [1, 1, 1, 1]; p.leds[1] = null; p.light.bright = "100"; p.hrset = {{press: 0, lpf: 0}}; window.__spoilt = false; void loadPresets().then(() => {{ window.__spoilt = true; }}); }})()""")
         page.wait('window.__spoilt === true && ' + quiet, 'a pedal that went on', 20)
     spoil()
     n, kept_before = count(), cdp.evaluate('__pedal.saved_settings')
@@ -3477,6 +3498,14 @@ def global_settings(page, quiet, output):
         choose(what, value)
         page.wait(f'{at}.{held} && ' + quiet, f'the setting {what}')
     require(cdp.evaluate(el('limThr') + '.disabled && ' + el('limRel') + '.disabled && gdDirty'), 'the limiter off')
+    # the input's low-pass, HyperRig's own setting (HRSET): beside the high-pass, off at first; changed at once, and unsaved as the others are
+    lpf = cdp.evaluate('({shown: !' + el('hrLpfL') + '.hidden, after: ' + el('hpf') + '.closest("label").nextElementSibling === ' + el('hrLpfL') + ', value: ' + el('hrLpf') + '.value, '
+                       'options: [...' + el('hrLpf') + '.options].map(o => o.textContent), says: ' + el('hrLpfL') + '.title})')
+    require(lpf['shown'] and lpf['after'] and lpf['value'] == '0' and lpf['options'][:3] == ['Off', '3 kHz', '3.5 kHz'] and lpf['options'][-1] == '12 kHz' and len(lpf['options']) == 20
+            and 'before the amp' in lpf['says'], f'the low-pass: {lpf}')
+    choose('hrLpf', '6000')
+    page.wait('__pedal.hrset.lpf === 6000 && __pedal.sent.includes("HRSET lpf=6000") && ' + el('hrLpf') + '.value === "6000" && ' + quiet, 'the low-pass at 6 kHz')
+    require(cdp.evaluate('gdDirty && gdLinesG().includes("HRSET lpf=6000") && gdLinesG().includes("HRSET press=0")'), 'the low-pass is not among the unsaved settings')
     top()
     cdp.screenshot(output / 'settings-changed.png')
     # closed without saving: asked, and the pedal goes back to what was saved
@@ -3486,6 +3515,7 @@ def global_settings(page, quiet, output):
     page.wait(TOASTS + '.some(e => /back to what you had saved/i.test(e.innerText)) && ' + quiet, 'back to what was saved', 40)
     require(cdp.evaluate('JSON.stringify({...__pedal.globals, pages: 0, cal: 0}) === __pedal.kept') and values() == ['55', True, '-3', '100', True, True, True] and shown()['knobs'] == [3, 0, -2, 0, 0],
             f"after the way back: {cdp.evaluate('__pedal.globals')} {values()} {shown()}")
+    require(cdp.evaluate('__pedal.hrset.lpf === 0 && __pedal.sent.includes("HRSET lpf=0") && ' + el('hrLpf') + '.value === "0"'), 'the low-pass did not go back with the others')
     lines = [c for c in cdp.evaluate('__pedal.sent')[n:] if re.match(r'(?:GEQ|HPF|LIM|SPILL|GLIDE|SPUR) ', c)]
     require(len(lines) >= 20 and cdp.evaluate('__pedal.refused_globals') == 0, f'a line the pedal refused: {lines}')
     # no room: a band that comes on is not sent, one that is on goes on
@@ -3498,6 +3528,11 @@ def global_settings(page, quiet, output):
     press(0, 'ArrowUp')
     page.wait(at + '.geq[0] === 4 && ' + quiet, 'a band that is on already')
     require(shown()['knobs'] == [4, 0, -2, 0, 0] and not [c for c in cdp.evaluate('__pedal.sent')[n:] if c.startswith('GEQ 4')], 'a band without room was sent')
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove())')
+    choose('hrLpf', '5000')
+    page.wait(TOASTS + '.some(e => /low-pass/i.test(e.innerText))', 'no room for the low-pass, said')
+    require(cdp.evaluate('__pedal.hrset.lpf === 0 && ' + el('hrLpf') + '.value === "0"') and not [c for c in cdp.evaluate('__pedal.sent')[n:] if c.startswith('HRSET lpf=5')],
+            'a low-pass without room was sent')
     cdp.evaluate('__pedal.ticks = 0')
     page.wait('S.cpu[0] < 5000 && ' + quiet, 'room again')
     # refused by the pedal, and an answer that is not one: the page shows what the pedal has

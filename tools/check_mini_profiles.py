@@ -13,6 +13,10 @@ The application's own code runs from the bytes of a built firmware:
             the profile leaves no room for it, as for the global EQ;
 - kept      the section 'G' of HyperRig's own record (mini/product/own.c): written by OWN keep and by GSAVE, read again in another run
             at the first turn of the control scan with the profile in use and its sound, and left when it is not there or does not fit.
+- low-pass  HyperRig's own settings for every preset (mini/product/options.c, HRSET) and the input's low-pass (mini/product/lowpass.c),
+            which runs where the profile does: what the word takes and leaves, with the rules; off, the samples as they came; on, the
+            level at many frequencies against the filter it is meant to be, at each of its frequencies; a square at full level; coming,
+            going and a change of frequency without a step; the instructions and the ticks counted; the audio task; the section 'S'.
 Nothing of this is a hardware or audio test: the converter, the processor's time and a guitar are not simulated.
 
 Usage, from the repository root:
@@ -24,6 +28,7 @@ import argparse
 import cmath
 import json
 import math
+import re
 import struct
 import subprocess
 import sys
@@ -120,6 +125,42 @@ def lowcut(cut, samples):
         y2 = (y2 + y1 - was) * a >> 30
         out.append(max(-(1 << 27), min((1 << 27) - 1, y2)) << 4)
     return out
+
+
+STEPS = list(range(3000, 12001, 500))             # the low-pass, in Hz
+FULL = (1 << 31) - 1
+
+
+def butter(fc):
+    """The five numbers of the low-pass as lowpass.c sets it: a biquad of the second order with a Q of 0.7071."""
+    w = 2 * math.pi * fc / RATE
+    cosine, alpha = math.cos(w), math.sin(w) * 0.70710678
+    whole = 1 / (1 + alpha)
+    b = (1 - cosine) * 0.5 * whole
+    return b, 2 * b, b, 2 * cosine * whole, (alpha - 1) * whole
+
+
+def butter_db(fc, hz):
+    b0, b1, b2, a1, a2 = butter(fc)
+    z = cmath.exp(-2j * math.pi * hz / RATE)
+    return db(abs((b0 + b1 * z + b2 * z * z) / (1 - a1 * z - a2 * z * z)))
+
+
+def butter_run(fc, samples, first=None):
+    """That filter on these samples, begun as if the first sample (or `first`) had always been there, and held within 32 bits."""
+    b0, b1, b2, a1, a2 = butter(fc)
+    x1 = x2 = y1 = y2 = float(samples[0] if first is None else first)
+    out = []
+    for x in samples:
+        y = max(-FULL, min(FULL, b0 * x + b1 * x1 + b2 * x2 + a1 * y1 + a2 * y2))
+        x2, x1, y2, y1 = x1, x, y1, y
+        out.append(y)
+    return out
+
+
+def options_said(lines):
+    m = re.fullmatch(r'HRSET press=([01]) lpf=(\d+)', lines[0]) if len(lines) == 1 else None
+    return (int(m.group(1)), int(m.group(2))) if m else lines
 
 
 def section_list(payload):
@@ -361,7 +402,228 @@ def check(build):
     soft = sine(1000, (1 << 31) * 10 ** (-70 / 20), 60)
     gated = task('GTR =' + stored(0, [profile('a', 0, 0, -50)]).hex(), soft)
     row('in the audio task, the gate shuts a quiet tone', not any(gated[-BLOCK * 10:]) and any(task(None, soft)[-BLOCK * 10:]), max(abs(x) for x in gated[-BLOCK * 10:]))
+    lowpass(build, row, noise, tone, plain)
     return rows
+
+
+def lowpass(build, row, noise, tone, plain):
+    """HyperRig's own settings for every preset (options.c, HRSET) and the input's low-pass (lowpass.c)."""
+    p = Pedal(build)
+    said = lambda line, q=None: options_said((q or p).say(line))  # noqa: E731
+    flat = lambda blocks: [x for b in blocks for x in b]  # noqa: E731
+
+    # --- console ---
+    start = said('HRSET')
+    row('HRSET says at the start: no preset at the press, no low-pass', start == (0, 0), start)
+    took = [said(f'HRSET lpf={hz}') for hz in STEPS] + [said('HRSET lpf=0')]
+    row('HRSET lpf= takes 3 to 12 kHz in steps of 500 Hz, and 0 for off, and says it back', took == [(0, hz) for hz in STEPS] + [(0, 0)], took)
+    press = [said('HRSET press=1'), said('HRSET lpf=6500'), said('HRSET press=0'), said('HRSET lpf=0')]
+    row('HRSET press= takes 1 and 0; each of the two is set by itself', press == [(1, 0), (1, 6500), (0, 6500), (0, 0)], press)
+    corpus = ['HRSET press=0', 'HRSET press=1', 'HRSET lpf=0', *(f'HRSET lpf={hz}' for hz in STEPS), 'HRSET lpf=2500', 'HRSET lpf=12500', 'HRSET lpf=3100',
+              'HRSET lpf=3050', 'HRSET lpf=30000', 'HRSET lpf=65536', 'HRSET lpf=03000', 'HRSET lpf=00', 'HRSET lpf=', 'HRSET lpf=-3000', 'HRSET lpf=3000 ',
+              'HRSET lpf=3e3', 'HRSET lpf=6000 press=1', 'HRSET press=2', 'HRSET press=01', 'HRSET press=', 'HRSET press=1 ', 'HRSET press=on', 'HRSET press',
+              'HRSET x', 'HRSET PRESS=1', 'HRSET LPF=3000', 'HRSET =1', 'HRSET press=1 lpf=6000']
+    took = []
+    for line in corpus:
+        base = (0 if line == 'HRSET press=1' else 1, 4500 if line == 'HRSET lpf=9500' else 9500)      # what this line does not set
+        said(f'HRSET press={base[0]}')
+        said(f'HRSET lpf={base[1]}')
+        took.append(said(line) != base)
+    ruled = node_rules(corpus)
+    wrong = [[x, t, r] for x, t, r in zip(corpus, took, ruled['product']) if t != r]
+    row('the rules permit of HRSET what the firmware takes as it is written, and nothing it leaves', not wrong and sum(took) == 22, [wrong, sum(took)])
+    row('the rules permit nothing of it to an editor of another build', not any(ruled['other']), ruled['other'])
+    said('HRSET press=0')
+    said('HRSET lpf=0')
+
+    # --- the sound: the code by itself, where the profile runs ---
+    def at(fc, q=None):
+        """The low-pass at this frequency and at rest: off and gone first, so that it begins there; 0 leaves it off."""
+        q = q or p
+        q.say('HRSET lpf=0')
+        q.run('hyperrig_lowpass_turn')
+        q.direct(sine(1000, 1 << 20, 9))
+        if fc:
+            q.say(f'HRSET lpf={fc}')
+            q.run('hyperrig_lowpass_turn')
+            q.direct(sine(1000, 1 << 20, 9))
+
+    def taken(hz, amplitude=(1 << 31) * 10 ** (-6 / 20), blocks=24):
+        tones = sine(hz, amplitude, blocks)
+        out, _, most = p.direct(tones)
+        return db(level(out[-BLOCK * 16:], hz) / level(flat(tones[-16:]), hz)), most
+
+    at(0)
+    out, gains, off_steps = p.direct(noise, 77777)
+    row('with the low-pass off the block and the gain are left as they are', out == flat(noise) and set(gains) == {77777}, [gains[:2], off_steps])
+    at(5000)
+    curve = {hz: (round(taken(hz)[0], 3), round(butter_db(5000, hz), 3)) for hz in (300, 1250, 2500, 4000, 5000, 6000, 7500, 10000, 15000, 20000)}
+    row('the low-pass at 5 kHz follows its method within 0.1 dB, from 300 Hz to 20 kHz', all(abs(a - b) < 0.1 for a, b in curve.values()), curve)
+    row('an octave above its frequency it is more than 12 dB down, and at a quarter of it less than 0.1 dB',
+        curve[10000][0] < -12 and abs(curve[1250][0]) < 0.1, curve)
+    near = {}
+    for fc in STEPS:
+        at(fc)
+        near[fc] = round(taken(fc)[0], 3)
+    row('at each of its 19 frequencies it is 3 dB down, within 0.1 dB', all(abs(v + 3.01) < 0.1 for v in near.values()), near)
+    _, on_steps = taken(1000)
+    at(3000)
+    square = [[FULL if (BLOCK * k + i) * 1000 // RATE % 2 == 0 else -FULL for i in range(BLOCK)] for k in range(8)]
+    out, _, _ = p.direct(square)
+    settled = out[-BLOCK * 2:]
+    # the model starts otherwise than the filter did: they are compared where both have settled into the square's own period
+    model = butter_run(3000, flat(square))[-BLOCK * 2:]
+    worst = max(abs(a - b) for a, b in zip(settled, model)) / FULL
+    row('a square at full level is held within 32 bits, without a wrap, as the method with its bounds gives it',
+        worst < 2e-3 and max(settled) == FULL and min(settled) == -FULL, [worst, max(settled), min(settled)])
+
+    # coming and going, with a low tone that the filter leaves as loud as it is: every sample against the mix of the two
+    at(0)
+    low = sine(200, (1 << 31) * 10 ** (-3 / 20), 40)
+    p.direct(low[:4])
+    p.say('HRSET lpf=3000')
+    p.run('hyperrig_lowpass_turn')
+    coming, _, fade_steps = p.direct(low[4:16])
+    x = flat(low[4:16])
+    y = butter_run(3000, x)
+    mix = [a + (b - a) * min(1024, i + 1) / 1024 for i, (a, b) in enumerate(zip(x, y))]
+    off_way = max(abs(a - b) for a, b in zip(coming, mix)) / FULL
+    step_in = max(abs(coming[i] - coming[i - 1]) for i in range(1, len(coming))) / max(abs(x[i] - x[i - 1]) for i in range(1, len(x)))
+    p.say('HRSET lpf=0')
+    p.run('hyperrig_lowpass_turn')
+    going, _, _ = p.direct(low[16:28])
+    x2 = flat(low[16:28])
+    y2 = butter_run(3000, x + x2)[len(x):]
+    mix2 = [a + (b - a) * max(0, 1024 - (i + 1)) / 1024 for i, (a, b) in enumerate(zip(x2, y2))]
+    off_way2 = max(abs(a - b) for a, b in zip(going, mix2)) / FULL
+    step_out = max(abs(going[i] - going[i - 1]) for i in range(1, len(going))) / max(abs(x2[i] - x2[i - 1]) for i in range(1, len(x2)))
+    gone, _, gone_steps = p.direct(low[28:32])
+    row('switched on it comes within 1,024 samples, and switched off it goes in as many: each sample is the mix of the two, and no step is larger than the tone\'s own',
+        off_way < 1e-4 and off_way2 < 1e-4 and step_in < 1.02 and step_out < 1.02 and gone == flat(low[28:32]),
+        [off_way, off_way2, step_in, step_out, fade_steps, gone_steps])
+
+    # a change of frequency while it is on: the control scan's turns between the blocks, a tone of 8 kHz that it lets through more and more
+    at(3000)
+    high = sine(8000, (1 << 31) * 10 ** (-6 / 20), 120)
+    p.direct(high[:8])
+    p.say('HRSET lpf=12000')
+    levels, peak, moving_steps = [], 0, 0
+    for k in range(8, 120, 4):
+        p.run('hyperrig_lowpass_turn')
+        got, _, most = p.direct(high[k:k + 4])
+        moving_steps = max(moving_steps, most)
+        peak = max(peak, max(abs(v) for v in got))
+        levels.append(round(db(level(got, 8000) / level(flat(high[k:k + 4]), 8000)), 2))
+    row('a change of frequency goes there by itself, a quarter of the way in each turn of the control scan: the tone comes up, never falls, and no sample is over the tone\'s own',
+        all(b >= a - 0.05 for a, b in zip(levels, levels[1:])) and butter_db(3000, 8000) < levels[0] < butter_db(12000, 8000) - 3
+        and abs(levels[-1] - butter_db(12000, 8000)) < 0.1 and peak <= max(abs(v) for v in flat(high)) * 1.02, [levels, peak])
+
+    ticks = {k: round(v * CYCLES / TICK) for k, v in {'off': off_steps, 'on': on_steps, 'coming': fade_steps, 'changing': moving_steps}.items()}
+    row('the instructions of a block: off some ten ticks, on under the 760 that the firmware counts', ticks['off'] < 20 and ticks['on'] <= 760, ticks)
+    print('   ticks of a block, low-pass', json.dumps(ticks), flush=True)
+
+    # --- room ---
+    r = Pedal(build)
+    r.mem.write(r.where[places.CONTROL] + 48, struct.pack('<I', 22700))
+    load = lambda: int(next(x for x in r.say('FXS') if 'cpu=' in x).split('cpu=')[1].split('/')[0])  # noqa: E731
+    counted = {'none': load()}
+    r.say('HRSET lpf=5000')
+    counted['low-pass'] = load() - counted['none']
+    r.set(stored(0, [profile('a', 6, 20, -50)]))
+    counted['with a profile, its low cut and its gate'] = load() - counted['none']
+    r.say('GTR -1')
+    r.say('HRSET lpf=0')
+    counted['off again'] = load() - counted['none']
+    row('the firmware counts 760 ticks for the low-pass while it is on, beside a profile\'s, and none when it is off',
+        [counted[k] for k in ('low-pass', 'with a profile, its low cut and its gate', 'off again')] == [760, 760 + 1566, 0], counted)
+    r.mem.write(r.where[places.CONTROL] + 48, struct.pack('<I', counted['none'] + 340 + 500))
+    r.say('HRSET lpf=5000')
+    full = r.say('FXA Q 99 boost')
+    r.say('HRSET lpf=0')
+    fits = r.say('FXA Q 99 boost')
+    row('a block that fits without the low-pass is refused with it, as for the global EQ', full[:1] == ['ERR FXA not enough CPU']
+        and fits[:1] and fits[0].startswith('FXA id='), [full, fits])
+
+    # --- the application's audio task ---
+    def task(lines, blocks):
+        q = Pedal(build)
+        for line in lines:
+            q.say(line)
+        q.run('hyperrig_lowpass_turn')
+        out = []
+        for b in blocks:
+            out += q.frame(b)[0]
+        return out
+
+    same = task(['HRSET press=1'], tone)
+    row('in the audio task, with the low-pass off the output is the same samples as before', same == plain, [plain[-3:], same[-3:]])
+    high = sine(9000, (1 << 31) * 10 ** (-24 / 20), 40)
+    plain_high = task([], high)
+    cut_high = task(['HRSET lpf=3000'], high)
+    down = db(level(cut_high[-BLOCK * 16:], 9000) / max(level(plain_high[-BLOCK * 16:], 9000), 1))
+    kept_low = task(['HRSET lpf=3000'], tone)
+    as_was = db(level(kept_low[-BLOCK * 8:], 1000) / max(level(plain[-BLOCK * 8:], 1000), 1))
+    row('in the audio task, the low-pass at 3 kHz takes 9 kHz down by its method, and leaves 1 kHz within its own 0.1 dB',
+        abs(down - butter_db(3000, 9000)) < 0.3 and abs(as_was - butter_db(3000, 1000)) < 0.05, [round(down, 2), round(butter_db(3000, 9000), 2), round(as_was, 3)])
+    low60 = sine(60, (1 << 31) * 10 ** (-24 / 20), 40)
+    both = task(['GTR =' + stored(0, [profile('a', 0, 60)]).hex(), 'HRSET lpf=3000'], low60)
+    cut60 = db(level(both[-BLOCK * 16:], 60) / max(level(task([], low60)[-BLOCK * 16:], 60), 1))
+    both_high = task(['GTR =' + stored(0, [profile('a', 0, 60)]).hex(), 'HRSET lpf=3000'], high)
+    down_too = db(level(both_high[-BLOCK * 16:], 9000) / max(level(plain_high[-BLOCK * 16:], 9000), 1))
+    row('with a profile in use both work: its low cut on 60 Hz, the low-pass on 9 kHz', abs(cut60 - cut_response(60, 60)) < 0.3
+        and abs(down_too - butter_db(3000, 9000) - cut_response(60, 9000)) < 0.3, [round(cut60, 2), round(down_too, 2)])
+
+    # --- kept: the section S of HyperRig's record ---
+    def keep(lines):
+        k = scenes.Pedal(build)
+        k.stored, k.written = None, None
+        for line in lines:
+            k.say(line)
+        k.say('OWN keep')
+        record = k.written or b''
+        length = struct.unpack_from('<I', record, 4)[0] if len(record) >= 8 else 0
+        return record, section_list(record[40:40 + length])
+
+    first, sections = keep([])
+    row('while both are as at first the record has no section S', ord('S') not in sections and len(first) > 40, {chr(a): b.hex() for a, b in sections.items()})
+    record, sections = keep(['HRSET press=1', 'HRSET lpf=6000'])
+    alone = [keep(['HRSET press=1'])[1].get(ord('S')), keep(['HRSET lpf=3000'])[1].get(ord('S')), keep(['HRSET lpf=12000'])[1].get(ord('S'))]
+    row('OWN keep writes them as the section S: a byte of bits and the low-pass in hundreds of Hz', sections.get(ord('S')) == bytes([1, 60])
+        and alone == [bytes([1, 0]), bytes([0, 30]), bytes([0, 120])], [{chr(a): b.hex() for a, b in sections.items()}, alone])
+    back, _ = keep(['HRSET press=1', 'HRSET lpf=6000', 'HRSET press=0', 'HRSET lpf=0'])
+    row('set back to what they were at first, the record is the bytes it was without them', back == first, [back.hex()[:120], first.hex()[:120]])
+    k2 = scenes.Pedal(build)
+    k2.stored = record
+    asked = said('HRSET', k2)
+    k3 = scenes.Pedal(build)
+    k3.stored = record
+    k3.run('hyperrig_options_turn')
+    k3.run('hyperrig_lowpass_turn')
+    tones, heard = sine(12000, (1 << 31) * 10 ** (-6 / 20), 24), []
+    for b in tones:
+        k3.mem.write(SCRATCH, struct.pack(f'<{BLOCK}i', *b))
+        k3.run('hyperrig_profile_input', SCRATCH, UNITY)
+        heard += struct.unpack(f'<{BLOCK}i', k3.mem.read(SCRATCH, 4 * BLOCK))
+    down = db(level(heard[-BLOCK * 16:], 12000) / level(flat(tones[-16:]), 12000))
+    row('another run reads them when the console asks first, and at the first turn of the control scan the low-pass is there',
+        asked == (1, 6000) and said('HRSET', k3) == (1, 6000) and abs(down - butter_db(6000, 12000)) < 0.1, [asked, round(down, 2)])
+    k4 = scenes.Pedal(build)
+    k4.at[k4.where['settings_store_record_store']] = lambda a: 0
+    k4.at[k4.where['mode_and_settings_record_scan']] = lambda a: 0
+    k4.stored, k4.written = record, None
+    k4.say('HRSET lpf=4500')
+    result = k4.run('hyperrig_settings_keep')
+    again = section_list((k4.written or b'')[40:40 + struct.unpack_from('<I', k4.written or bytes(8), 4)[0]])
+    row('GSAVE keeps a change of them', result == 0 and again.get(ord('S')) == bytes([1, 45]), [result, (again.get(ord('S')) or b'').hex()])
+    seen = {}
+    for name, section in (('a byte of other bits and a frequency that is none of its steps', b'S\x02\x00\xfe\x1f'), ('a byte alone', b'S\x01\x00\x01'),
+                          ('three bytes', b'S\x03\x00\x01\x50\x07'), ('a frequency over the top', b'S\x02\x00\x00\x7d')):
+        k5 = scenes.Pedal(build)
+        k5.stored = record_of(b'HRS1\x01' + section)
+        seen[name] = said('HRSET', k5)
+    row('a section S is taken as far as it is known: the first bit, and a frequency only when it is one of the steps',
+        seen == {'a byte of other bits and a frequency that is none of its steps': (0, 0), 'a byte alone': (1, 0), 'three bytes': (1, 8000),
+                 'a frequency over the top': (0, 0)}, seen)
 
 
 def main(argv=None):

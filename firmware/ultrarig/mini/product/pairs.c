@@ -8,23 +8,34 @@
  *   Custom  what the player chose for A+B and B+C, a tap and a hold each (PAIRS, kept in HyperRig's own record, own.c), done as
  *           actions.c does them; with none chosen nothing waits and nothing changes, as before.
  *
+ * In the factory layout (Presets) the application looks at the switches itself, and a tap is its when the switch is let go, because a
+ * hold saves there. With HRSET press=1 (options.c) a preset comes at the press instead: a switch that the application has held as a
+ * lone press for the wait of a pair, and whose preset of the bank is stored and is not the one that plays, gets the application's own
+ * tap then, and its release and its hold are nothing. So a switch pressed with its neighbour within that wait is a pair as before, the
+ * switch of the preset that plays is bypass at its release and saves when held, and a switch of an empty place saves there when held.
+ * What no longer is: holding the switch of another stored preset does not copy what plays into it, since that preset has come.
+ *
  * The level of a switch (S + 1567) is kept for a pair as well: the Bluetooth gesture reads it. The group stands in the byte of the bank (S + 76),
  * which the application shows in LVL and FSMODE and uses in the factory layout only, where it is the bank of the preset again.
  * HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of this code has been made. */
 #include <stdint.h>
 
 enum { SWITCHES = 3, WAIT_MS = 45, HOLD_MS = 1000, SCENES = 8, RECORD = 260 };
-enum { S_TUNER = 52, S_LAYOUT = 74, S_BANK = 76, S_HOLD_DONE = 932, S_LEVEL = 1567 };
+enum { S_TUNER = 52, S_LAYOUT = 74, S_MODE = 75, S_BANK = 76, S_HOLD_DONE = 932, S_LEVEL = 1567 };
 enum { G_SCENE = 88, G_PRESET = 92, G_RAW = 116, G_ACTIONS = 236, ACTION_SCENE = 1, ACTION_BLOCK = 8 };
 enum { NONE, SCENE_SET, BLOCK_SET, PAIRS_SET };
 enum { PAIR_BYTES = 12, TAP_ACTION = 0, HOLD_ACTION = 3 };      /* A+B tap, A+B hold, B+C tap, B+C hold: an action of three bytes each */
-enum { HELD = 3 };                                /* its hold is done: the release is nothing */
+enum { PRESSED = 1, HELD = 3 };                   /* of the factory layout: pressed alone and waiting; its hold is done, the release is nothing */
+enum { PRESETS = 30, BANK = 3, TAP = 1 };         /* the application's event of a tap */
 
 extern uint8_t L01c26890[], L01c1f180[], hyperrig_scenes[];
 extern uint8_t L01c26888[];                       /* what the factory layout has seen of each switch */
 extern void controls_transition(unsigned raw, unsigned level, unsigned tick, unsigned ms);
 extern void selection_preset_step(int step);
+extern int preset_storage_available(unsigned preset);
+extern void footswitch_events_switch_event(unsigned event, unsigned f, uint32_t clock);
 extern void bond_records_and_prints_print_b(const char *format, ...);
+int hyperrig_press_wished(void);                  /* options.c */
 int hyperrig_level_end(void);
 int hyperrig_action(const uint8_t *a, uint32_t clock, uint32_t ms);
 const uint8_t *hyperrig_own_section(unsigned letter, unsigned *length);
@@ -212,11 +223,44 @@ void hyperrig_pairs_transition(unsigned raw, unsigned level, unsigned tick, unsi
     controls_transition(raw, level, tick, ms);
 }
 
+/* --- a preset at the press, in the factory layout --- */
+
+static struct {
+    uint32_t since;                     /* when the switch was first seen pressed alone */
+    uint8_t seen, done;                 /* done: this press was looked at, whatever came of it */
+} lone[SWITCHES];
+
+/* Every turn: a switch that the application holds as a lone press, once the wait of a pair is over. */
+static void press_turn(uint32_t now)
+{
+    unsigned f, preset;
+    for (f = 0; f < SWITCHES; ++f) {
+        if (L01c26890[S_LAYOUT] || L01c26888[f] != PRESSED) {
+            lone[f].seen = lone[f].done = 0;
+            continue;
+        }
+        if (!lone[f].seen) {
+            lone[f].seen = 1;
+            lone[f].since = now;
+        }
+        if (lone[f].done || (int32_t)(now - lone[f].since) < WAIT_MS)
+            continue;
+        lone[f].done = 1;
+        preset = BANK * L01c26890[S_BANK] + f;
+        if (!hyperrig_press_wished() || L01c26890[S_MODE] == 1 || L01c26890[S_TUNER] || preset >= PRESETS || (int)preset == current(G_PRESET)
+            || !preset_storage_available(preset))
+            continue;                   /* the application's, at the release or the hold: live mode, the tuner, bypass, an empty place */
+        footswitch_events_switch_event(TAP, f, now);
+        L01c26888[f] = HELD;
+    }
+}
+
 /* Every turn of the control scan. */
 void hyperrig_pairs_turn(uint32_t now)
 {
     int scene = current(G_SCENE), kind = set();
     start();
+    press_turn(now);
     if (two.waits >= 0 && (int32_t)(now - two.ms) >= WAIT_MS)
         give();
     if (two.pair >= 0 && !two.done && (int32_t)(now - two.since) >= HOLD_MS) {

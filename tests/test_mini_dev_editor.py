@@ -541,6 +541,27 @@ for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
         self.assertIn('else if (t === 22 || t === 23) {', self.files['editor/web/product-stage.js'].decode('utf-8'))
         self.assertIn('RAMP', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')
 
+    def test_hyperrigs_own_settings_are_permitted_to_this_build(self):
+        node(HEAD + r'''
+HyperRigMini.acceptPong(input.pong,'usb-cdc');
+assert.equal(allowed('HRSET'),true,'a read, as other reads');
+const right=['HRSET press=0','HRSET press=1','HRSET lpf=0','HRSET lpf=3000','HRSET lpf=6500','HRSET lpf=12000'];
+for(const c of right) assert.equal(allowed(c),false,'before HRID: '+c);
+HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
+for(const c of right) assert.equal(allowed(c),true,c);
+for(const c of ['HRSET press=2','HRSET press=01','HRSET press=','HRSET lpf=2500','HRSET lpf=12500','HRSET lpf=3100','HRSET lpf=03000','HRSET lpf=','HRSET lpf=6000 press=1','HRSET x','HRSET press=1 ','HRSET  press=1'])
+  assert.equal(allowed(c),false,c);
+HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
+for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
+''', self.payload())
+        for text in ('<script src="product-options.js"></script>', 'TILES =|GTR =|HRSET \\S|', 'hrSetLines()', 'await hrSetSay("")'):
+            self.assertIn(text, self.page)
+        self.assertIn('HRSET', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')
+        self.assertIn('if (typeof hrPressRow === "function") hrPressRow(el);', self.files['editor/web/product-ui.js'].decode('utf-8'))
+        # what the page counts for the low-pass before it asks for it is what the firmware counts
+        firmware = re.search(r'enum \{ COST = (\d+) \};', (ROOT / 'firmware/ultrarig/mini/product/lowpass.c').read_text(encoding='ascii')).group(1)
+        self.assertIn(f'const HR_LPF_TICKS = {firmware};', self.files['editor/web/product-options.js'].decode('utf-8'))
+
     def test_a_scene_without_a_preset_stays_in_the_pedals_memory(self):
         """An import saves its scenes before its preset has a slot: allowed when the pedal says that no preset is loaded, and only then."""
         node(HEAD + r'''

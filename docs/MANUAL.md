@@ -36,6 +36,14 @@ hold or a double press; the choice is then called **Custom**. **Save to pedal** 
 among the choices: with no actions of your own yet, it starts from what the switches do now; after Stomp or Scenes
 replaced your own actions on the pedal, it brings them back, as this computer keeps them.
 
+**A preset when the switch is pressed.** In Presets a preset comes when its switch is let go, because
+holding the switch for a second saves there. With Presets chosen, **Change the preset when the switch
+is pressed** makes it come at the press instead, 45 ms after it: within that time two switches pressed
+together are still a pair, for the bank. While this is on, holding the switch of another preset no
+longer saves what plays into that preset, because that preset has come. Holding the switch of the
+preset that plays, or of an empty place, saves there as before, and **Save as** in the editor makes a
+copy. It is off at first, and **Save to pedal** keeps it.
+
 **Two switches together** in Custom: under the switches, A+B and B+C each have a tap and a hold
 (one second), chosen as a switch's are: the preset before and the next, the tuner, a block, a
 scene. The pairs alone can also be **Next bank** and **Previous bank**: the same place in the next
@@ -474,13 +482,14 @@ the button says *Unsaved changes*, and closing the window asks.
 |---|---|
 | Global EQ | Five bands at the end of the chain, 12 dB up or down: 100 Hz and 7 kHz are shelves. **On** switches it off and on again, **Set flat** takes it away. With stereo it makes the sound mono |
 | High-pass | Takes away what is below this frequency at the input: rumble. At first 55 Hz |
+| Low-pass | Takes away what is above this frequency at the input, before the guitar's profile and the amp: hiss, and the harshness of a pick. Off at first; 3 to 12 kHz, 12 dB an octave |
 | Cancel the pedal's own whine | A faint tone of the electronics: the pedal learns it in silence, and takes it away |
 | Output limiter | Holds the output under the ceiling, so that it does not clip. Release is how fast it lets go |
 | Let tails ring out | Delays and reverbs end by themselves when they are switched off, or when another preset comes: up to four of them, some four seconds at most, and they fade at the end. Each needs one of the 16 places, memory and time of the pedal's processor: with a preset that is nearly full they stop at once |
 | Smooth scene changes | The knobs move to the new scene; off, they jump |
 
-Each band of the EQ that is in use takes about 3 % of the pedal's time for blocks. Where there is no
-room for one the editor says so; a preset that is nearly full may start with a block switched off.
+Each band of the EQ that is in use takes about 3 % of the pedal's time for blocks, and so does the
+low-pass while it is on. Where there is no room for one of them the editor says so; a preset that is nearly full may start with a block switched off.
 
 **Input level of a capture:** in the amp's block, **Calibrate** listens to the guitar for as long as
 you play your loudest chords, then suggests the input trim for that capture. Nothing is changed until
@@ -627,6 +636,8 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   and the work up to 32 ms late.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
+- **A preset when the switch is pressed** and the **low-pass** of the input were checked in the simulator only: the switches
+  with their times, and the filter's level at many frequencies. Neither was tried on a pedal, and the low-pass was not heard.
 - **Steps and bank steps** as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for
   two switches together) were checked in the simulator only: they were not tried on a pedal.
 - Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;

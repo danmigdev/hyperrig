@@ -13,6 +13,8 @@ body:not(.ph) :is(select, input[type=text], input[type=number]):not(.bpm):not(.k
 body:not(.ph) input[type=checkbox], body:not(.ph) input[type=radio] { width: 20px; height: 20px; flex: none; accent-color: var(--rig); margin: 0 8px 0 0; vertical-align: -4px; }
 body:not(.ph) label:has(> input[type=checkbox]), body:not(.ph) .spill { min-height: 32px; display: flex; align-items: center; gap: 6px; font-size: var(--hr-f); }
 body:not(.ph) label:has(> input[type=checkbox])[hidden], body:not(.ph) .spill[hidden] { display: none; }
+.hrpress { margin-top: 12px; }
+.hrpress .fsfx { margin-top: 2px; }
 body:not(.ph) input[type=range] { min-height: 28px; }
 
 body:not(.ph) select, body:not(.ph) input:is([type=text], [type=number], [type=search]):not(.bpm):not(.knobin) { border: 1px solid var(--line2) !important; outline-offset: 1px; }

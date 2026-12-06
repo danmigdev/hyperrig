@@ -23,6 +23,9 @@ async function hrBookSettings() {
   const nums = (re, s) => { const m = re.exec(s); return m ? m.slice(1).map(Number) : null; }, put = (k, v) => { if (v !== null && v !== undefined) out[k] = v; };
   put("eq", nums(/^GEQ (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)$/, await one("GEQ")));
   put("high_pass_hz", (nums(/^HPF hz=(\d+)/, await one("HPF")) || [])[0]);
+  const own = typeof hrSetParse === "function" ? hrSetParse(await all("HRSET", "HRSET ").catch(() => [])) : null;      // HyperRig's own (product-options.js)
+  put("low_pass_hz", own ? own.lpf : null);
+  put("presets_on_press", own ? own.press === 1 : null);
   const bit = v => v === undefined ? undefined : v === 1;
   put("tails", bit((nums(/^SPILL ([01])/, await one("SPILL")) || [])[0]));
   const glide = nums(/^GLIDE ms=(\d+) blocks=\d+ snap=([01])/, await one("GLIDE"));

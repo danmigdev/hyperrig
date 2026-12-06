@@ -43,6 +43,10 @@ void hyperrig_uac_turn(uint32_t now);
 void hyperrig_features_turn(uint32_t now);                /* features.c: Bluetooth asked for again on the pedal; a restart that waits */
 int hyperrig_uac_console(const char *rest);
 uint32_t hyperrig_uac_cost(void);
+uint32_t hyperrig_lowpass_cost(void);                         /* lowpass.c: the input's low-pass, while it is on */
+void hyperrig_lowpass_turn(void);
+void hyperrig_options_turn(void);                             /* options.c: HyperRig's own settings for every preset, read the first time */
+int hyperrig_options_console(const char *rest);
 uint32_t hyperrig_extra_cost(void);
 int hyperrig_ramp_console(const char *rest);
 int hyperrig_own_console(const char *rest);
@@ -105,6 +109,8 @@ int hyperrig_console(const char *word, const char *rest)
         int hyperrig_features_console(const char *rest);
         return hyperrig_features_console(rest);
     }
+    if (same(word, "HRSET"))
+        return hyperrig_options_console(rest);
     if (same(word, "OWN"))
         return hyperrig_own_console(rest);
     if (same(word, "PAIRS"))
@@ -165,7 +171,7 @@ int hyperrig_console(const char *word, const char *rest)
  * effect_setup_total_cost, as the global EQ's are. */
 uint32_t hyperrig_extra_cost(void)
 {
-    return hyperrig_profile_cost() + hyperrig_uac_cost();
+    return hyperrig_profile_cost() + hyperrig_lowpass_cost() + hyperrig_uac_cost();
 }
 
 /* In place of the volume of the G's expression pedal: the output volume is what the wheel asks for, and full before the
@@ -237,6 +243,8 @@ void hyperrig_panel_turn(uint32_t now)
     hyperrig_pairs_turn(now);
     hyperrig_ramp_turn(now);
     hyperrig_profile_turn();
+    hyperrig_options_turn();
+    hyperrig_lowpass_turn();
     hyperrig_uac_turn(now);
     hyperrig_features_turn(now);
     hyperrig_air_turn(now);

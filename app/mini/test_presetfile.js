@@ -104,20 +104,23 @@ assert.deepStrictEqual(needs(only(preset([], { amp: { present: false, capture: {
   // the presets of a backup can be read as any file of presets
   assert.strictEqual(clean(book([at("1A"), at("2B")], {})).presets.length, 2);
 
-  const settings = { eq: [0, -12, 12, 3, 0], high_pass_hz: 80, tails: true, whine_filter: false, glide: { ms: 42, scenes: true }, limiter: { on: false, threshold: -3, release: 100 },
+  const settings = { eq: [0, -12, 12, 3, 0], high_pass_hz: 80, low_pass_hz: 6500, presets_on_press: true, tails: true, whine_filter: false, glide: { ms: 42, scenes: true }, limiter: { on: false, threshold: -3, release: 100 },
     switches: [0, 1, 2, 3].map(f => [[1, f, 255], [4, 0, 255], [0, 0, 255]]), press: [1, 0, 1, 1], layout: "custom", switch_lights: ["auto", ["ff0000", "200000"], "auto", "auto"],
     light: { bright: "100", tuner: "needle", tap: "1", meter: "edit", hold: "1", anim: "0", idle: "3" }, midi: "010001141516171807" + "66" + "ff00000064".repeat(4) };
   assert.deepStrictEqual(JSON.parse(JSON.stringify(settingsOf(settings))), settings);
   const sent = lines(settingsOf(settings));
-  assert.strictEqual(sent.length, 1 + 12 + 4 + 4 + 7 + 5 + 1 + 1 + 1 + 1 + 1 + 1);
-  for (const line of ["FSMODE layout=custom", "FSA 3 0 1 3 255", "FSPRESS 1 0", "FSLED 0 auto", "FSLED 1 ff0000 200000", "LEDCFG meter=edit", "GEQ 1 -12", "HPF 80", "LIM 0 -3 100", "SPILL 1", "GLIDE 42 1", "SPUR 0",
+  assert.strictEqual(sent.length, 1 + 12 + 4 + 4 + 7 + 5 + 1 + 2 + 1 + 1 + 1 + 1 + 1);
+  for (const line of ["FSMODE layout=custom", "FSA 3 0 1 3 255", "FSPRESS 1 0", "FSLED 0 auto", "FSLED 1 ff0000 200000", "LEDCFG meter=edit", "GEQ 1 -12", "HPF 80", "HRSET lpf=6500", "HRSET press=1", "LIM 0 -3 100", "SPILL 1", "GLIDE 42 1", "SPUR 0",
     "MIDI =010001141516171807" + "66" + "ff00000064".repeat(4)]) assert.ok(sent.includes(line), line);
   // each one whole or not at all, and never with another command in it
-  const wrong = { eq: [0, 0, 0, 0, 13], high_pass_hz: 81, tails: 1, whine_filter: "0", glide: { ms: 171, scenes: true }, limiter: { on: true, threshold: -201, release: 100 }, press: [1, 1, 1],
+  const wrong = { eq: [0, 0, 0, 0, 13], high_pass_hz: 81, low_pass_hz: 3100, presets_on_press: 1, tails: 1, whine_filter: "0", glide: { ms: 171, scenes: true }, limiter: { on: true, threshold: -201, release: 100 }, press: [1, 1, 1],
     switches: [0, 1, 2, 3].map(() => [[100, 0, 0], [0, 0, 0], [0, 0, 0]]), layout: "factory\nPDEL 0", switch_lights: ["auto", ["ff0000", "x"], "auto", "auto"],
     light: { bright: "101", tuner: "Needle", tap: "2", meter: "edit\nGSAVE", more: "1" }, midi: "00", other: 1 };
   assert.deepStrictEqual(lines(settingsOf(wrong)), []);
   for (const raw of [null, [], "x", 5, undefined]) assert.deepStrictEqual(lines(settingsOf(raw)), []);
+  // HyperRig's own settings: the low-pass off or one of its steps, a preset at the press yes or no
+  assert.deepStrictEqual([0, 3000, 12000, 2500, 12500, 3250, "6000", -3000].map(v => lines(settingsOf({ low_pass_hz: v }))), [["HRSET lpf=0"], ["HRSET lpf=3000"], ["HRSET lpf=12000"], [], [], [], [], []]);
+  assert.deepStrictEqual([true, false, 1, "true", null].map(v => lines(settingsOf({ presets_on_press: v }))), [["HRSET press=1"], ["HRSET press=0"], [], [], []]);
   assert.ok(sent.every(x => /^[A-Z]+ [ -~]+$/.test(x) && x.length < 80));
 }
 

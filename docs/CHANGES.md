@@ -54,6 +54,15 @@ stay ([installation guide](../INSTALLATION.md#update)).
 - **Bank steps for two switches together.** In Custom, A+B and B+C can be the next bank and the previous bank: the same
   place in that bank, as MIDI's bank steps are. A place with no preset in it is left alone. Both were checked in
   the simulator; they were not tried on a pedal yet.
+- **A preset when the switch is pressed.** In the Presets layout a preset can come when its switch is pressed instead of
+  when it is let go: 45 ms after the press, the time two switches have to be pressed together for the bank. It is a
+  choice in **Footswitches**, off at first. While it is on, holding the switch of another preset no longer saves what
+  plays into it; the switch of the preset that plays, and of an empty place, still save
+  ([manual](MANUAL.md#footswitches)). Checked in the simulator, with the switches' times; not tried on a pedal yet.
+- **A low-pass at the input.** Beside the high-pass in **Settings**, **Sound**: off at first, or 3 to 12 kHz, 12 dB an
+  octave, before the guitar's profile and the amp, for hiss and the harshness of a pick. While it is on it takes about
+  3% of the pedal's time for blocks ([manual](MANUAL.md#settings-for-every-preset)). Checked in the simulator, where its
+  level follows its filter within 0.1 dB and it comes and goes without a step; not tried on a pedal, and not heard yet.
 
 ## 1.2.0
 

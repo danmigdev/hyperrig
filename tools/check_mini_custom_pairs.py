@@ -117,6 +117,15 @@ def check(build):
     did = s.press(A, B, ms=120)
     row('in Stomp (a block on every tap) A+B is the preset before as ever, whatever PAIRS says', did == [('preset step', -1)], did)
     p.say('PAIRS =' + '00' * 12)
+
+    # a preset at the press (HRSET press=1) is of the factory layout alone: in Custom a switch does what it did
+    for f, tap in ((A, (3, 0, 255)), (B, (7, 0, 255)), (C, (1, 2, 255))):
+        p.say(f'FSA {f} 0 {tap[0]} {tap[1]} {tap[2]}')
+    s.turns(20)
+    was = s.press(A, ms=120)
+    said = p.say('HRSET press=1')
+    now = s.press(A, ms=120)
+    row('with a preset at the press set, a switch of Custom does what it did', said == ['HRSET press=1 lpf=0'] and was == now == [('preset step', 1)], [said, was, now])
     return rows
 
 

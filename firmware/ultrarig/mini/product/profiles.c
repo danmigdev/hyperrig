@@ -6,7 +6,8 @@
  * the input gain (the label L01c0236e): the low cut and the gate run on the block in place, and the gain comes back times the
  * offset. The input gain of the preset that is stored is not touched, and the application goes from the gain of the last block to
  * the new one within a block, so a change of profile is smooth. CALIB and the input meter read before this: they hear the guitar as
- * it is. With none in use the block and the gain are left as they are.
+ * it is. With none in use the block and the gain are left as they are. The input's low-pass (lowpass.c), which is for every preset
+ * and no part of a profile, runs on the block first, with a profile in use or with none.
  *
  * The low cut is two sections of the first order (12 dB an octave), each at 0.644 times the frequency, so that the two are 3 dB
  * down there. The gate opens within a block when a block's peak reaches its threshold, stays open 50 ms after the last one that
@@ -44,6 +45,8 @@ int hyperrig_profiles_import(const uint8_t *from);
 unsigned hyperrig_profiles_put(uint8_t *to, unsigned room);
 void hyperrig_profile_turn(void);
 uint32_t hyperrig_profile_cost(void);
+void hyperrig_lowpass_sound(int32_t *block);                                         /* lowpass.c */
+extern volatile uint8_t hyperrig_lowpass_live;                                       /* not 0 while the low-pass is in the sound */
 const uint8_t *hyperrig_own_section(unsigned letter, unsigned *length);     /* own.c */
 
 struct profile {
@@ -115,6 +118,8 @@ SOUND int32_t hyperrig_profile_input(int32_t *block, int32_t gain)
     const struct live *l = &live[shown];
     int32_t out;
     unsigned i;
+    if (hyperrig_lowpass_live)
+        hyperrig_lowpass_sound(block);
     if (!l->gain)
         return gain;
     if (run.serial != l->serial) {

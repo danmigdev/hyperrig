@@ -59,9 +59,9 @@ static int one_of(const char *line, const char *words, int how)      /* words: e
  * answer stays "usb only"; 1: with the key only; 2: always. */
 int hyperrig_air(const char *line)
 {
-    if (one_of(line, "HRID\0HRST\0HRBYE\0AMPK\0MIDI\0KNOB\0HRLV\0SNAPCAP\0", 1))
+    if (one_of(line, "HRID\0HRST\0HRBYE\0AMPK\0MIDI\0KNOB\0HRLV\0SNAPCAP\0HRSET\0", 1))
         return 2;
-    if (one_of(line, "MIDI\0KNOB\0HRLV\0FXC\0SNAPCAP\0", 2))
+    if (one_of(line, "MIDI\0KNOB\0HRLV\0FXC\0SNAPCAP\0HRSET\0", 2))
         return 1;
     return 0;
 }

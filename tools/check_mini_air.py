@@ -24,8 +24,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import check_mini_swap as swap  # noqa: E402
 
 LINE, LINK, MINUTE, SILENT = 0x01C70000, 82, 1532, 90000
-ALWAYS = ['HRID', 'HRST', 'HRBYE', 'AMPK', 'MIDI', 'KNOB', 'HRLV', 'SNAPCAP']
-WITH_KEY = ['MIDI on', 'KNOB off', 'HRLV 0612020c04', 'FXC 1 33', 'SNAPCAP 1 0', 'SNAPCAP 0 -1']
+ALWAYS = ['HRID', 'HRST', 'HRBYE', 'AMPK', 'MIDI', 'KNOB', 'HRLV', 'SNAPCAP', 'HRSET']
+WITH_KEY = ['MIDI on', 'KNOB off', 'HRLV 0612020c04', 'FXC 1 33', 'SNAPCAP 1 0', 'SNAPCAP 0 -1', 'HRSET press=1', 'HRSET lpf=6000']
 NEVER = ['STAGE', 'STAGE GO', 'REC 4 184', 'RECD 0', 'INJBEGIN 1408', 'INJB 0 00', 'HRID x', 'HRST now', 'AMPK 1', 'FXC', 'HRBYE now',
          'HRIDX', 'SNAPCAPS', 'SNAPCAP\t1', 'HRBT', 'UBOOT', '']
 

@@ -48,6 +48,14 @@ A step to the next or the previous preset, or scene, never loads the one that pl
 loaded it again, which paused the sound and dropped what was not saved. What is named is loaded as before, also when it
 plays already: a switch's preset or scene, `PLOAD`, `SNAP`, MIDI's program change and its scene controller.
 
+In the factory layout a preset comes when its switch is let go, because a hold saves there. With `HRSET press=1`
+(`options.c`, `pairs.c`) it comes at the press: in each turn of the control scan, a switch that the application has held as a
+lone press for 45 ms, the wait of a pair, and whose preset of the bank is stored and is not the one that plays, is given the
+application's own tap, and its release and its hold are then nothing. A switch pressed with its neighbour within that time is
+a pair as before; the switch of the preset that plays is bypass at its release and saves when held; a switch of an empty
+place saves there when held; live mode and the tuner are as before. Holding the switch of another stored preset no longer
+copies what plays into it.
+
 A hold of the kind 13 keeps a block on while the switch is held, chosen as Toggle block chooses it; a ramp whose kind
 has 128 added switches its block on while it moves (`ramp.c`).
 
@@ -55,7 +63,8 @@ has 128 added switches its block on while it moves (`ramp.c`).
 
 11A, the store's preset 30 (counted from 0), is HyperRig's own record (`own.c`): the store's own head and checksum, a payload that starts with
 `HRS1` and a version, then sections of a letter, a length of two bytes and the bytes: `P` the pairs of Custom (12
-bytes), `M` your own MIDI messages (192), `T` the stage view's rows (`TILES`, the editor's bytes as they came, up to 64;
+bytes), `S` HyperRig's own settings for every preset (2: a byte of bits, the first of which is the preset at the press, and the
+input's low-pass in hundreds of Hz; left out while both are as at first), `M` your own MIDI messages (192), `T` the stage view's rows (`TILES`, the editor's bytes as they came, up to 64;
 the firmware does not read them, and a record without rows has no `T`). `GSAVE` writes it, only when it changed; the loader, the store's list and
 the switches leave 30 and 31 alone (`preset_loader_load` and `preset_storage_available` refuse them, the banks end
 at ten), and a write of either by anything else is refused. The first `GSAVE` moves a preset that was in 11A or 11B
@@ -90,6 +99,28 @@ parameter, which had no meaning and were stored as 0; the high cut is kept as Hz
 Another cab in a block (a scene, a preset, an upload) was made beside the one before, and kept that when there
 was no room for two. The one before now gives its place when there is none and the new one is no longer
 (`hyperrig_cab_room`); the sound is paused for a change of cab as before.
+
+## HyperRig's own settings for every preset, and the input's low-pass
+
+```
+HRSET                 ->  HRSET press=<0|1> lpf=<Hz>
+HRSET press=<0|1>     a preset of the factory layout at the press (above)
+HRSET lpf=<Hz>        the input's low-pass: 0 for off, or 3000 to 12000 in steps of 500
+```
+
+Each sets one and says both; what is not in its form or within its range changes nothing. They apply at once and are kept by
+`GSAVE` in HyperRig's own record (`options.c`). Over Bluetooth the word by itself is let by always, and with something after it
+with the key.
+
+The low-pass (`lowpass.c`) is a filter of the second order, 12 dB an octave (Butterworth), on the input where the guitar's
+profile runs and before it: behind the high-pass, the whine filter and the input meter, before the input gain. It is the cab's
+high cut at another place: a biquad as the application runs it for its equalizers, here on the converter's words as they are,
+which that biquad holds within 32 bits itself. The control scan takes the frequency to the one that is set, a quarter of the
+way in each turn, the sound follows with the coefficients every 32 samples, and switched on or off it is faded within 21 ms.
+Off it is one test where the profile's code would call it; on it takes 708 ticks of a block in the simulator, counted as 760 in
+the room for blocks; more for the 21 ms in which it comes or goes (1,787) and while its frequency moves (842), which are not
+counted, as for the cab's cuts. `CALIB` and the input meter read before it, and the measure of loudness
+plays its strokes in before it, as a guitar comes.
 
 ## Eight scenes
 
@@ -207,7 +238,7 @@ words that only read, for anyone who is connected, and the words that change som
 that is paired or a computer that showed the pedal's key (`AUTH`). Any other word is answered
 "usb only", and so were HyperRig's own words, `HRID` among them. `air.c`, at the gate of the console
 (`main_task`), sorts them as the application sorts its own: `HRID`, `HRST`, `HRBYE`, `AMPK`, `MIDI`,
-`KNOB`, `HRLV` and `SNAPCAP` by themselves, always; `MIDI`, `KNOB`, `HRLV`, `FXC` and `SNAPCAP` with something
+`KNOB`, `HRLV`, `SNAPCAP` and `HRSET` by themselves, always; `MIDI`, `KNOB`, `HRLV`, `FXC`, `SNAPCAP` and `HRSET` with something
 after them, with the key. `STAGE`, `REC`, `RECD`, `INJBEGIN` and `INJB` stay with the cable.
 
 A computer may keep the link after its program has closed; the pedal then does not advertise, and
@@ -272,7 +303,8 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 
 | | With |
 | --- | --- |
-| The switches, banks, pairs, holds, the step to another preset, lights of the scenes, wheel, battery, `HRID`, `STAGE` | `tools/check_mini_panel.py` |
+| The switches, banks, pairs, holds, the step to another preset, a preset at the press, lights of the scenes, wheel, battery, `HRID`, `STAGE` | `tools/check_mini_panel.py` |
+| The guitar profiles; HyperRig's own settings for every preset (`HRSET`) and the input's low-pass | `tools/check_mini_profiles.py` |
 | Ramps, and a block on while held | `tools/check_mini_ramp.py` |
 | The pairs of Custom, and their bank steps | `tools/check_mini_custom_pairs.py` |
 | HyperRig's own record, ten banks, the presets of 11A and 11B moved | `tools/check_mini_own.py` |

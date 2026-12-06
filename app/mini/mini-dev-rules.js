@@ -115,6 +115,11 @@
     [/^HRFEAT [0-3]$/, (m, s, p) => !!p],
     [/^HRFEAT go$/, (m, s, p) => !!p],
     [/^HRFEAT ./, () => false],
+    // HyperRig's own settings for every preset (mini/product/options.c): a preset at the press in the Presets layout, and the input's
+    // low-pass, off or 3 to 12 kHz in steps of 500 Hz. GSAVE keeps them. Nothing else of the word.
+    [/^HRSET press=[01]$/, (m, s, p) => !!p],
+    [/^HRSET lpf=(0|[1-9]\d{3,4})$/, (m, s, p) => !!p && (m[1] === "0" || integer(+m[1], 3000, 12000) && +m[1] % 500 === 0)],
+    [/^HRSET ./, () => false],
     // The processor's speed (product-clock.js): the pedal's own test of its clock, for the seconds a step that the page asks, and the
     // way back to the standard speed. Nothing else of CLKSTATE: its other words are for the bench.
     [/^CLKTEST 15$/, (m, s, p) => !!p],
@@ -151,9 +156,9 @@
   const families = Object.freeze(["BPM", "TUNER", "AMP", "AMPX", "AMPEQ", "STW", "FXM", "FXL", "FXOS", "FXMIX", "FXXO", "PNEW", "PNAME",
     "PDEL", "PCOLOR", "SNAPNAME", "SNAPDEL", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "FSDO", "GSAVE"]);
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
-    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC", "CLKTEST", "CLKSTATE", "HRFEAT"]);
+    "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC", "CLKTEST", "CLKSTATE", "HRFEAT", "HRSET"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
-  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC", "HRFEAT", "BTAUDIO"]);
+  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC", "HRFEAT", "BTAUDIO", "HRSET"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB", "CLKTEST", "CLKSTATE", "HRFEAT"]);
 

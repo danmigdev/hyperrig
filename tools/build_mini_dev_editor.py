@@ -48,7 +48,7 @@ FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'S
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
          'SNAPNAME', 'SNAPDEL', 'FSA', 'FSMODE', 'FSPRESS', 'FSLED', 'LEDCFG', 'FSDO', 'GSAVE']    # of app/mini/mini-dev-rules.js
 PRODUCT_ADDED = ['KNOB', 'IRBEGIN', 'IRB', 'IREND', 'ISAVE', 'ILOAD', 'IDEL', 'IREAD', 'FXIR',
-                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES', 'GTR', 'UAC', 'CLKTEST', 'CLKSTATE', 'HRFEAT']
+                 'LDBEGIN', 'LDB', 'LDEND', 'CSAVE', 'CLOAD', 'CDEL', 'CREAD', 'CTRIM', 'AUDIO', 'GEQ', 'HPF', 'LIM', 'SPILL', 'GLIDE', 'SPUR', 'CALIB', 'FXC', 'MIDI', 'SNAPCAP', 'HRLV', 'REC', 'RECD', 'INJBEGIN', 'INJB', 'RAMP', 'PAIRS', 'MAP', 'PREC', 'TILES', 'GTR', 'UAC', 'CLKTEST', 'CLKSTATE', 'HRFEAT', 'HRSET']
 CABLE = ['REC', 'RECD', 'INJBEGIN', 'INJB', 'CLKTEST', 'CLKSTATE', 'HRFEAT']      # of a product build: not over Bluetooth (the firmware keeps the first four to the cable; the clock's test is the page's to keep there)
 RULES = ROOT / 'app/mini/mini-dev-rules.js'
 PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the sizes of the controls, and the size of everything;
@@ -69,6 +69,7 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-profiles.css', 'product-profiles.js',      # guitar profiles, in a window of their own from the main row
                  'product-usbaudio.js',      # the USB port as a sound card, in the settings
                  'product-btstart.js',       # Bluetooth left out of the pedal's start, in the settings
+                 'product-options.js',       # HyperRig's own settings for every preset: the input's low-pass, a preset at the press
                  'product-clock.js',         # the processor's speed and the pedal's test of it, in the settings
                  'product-settings.css', 'product-settings.js',      # settings grouped without changing their actions
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
@@ -703,6 +704,15 @@ PRODUCT_PAGE += [
     ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|'),
     ('...(typeof hrTilesLines === "function" ? hrTilesLines() : [])];', '...(typeof hrTilesLines === "function" ? hrTilesLines() : []), ...(typeof hrGtrLines === "function" ? hrGtrLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();', '  if (typeof hrGtrSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrGtrSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
+]
+# HyperRig's own settings for every preset (product-options.js, firmware mini/product/options.c): the input's low-pass beside the high-pass, and a
+# preset at the press in the Presets layout of Footswitches. Settings of the pedal as the others: changed at once, kept by Save to pedal, put back
+# when they are not, read with the rest.
+PRODUCT_PAGE += [
+    ('<script src="product-clock.js"></script>', '<script src="product-clock.js"></script>\n<script src="product-options.js"></script>'),
+    ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|HRSET \\S|'),
+    ('...(typeof hrGtrLines === "function" ? hrGtrLines() : [])];', '...(typeof hrGtrLines === "function" ? hrGtrLines() : []), ...(typeof hrSetLines === "function" ? hrSetLines() : [])];'),
+    ('  if (!keepSnap) gdSnap.g = gdLinesG();', '  if (typeof hrSetSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrSetSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
 # A disconnected meter poll is cancelled; actual errors still reject, and a reply from an old connection is ignored.
 PRODUCT_PAGE += [
