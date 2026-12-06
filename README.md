@@ -27,8 +27,7 @@ based on UltraRig.
 - **A sound card too.** Over the USB cable the pedal's sound is an input of the computer, to record
   it, and what the computer plays comes out of the pedal beside it, to play along.
 - **Music over Bluetooth.** A phone's music comes out of the pedal beside the guitar: a backing track
-  without a cable. It is a firmware of its own, with much less memory for effects: the program lets you choose it or
-  HyperRig without it, and change any time.
+  without a cable. Since 1.3.0 every HyperRig has it; there is one firmware.
 - **On stage.** A stage view with tiles you can read from two metres, in rows you set up yourself,
   and Quick EQ.
 - **Undo and copies.** Undo and redo of what you change in a preset, and the last five versions of
