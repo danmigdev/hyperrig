@@ -602,7 +602,7 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   had one or two gaps in every ten seconds that the phone's did not have: its link's.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
-- **Steps and bank steps** as they are from 1.4.0 (a step that leaves what plays alone; the next and the previous bank for
+- **Steps and bank steps** as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for
   two switches together) were checked in the simulator only: they were not tried on a pedal.
 - Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;
   the app of this version was checked offline only, not with a phone and a pedal. There is no app for iPhone and iPad yet.

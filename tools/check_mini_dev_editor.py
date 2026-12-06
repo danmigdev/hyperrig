@@ -4228,7 +4228,7 @@ def stage_rows(page, output):
         if cdp.evaluate('!!S.ampPresent'):
             taps['amp'] = press(7, '__pedal.sent.some(c => c.startsWith("AMP "))', 'a tile of the amp')
         out['taps'] = taps
-        # a step never loads what plays (as the pedal's own from 1.4.0): with one preset, and with one scene, the stage's step sends nothing
+        # a step never loads what plays (as the pedal's own from 1.3.0): with one preset, and with one scene, the stage's step sends nothing
         cdp.evaluate('''window.__alone = null; void (async () => {
           const all = plist.slice(), snaps = S.snaps.slice(), sent = () => __pedal.sent.filter(c => /^(PLOAD|SNAP) /.test(c)).length;
           const out = {preset: curPreset, scene: S.snap};

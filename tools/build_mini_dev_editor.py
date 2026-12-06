@@ -426,7 +426,7 @@ PRODUCT_PAGE += [
     ('function setModel(n) { S.model = n;', 'function setModel(n) { S.model = n; if (typeof hrKnobsSoon === "function") hrKnobsSoon();'),
 ]
 # The stage view does a switch's step itself (the page's stDo), and went to the next preset or scene of those that are there also when that was the
-# one that plays: with one preset, or one scene, it loaded it again. As the pedal's own step from 1.4.0 (selection_preset_step and
+# one that plays: with one preset, or one scene, it loaded it again. As the pedal's own step from 1.3.0 (selection_preset_step and
 # scene_application_flush, under MINI_PRODUCT), it leaves what plays alone.
 PRODUCT_PAGE += [
     ('(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; await loadPreset(ns[i]); }', '(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; if (ns[i] !== curPreset) await loadPreset(ns[i]); }'),

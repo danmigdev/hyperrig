@@ -4,18 +4,6 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
-## 1.4.0
-
-- **A step never loads again what plays.** The next and the previous preset, and the next and the previous scene (a
-  footswitch, two switches together, the stage view, MIDI), go to another one that is there. With one preset, or one
-  scene, a step came round to the one that played and loaded it again: the sound paused, and what was changed and not
-  saved was gone. Now such a step does nothing. A preset or a scene chosen by its own switch or MIDI message is loaded as
-  before ([manual](MANUAL.md#footswitches)).
-- **Bank steps for two switches together.** In Custom, A+B and B+C can be the next bank and the previous bank: the same
-  place in that bank, as MIDI's bank steps are. A place with no preset in it is left alone.
-
-Checked in the simulator; not tried on a pedal yet.
-
 ## 1.3.0
 
 - **One HyperRig.** 1.1.1 and 1.2.0 came as two firmwares, with and without Bluetooth audio, because the music's parts
@@ -44,6 +32,14 @@ Checked in the simulator; not tried on a pedal yet.
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music
   with Bluetooth audio. **Standard speed** goes back. Tried on one pedal, which passed 396 MHz; not on a warm pedal on a stage
   ([manual](MANUAL.md#processor-speed)).
+- **A step never loads again what plays.** The next and the previous preset, and the next and the previous scene (a
+  footswitch, two switches together, the stage view, MIDI), go to another one that is there. With one preset, or one
+  scene, a step came round to the one that played and loaded it again: the sound paused, and what was changed and not
+  saved was gone. Now such a step does nothing. A preset or a scene chosen by its own switch or MIDI message is loaded as
+  before ([manual](MANUAL.md#footswitches)).
+- **Bank steps for two switches together.** In Custom, A+B and B+C can be the next bank and the previous bank: the same
+  place in that bank, as MIDI's bank steps are. A place with no preset in it is left alone. Both were checked in
+  the simulator; they were not tried on a pedal yet.
 
 ## 1.2.0
 
