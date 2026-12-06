@@ -13,7 +13,7 @@ Since 1.3.0 every HyperRig has it: there is one firmware, where 1.1.1 and 1.2.0 
 A phone can only pair inside that minute.
 
 ::: note A pedal that started without Bluetooth
-Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds: the pedal restarts with Bluetooth. Devices it already knew find it again; for a new one, hold A and B for three seconds once more after that restart.
+Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds and let go: the pedal restarts with Bluetooth when the switches are up, and its lights then pulse blue for one minute, in which a device may pair or be let in. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back.
 :::
 
 ## If the music breaks up

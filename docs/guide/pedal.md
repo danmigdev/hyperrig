@@ -32,7 +32,7 @@ In the original firmware the pedal switches itself off three minutes after the b
 
 Holding A and B for three seconds turns Bluetooth on and opens one minute in which a device may pair or be let in: a computer for [the editor](bluetooth-editor.md), a [MIDI controller](bluetooth-midi.md), or a phone for [its music](bluetooth-audio.md). Holding them for six seconds turns Bluetooth off: the radio at once, without a restart, and the memory it takes stays taken.
 
-A pedal that was [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound, restarts with Bluetooth when A and B are held for three seconds.
+A pedal that was [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound, restarts with Bluetooth when A and B are held for three seconds and let go, and its lights then pulse blue for one minute. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back.
 
 ## More than this
 

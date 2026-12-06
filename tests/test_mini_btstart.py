@@ -48,15 +48,33 @@ class BluetoothStart(unittest.TestCase):
         source = (ROOT / 'firmware/ultrarig/mini/product/features.c').read_text(encoding='utf-8')
         self.assertIn('USB_AUDIO_ON = 1, BLUETOOTH_OFF = 2', source)
         # The default is 0, and 0 is not written: a pedal that never changed anything starts with Bluetooth.
-        self.assertRegex(source, r'if \(!features\.want \|\| room < 1\)\s+return 0;')
+        self.assertRegex(source, r'if \(!byte \|\| room < 1\)\s+return 0;')
         self.assertIn('return !(features.want & BLUETOOTH_OFF);', source)
         # The way back: the application's minute for letting a device in, opened with no Bluetooth started.
-        turn = re.search(r'void hyperrig_features_turn\(void\)\n\{(.*?)\n\}', source, re.S).group(1)
-        self.assertIn('L01c26890[MINUTE]', turn)
+        turn = re.search(r'void hyperrig_features_turn\(uint32_t now\)\n\{(.*?)\n\}', source, re.S).group(1)
+        self.assertIn('L01c26890[S_MINUTE]', turn)
         self.assertIn('~BLUETOOTH_OFF', turn)
-        self.assertIn('restart();', turn)
         panel = (ROOT / 'firmware/ultrarig/mini/product/hyperrig.c').read_text(encoding='utf-8')
-        self.assertIn('hyperrig_features_turn();', panel)
+        self.assertIn('hyperrig_features_turn(now);', panel)
+        # No restart of this file while a switch is down: the start's guard sends a pedal that starts with one held to the update mode.
+        # One place restarts, in the scan's turn, behind the switches (A, B, C and the application's gesture) and the settled time.
+        self.assertEqual(source.count('restart();'), 1)
+        self.assertEqual(turn.count('restart();'), 1)
+        self.assertLess(turn.index('held()'), turn.index('restart();'))
+        self.assertLess(turn.index('SETTLED_MS'), turn.index('restart();'))
+        held = re.search(r'static int held\(void\)\n\{(.*?)\n\}', source, re.S).group(1)
+        self.assertIn('L01c2685e[0]', held)
+        self.assertIn('f < SWITCHES', held)
+        self.assertIn('SWITCHES = 3', source)
+        console = re.search(r'int hyperrig_features_console\(const char \*rest\)\n\{(.*?)\n\}', source, re.S).group(1)
+        self.assertNotIn('restart', console)        # HRFEAT go asks; the turn restarts
+        self.assertIn('features.back = BACK_ASKED;', console)
+        # The minute after the way back: a bit of the record that is not the console's, acted on once.
+        self.assertIn('KNOWN = USB_AUDIO_ON | BLUETOOTH_OFF, ONCE_MINUTE = 4', source)
+        self.assertIn('~(unsigned)KNOWN', console)
+        self.assertIn('keep(features.want & (uint8_t)~BLUETOOTH_OFF, 1);', turn)
+        self.assertLess(turn.index('minute();'), turn.index('keep(features.want, 0);'))
+        self.assertIn('console_helpers_key_open(console_helpers_now_ms());', source)
         for tree in ('flash', 'bt/flash'):
             main = (ROOT / 'firmware/ultrarig' / tree / '02017b74_main_task.s').read_text(encoding='utf-8')
             at = main.index('call hyperrig_bluetooth_wished')

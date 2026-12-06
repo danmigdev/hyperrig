@@ -276,6 +276,7 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 | Ramps, and a block on while held | `tools/check_mini_ramp.py` |
 | The pairs of Custom, and their bank steps | `tools/check_mini_custom_pairs.py` |
 | HyperRig's own record, ten banks, the presets of 11A and 11B moved | `tools/check_mini_own.py` |
+| The parts left out of the start (USB audio, Bluetooth), the way back on the pedal that waits for the switches, the minute after it | `tools/check_mini_features.py` |
 | A stored preset read and written whole | `tools/check_mini_records.py` |
 | Eight scenes, stored and read, what does not fit, blocks that come later, the step to another scene, the pairs | `tools/check_mini_scenes.py` |
 | A chain without a capture in both sections, sixteen blocks stored and read | `tools/check_mini_places.py` |

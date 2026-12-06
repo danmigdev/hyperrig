@@ -70,7 +70,8 @@ class TheGuideOfTheRepository(unittest.TestCase):
         for words in ('Next bank', 'Previous bank', '2B from 1B', 'what plays is not loaded again', 'checked in the simulator only'):
             self.assertIn(words, steps)
         for page, words in (('usb-audio.html', 'Turn on and restart'), ('usb-audio.html', 'stays on through restarts'),
-                            ('bluetooth-editor.html', 'id="a-pedal-without-bluetooth"'), ('bluetooth-editor.html', 'holding A and B themselves was not tried yet'),
+                            ('bluetooth-editor.html', 'id="a-pedal-without-bluetooth"'), ('bluetooth-editor.html', 'for three seconds and let go'),
+                            ('bluetooth-editor.html', 'waits until the switches are up'), ('bluetooth-editor.html', 'not yet tried on a pedal'),
                             ('pedal.html', 'restarts with it'), ('limits.html', '10 KB of memory'), ('processor-speed.html', 'passed as with it'),
                             ('updating.html', 'Not tried: the same with the program of the release itself'),
                             ('troubleshooting.html', 'id="nothing-reaches-the-pedal-over-bluetooth"'), ('midi-reference.html', 'a step does nothing')):

@@ -24,7 +24,7 @@ The Android app is the editor over Bluetooth, for a pedal that already has Hyper
 3. Hold A and B on the pedal for three seconds when pairing is needed, choose your pedal and follow the prompt that lets the app edit ([the editor over Bluetooth](bluetooth-editor.md#unlock-editing)).
 4. Use Android's document picker for exports and backups. Keep a backup you have checked before you replace or restore what is on the pedal.
 
-A pedal that [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) is not found by the app: hold A and B on it for three seconds, and it restarts with Bluetooth.
+A pedal that [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) is not found by the app: hold A and B on it for three seconds and let go, and it restarts with Bluetooth, its lights pulsing blue for one minute.
 
 ## Files on Android
 

@@ -178,6 +178,7 @@ python -B tools/check_mini_air.py build/release-parts/firmware
 python -B tools/check_mini_ramp.py build/release-parts/firmware
 python -B tools/check_mini_custom_pairs.py build/release-parts/firmware
 python -B tools/check_mini_own.py build/release-parts/firmware
+python -B tools/check_mini_features.py build/release-parts/firmware
 python -B tools/check_mini_records.py build/release-parts/firmware
 python -B tools/check_mini_cab.py build/release-parts/firmware
 python -B tools/check_mini_globals.py build/release-parts/firmware

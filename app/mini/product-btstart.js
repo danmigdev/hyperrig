@@ -2,7 +2,7 @@
  * bit 2). In the settings, with the connections. A pedal that starts without Bluetooth does not take the memory Bluetooth needs, so the
  * sound has it: more room for effects and more free memory. Nothing reaches it over Bluetooth then, neither the editor nor the app on a
  * phone, a MIDI switch or music. It is turned off and on here over the cable, and the pedal restarts each time; on the pedal itself,
- * holding A and B for three seconds turns it on again, with a restart too. A firmware without HRFEAT, or one that does not know the
+ * holding A and B for three seconds and letting go turns it on again, with a restart too, once the switches are up. A firmware without HRFEAT, or one that does not know the
  * bit, does not show the section; over Bluetooth it is not shown either, since the word is the cable's. */
 const HR_BTS = { is: null, busy: false, was: false, asked: "" };
 const HR_BTS_OFF = 2;
@@ -11,7 +11,7 @@ const hrBtsCable = () => typeof SerialTransport !== "undefined" && Pedal.tr === 
 /* What the section says of "HRFEAT want=<bits> now=<bits> can=<bits> kept=<n>" as hrFeatParse (product-usbaudio.js) reads it. */
 function hrBtsText(is) {
   const off = !!(is.now & HR_BTS_OFF), wish = !!(is.want & HR_BTS_OFF);
-  if (off && wish) return "Off since the pedal's start: the memory Bluetooth takes is with the sound. To have Bluetooth again, choose On here, or hold A and B on the pedal for three seconds; the pedal restarts with it.";
+  if (off && wish) return "Off since the pedal's start: the memory Bluetooth takes is with the sound. To have Bluetooth again, choose On here, or hold A and B on the pedal for three seconds and let go; the pedal restarts with it.";
   if (off) return "Off now, and on again from the pedal's next start.";
   if (wish) return "On now, and off from the pedal's next start.";
   return "On. A pedal used only on the cable can start without Bluetooth: the memory it takes, about 30 KB, then goes to the sound.";
@@ -42,7 +42,7 @@ async function hrBtsSet(off) {
   if (!await uiConfirm(off ? { title: "Start the pedal without Bluetooth?", okLabel: "Turn off and restart",
     body: "The pedal restarts, which takes a few seconds and stops the sound meanwhile. Without Bluetooth nothing reaches the pedal over it: not the editor or the app on a phone, " +
       "not a Bluetooth MIDI switch, not music from a phone. The memory it takes, about 30 KB, goes to the sound instead. To have Bluetooth again, turn it on here over the cable, " +
-      "or hold A and B on the pedal for three seconds: the pedal restarts with it." } :
+      "or hold A and B on the pedal for three seconds and let go: the pedal restarts with it." } :
     { title: "Start the pedal with Bluetooth again?", okLabel: "Turn on and restart",
       body: "The pedal restarts, which takes a few seconds and stops the sound meanwhile. Bluetooth takes about 30 KB of the pedal's memory back: a preset that was made without it can lose an effect." })) return;
   Log.act("bluetooth_start", { off });

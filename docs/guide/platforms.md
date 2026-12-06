@@ -39,7 +39,7 @@ Tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and 
 :::
 
 ::: tried A pedal without Bluetooth
-Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with Bluetooth; holding A and B themselves was not tried yet. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
+Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in its update mode, and switching it off and on again without touching the switches brought it back. The build after it waits until the switches are up and opens the minute after the restart; that was checked in the simulator and not yet tried on a pedal. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
 :::
 
 ::: tried Bluetooth

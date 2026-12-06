@@ -63,7 +63,7 @@ Since 1.3.0 a pedal that is only used on the cable can start without Bluetooth, 
 
 While it is off, nothing reaches the pedal over Bluetooth: not the editor or the [Android app](android.md), not a [MIDI controller](bluetooth-midi.md), not [music from a phone](bluetooth-audio.md).
 
-To have Bluetooth again, choose **On** in the same place, or hold A and B on the pedal for three seconds: the pedal restarts with it. Devices it already knew find it again; for a new one, hold A and B for three seconds once more after that restart. A preset made while Bluetooth was off can need the room it had then, and lose an effect when Bluetooth is back.
+To have Bluetooth again, choose **On** in the same place, or hold A and B on the pedal for three seconds and let go: the pedal restarts with Bluetooth when the switches are up, and its lights then pulse blue for one minute, in which a device may pair or be let in. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back. That is as after the same hold on a pedal with Bluetooth. A preset made while Bluetooth was off can need the room it had then, and lose an effect when Bluetooth is back.
 
 ::: note
 Holding A and B for six seconds is something else: it turns the radio off at once, without a restart, and the memory stays taken.
@@ -72,5 +72,5 @@ Holding A and B for six seconds is something else: it turns the radio off at onc
 ::: tried
 Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter.
 
-A pedal without Bluetooth was tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with Bluetooth; holding A and B themselves was not tried yet. The test of the [processor speed](processor-speed.md) ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back.
+A pedal without Bluetooth was tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in its update mode, and switching it off and on again without touching the switches brought it back. The build after it waits until the switches are up and opens the minute after the restart; that was checked in the simulator and not yet tried on a pedal. The test of the [processor speed](processor-speed.md) ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back.
 :::

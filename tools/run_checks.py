@@ -42,7 +42,7 @@ FW, V4, ED, PROGRAM = 'build/rc/fw', 'build/rc/v4', 'build/rc/ed', 'build/rc/pro
 LOADER = 'build/mini-stage-22c'
 V4_SHA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
 FIRMWARE_CHECKS = ['packed', 'panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'profiles', 'uac', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
-                   'own', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'task_heap', 'entry_guard', 'boot_guard',
+                   'own', 'features', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'task_heap', 'entry_guard', 'boot_guard',
                    'loudness', 'parametric', 'places', 'replace']
 # Rows of the firmware checks that do not hold on the firmware with Bluetooth audio (docs/RELEASE_BUILD.md), each with why. The
 # checks model the application of the product build without Bluetooth audio; the firmware with Bluetooth audio does these things in
@@ -75,7 +75,7 @@ WEIGHTS = {'fw:packed': 2606, 'fw:uac': 1888, 'fw:places': 1131, 'fw:swap': 961,
            'fw:midi': 324, 'fw:loudness': 320, 'fw:scene_captures': 299, 'fw:replace': 227, 'fw:profiles': 202, 'installer': 106,
            'pytest': 87, 'fw:scenes': 73, 'fw:usb': 61, 'fw:own': 50, 'fw:ramp': 40, 'fw:ble_central': 33, 'fw:task_heap': 31,
            'fw:midi_map': 23, 'fw:tuner': 18, 'fw:transports': 17, 'fw:boot_guard': 14, 'fw:records': 14, 'fw:custom_pairs': 13,
-           'fw:embedded_capture': 7, 'fw:entry_guard': 7, 'fw:ble_controllers': 5, 'fw:air': 2}
+           'fw:embedded_capture': 7, 'fw:entry_guard': 7, 'fw:features': 6, 'fw:ble_controllers': 5, 'fw:air': 2}
 PACKAGES = [Path.home() / 'Desktop/hyperrig/hr/artifacts/tank-mini/TANK-MINI.fwsc', Path.home() / 'Desktop/tank-mini-update/TANK-MINI.fwsc']
 SKIP_DIRS = {'__pycache__', '.git', 'node_modules'}
 
