@@ -1,0 +1,198 @@
+{
+ "kind": "hyperrig-guide-pictures",
+ "device_io": false,
+ "hardware_test": false,
+ "what": "Pictures of the editor and of the installer with a simulated pedal, for the guide.",
+ "made_from": {
+  "tool": "tools/make_guide_pictures.py",
+  "editor_version": "1.3.0-dev.2",
+  "editor_build": "4be55644588ae3ec",
+  "bundle_sha256": "07a1147a8dd0554d11e13a33064556a4a66fb99a90efec810bdc1fe1f3959960",
+  "program": true,
+  "pedal": "simulated",
+  "installer": {
+   "tool": "tools/check_desktop_installer.py",
+   "firmware": "1.3.0-dev.1 19738171d9559cbf",
+   "loader": "HRS1-46d88a73d6e",
+   "pedal": "simulated"
+  }
+ },
+ "animations": {
+  "scenes-steps": 3,
+  "footswitches-steps": 4,
+  "processor-speed-steps": 3,
+  "stage-steps": 5,
+  "first-preset-steps": 5,
+  "install-steps": 4
+ },
+ "files": {
+  "amp.png": {
+   "bytes": 31950,
+   "sha256": "50cb68389c317439558b5f3bf677f22a761a9becdb402235f2c53afdddd746c6"
+  },
+  "cab-irs.png": {
+   "bytes": 9408,
+   "sha256": "a57c6b95c8232049a9c8a39a644b265edda8280beb01e850e8b550cf99103d1b"
+  },
+  "captures.png": {
+   "bytes": 10193,
+   "sha256": "de8218d7c719befa9efa75a848cd03f136d9432139956e1526f24bbe22d216db"
+  },
+  "chain-add.png": {
+   "bytes": 37625,
+   "sha256": "0cdcd754f619104923e43beb54fbb441df1b37b88e0dbe359b679e3a87e128ff"
+  },
+  "chain.png": {
+   "bytes": 22142,
+   "sha256": "e72c6d58f7e93730c70d57f03e245510ec5070ce2782a6bcd22e6644aead0c2d"
+  },
+  "editor.png": {
+   "bytes": 44998,
+   "sha256": "ad17f6958f4228c5fd4742280af84cb6969dd90d319df185d92b58756ef4c1c6"
+  },
+  "first-preset-saved.png": {
+   "bytes": 16264,
+   "sha256": "b1dbad7cc1ecc2023c2fe6e159db90824062b02c54866013c6d8e4b3ba5fbe2e"
+  },
+  "first-preset-steps.gif": {
+   "bytes": 163427,
+   "sha256": "c0df76af9399342a20bd7761c40e8d142a29322294946d2f35b4490834746cef"
+  },
+  "first-preset-steps.png": {
+   "bytes": 18674,
+   "sha256": "094cf11be6795cf058c8bb1fa37b31f716b25de34696a7d7d53fa27caacd957d"
+  },
+  "footswitches-custom.png": {
+   "bytes": 46535,
+   "sha256": "35f2a97e698a048a3c6baece2ded67b634954d520a965980e11a1fb11ce5df93"
+  },
+  "footswitches-steps.gif": {
+   "bytes": 196778,
+   "sha256": "0974ec5b81730e4abd8dd512486dbbd3cf254a0a4a73fdada132088998065364"
+  },
+  "footswitches-steps.png": {
+   "bytes": 22179,
+   "sha256": "5251e4252fa528c5df10aeb4d429e65de3a41f15ba17aef3981c36064ab65cfa"
+  },
+  "footswitches-stomp.png": {
+   "bytes": 44569,
+   "sha256": "22760ee3e4805a203660286a4e06b9b2101597d9b5c7e66d243ec090805656dc"
+  },
+  "guitars.png": {
+   "bytes": 21227,
+   "sha256": "c57221f67a28cd76fa396bdbb9dfdba2166977e5318e00668556a21b53348bfe"
+  },
+  "install-search.png": {
+   "bytes": 16287,
+   "sha256": "233d5a02153a0246416bd41b83e3431c24e774fe8050b4b6436b1a829135039b"
+  },
+  "install-steps.gif": {
+   "bytes": 76126,
+   "sha256": "baa915508b76572936864d96945b391e865709b3ddcc7a89bcb1f2328092257b"
+  },
+  "install-steps.png": {
+   "bytes": 12429,
+   "sha256": "6b1521ca0097536b8362e310fecd088531d254681addd1144231b41a55c6ad06"
+  },
+  "level-volumes.png": {
+   "bytes": 18824,
+   "sha256": "73f47cb22c57a1e13acb3ce73f4847239a133fe3775d10870f930d44c994149e"
+  },
+  "midi-map.png": {
+   "bytes": 33363,
+   "sha256": "154f84e27652762c8bf75bdf3d6d13f6a0bd7c60e9503a4cb49ddd914f94afe4"
+  },
+  "midi-own.png": {
+   "bytes": 15165,
+   "sha256": "9a5f15527ce9639d20bc84b59cf22d3be599f03610ee5075ee285ccdeb756cd8"
+  },
+  "midi-settings.png": {
+   "bytes": 19345,
+   "sha256": "9fdc719ff8569d3558782257187d36fd9bddc210be20b95e2feb0b61bb794076"
+  },
+  "not-connected.png": {
+   "bytes": 61334,
+   "sha256": "09a984e1954d97649f2448b9323d434ac5fa0ba465e882be623712e400f91d65"
+  },
+  "processor-speed-question.png": {
+   "bytes": 10972,
+   "sha256": "eea04343a4500abfa9cc1842fe55bfa98e50d4fafd702290eff0f844b48ae254"
+  },
+  "processor-speed-steps.gif": {
+   "bytes": 37924,
+   "sha256": "a9b15af6133c88bd9b4e529c0a1307ce6e698584eafe51043f0d4e252d904bfe"
+  },
+  "processor-speed-steps.png": {
+   "bytes": 15128,
+   "sha256": "f4235e86c0bcd66457f5a4f7b268a59683cf6d7254525b126604067b83f4779f"
+  },
+  "processor-speed-tested.png": {
+   "bytes": 22698,
+   "sha256": "08f9ecc32e6dc03202cf30c1b365cbf4e188131d5274c6da20f974a941645bec"
+  },
+  "room-cpu.png": {
+   "bytes": 18284,
+   "sha256": "742faeb5367db0f95c10dd0f4c766a7a584637e047f68eb695ee73950602d447"
+  },
+  "room-memory.png": {
+   "bytes": 8849,
+   "sha256": "74739be397b71969283db13bcd0afecbe2920fd9acaeaea28a854b6a6b17e781"
+  },
+  "save-to.png": {
+   "bytes": 5477,
+   "sha256": "17423749df04185363f4b1b49915ddc4f7f41bbf5782771ada282ba0d7d03d13"
+  },
+  "scenes-changed.png": {
+   "bytes": 22609,
+   "sha256": "1803c0e69a1be37731e340f49b4f9badd247e085870e5f8433a91dd872a4db02"
+  },
+  "scenes-steps.gif": {
+   "bytes": 61092,
+   "sha256": "8d0083d4a104d7cb9feafc7fb512ccd01e8e84d6f3cff1fa9e5408df78d11b63"
+  },
+  "scenes-steps.png": {
+   "bytes": 22262,
+   "sha256": "0f0f40610943aa1b2d13900cc22522fafdfa266538a0b2ef0fc9475af05bf446"
+  },
+  "settings-presets.png": {
+   "bytes": 16415,
+   "sha256": "f4d7c2b32ff04df29b209f610aa554d0660e4d7514f32357a7b443168eecb719"
+  },
+  "settings-sound.png": {
+   "bytes": 17428,
+   "sha256": "c2b0b83a1ad52b430ba8ebd489b46b22d44e0f1947fa802576cc7999c834ba05"
+  },
+  "stage-near.png": {
+   "bytes": 28539,
+   "sha256": "87f3a8e2e6e245c47ecfb0a1fbd140a19cf15441f2d923d3dc05e07041149485"
+  },
+  "stage-quick-eq.png": {
+   "bytes": 14881,
+   "sha256": "f97034e8e0bc9998cec4445ff2c176342aca6f3d8c1bc1e4a14f80ce39c5a894"
+  },
+  "stage-steps.gif": {
+   "bytes": 139237,
+   "sha256": "d3249f327c7a36c20fef9ac97ca67154ce046db6f39dd0fb240a9c860ee44033"
+  },
+  "stage-steps.png": {
+   "bytes": 28192,
+   "sha256": "889f4beea68c9f6eef85b68ae984085d3123906ff2847a03f17b878fcfce4adf"
+  },
+  "stage-upright.png": {
+   "bytes": 21046,
+   "sha256": "d17d37cfb08bcdc8e32f2ede3c6c8c92204b99d0b346be703e20a2884a7d279b"
+  },
+  "stage.png": {
+   "bytes": 28718,
+   "sha256": "e6f9511617aede5f27832872a630cc975307f6860628b5eece6e43039ad883f8"
+  },
+  "tour.png": {
+   "bytes": 49007,
+   "sha256": "066ca4f92c3b57ed6065a54a7d0552621f762b348eb9e928875262f3561a8b25"
+  },
+  "tuner.png": {
+   "bytes": 12193,
+   "sha256": "f371dea29fa0f98ea32a3e343fc9fb934f0ecbdbdfd421c387f57a34c6ba5bad"
+  }
+ }
+}

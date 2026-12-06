@@ -1,0 +1,46 @@
+# Music from a phone
+
+The pedal is a Bluetooth speaker for a phone: the music the phone plays comes out of the pedal, beside its own sound, to play along with a song or a backing track without a cable. Nothing has to be turned on in the editor.
+
+Since 1.3.0 every HyperRig has it: there is one firmware, where 1.1.1 and 1.2.0 had one with Bluetooth audio and one without.
+
+## Pair the phone and play
+
+1. Hold A and B on the pedal for three seconds. Its lights pulse blue for one minute.
+2. Within that minute, in the phone's Bluetooth settings, choose **HyperRig** and four characters with the headphones symbol, and accept the request to pair. The phone lists the pedal twice when it also sees it as a device to edit: the entry with the headphones is the one for music.
+3. Play something on the phone. Its volume sets how loud the music is.
+
+A phone can only pair inside that minute.
+
+## If the music breaks up
+
+Bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it: in a trial, music that broke up played correctly that way.
+
+## Music beside a capture needs the processor's time
+
+Beside a capture the music also needs the processor's time. The pedal decodes it on its second processor core, and since 1.3.0 a capture with a compressor, a delay and Ambience played with music without a break on the pedal it was tried on, which ran at 396 MHz.
+
+At the standard speed, 360 MHz, a capture with music leaves the effects no time, and the pedal leaves them out: [test the pedal's processor speed](processor-speed.md) first.
+
+With a very heavy preset a slight drop in the music can still be heard from time to time, and a change of preset is heard as a short gap in it.
+
+## What it costs when no music plays
+
+Having Bluetooth audio costs little while no music plays: on the pedal it was measured on, about 5 KB less free memory and about 1% more of the processor's time than the firmware without it. A very heavy preset may still not fit whole, and then the block that does not fit is left out; loading a capture or a cab IR, or saving a preset, can be refused when the memory is used up ([CPU and memory limits](limits.md)).
+
+## What was tried, and what was not
+
+::: tried
+Bluetooth audio was tried with one Android phone on one pedal.
+
+- **On 1.3.0**, on that pedal at 396 MHz with that phone, the pedal's own counters and the ear agreed: with a capture, a compressor, a delay and Ambience every frame of the music was decoded and none was missing at the output for a minute; with the heaviest preset tried, about one short gap in twenty seconds, and that preset lost one block when it was loaded with music playing. A change of preset cost two or three short gaps.
+- **At 360 MHz**, with a computer as the source, a capture with music left the effects no time and the pedal left them out.
+- **A computer as the source:** the music had one or two gaps in every ten seconds that the phone's did not have: its link's. On an earlier version a Windows computer paired too, but over that computer's link only a third to a half of the stream arrived: from a computer the music would break up.
+- **On earlier versions** (1.1.0, 1.1.1 and 1.2.0): pairing, and the phone's music at the output. On 1.2.0 the music played correctly with the phone close to the pedal; how much of the stream arrived was not measured there. On 1.1.1 the music broke up at first, and as much with the Bluetooth parts of 1.1.0: about half of it reached the pedal. With the phone close to the pedal, its Wi-Fi off and a song stored on it, all of it arrived and it played correctly.
+
+**Not tried:** another phone or an iPhone, the phone coming back by itself after the pedal was off, a long session, the editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for music. How much later than the phone the music is heard was not measured.
+:::
+
+## With a cable instead
+
+Over the USB cable, a computer plays through the pedal too, and records it: see [USB recording and playback](usb-audio.md).
