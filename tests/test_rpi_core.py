@@ -86,8 +86,9 @@ class Sources(unittest.TestCase):
         self.assertEqual(listed, list(reference.EFFECTS))
         for name in listed:
             self.assertTrue((PRODUCT / f'fx_{name}.c').is_file(), name)
-        # No copy of the firmware's sound code lives under platform/: one source for the pedal and for the Pi.
-        self.assertEqual(sorted(p.name for p in (PLATFORM / 'core').iterdir()), ['hrcore.c', 'hrcore.h'])
+        # No copy of the firmware's sound code lives under platform/: one source for the pedal and for the Pi. What else is in core/
+        # was written for this platform (tests/test_rpi_rig.py).
+        self.assertFalse([p.name for p in (PLATFORM / 'core').iterdir() if p.name.startswith(('fx_', 'effects', 'thirds', 'harmonizer'))])
 
     def test_the_names_the_pedal_takes_from_its_application_are_given_as_the_console_says_them(self):
         core = (PLATFORM / 'core/hrcore.c').read_text(encoding='utf-8')
