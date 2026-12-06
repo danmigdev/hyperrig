@@ -16,9 +16,13 @@ stay ([installation guide](../INSTALLATION.md#update)).
   decoding now runs on the second core, in the time between that core's own work for the capture; mixing the music into the
   sound takes two and a half times less; and the capture itself takes about 5% less of each core than on 1.2.0. On one pedal
   at 396 MHz, with one Android phone, a capture with a compressor, a delay and Ambience played with the music without a break,
-  where 1.2.0 broke up; with the heaviest preset tried there, a slight drop was still heard from time to time. At the standard
-  speed a capture with music leaves no time for effects, which is what the next point is for
-  ([manual](MANUAL.md#bluetooth-audio)).
+  where 1.2.0 broke up. At the standard speed a capture with music leaves no time for effects, which is what the point on
+  the processor's speed is for ([manual](MANUAL.md#bluetooth-audio)).
+- **A reserve for music that is streamed.** A phone playing from a streaming app sends the music in groups of packets with
+  pauses of 30 to 67 ms between them, and the 30 ms of music the pedal held ran out several times a minute beside a
+  capture. The pedal now keeps about 90 ms: 30 as sound and the rest as packets before the decoder, which costs 3 KB of
+  the memory for effects. On the pedal it was tried on, that source then played without a hole on the heaviest preset
+  too, and through a change of preset. The music is heard about 60 ms later than before; the guitar is not delayed.
 - **Memory back from USB audio.** The 10 KB that USB audio needs are now taken only while it is turned on, so a pedal that
   does not use it has them for the sound: on the pedal it was measured on, a capture with a cab IR, a delay and Ambience
   left 29 KB free instead of 19 KB. For that, turning USB audio on now restarts the pedal (a few seconds), and it stays on

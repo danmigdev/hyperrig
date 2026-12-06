@@ -365,9 +365,14 @@ play a song stored on it: in a trial, music that broke up played correctly that 
 Beside a capture the music also needs the processor's time. The pedal decodes it on its second processor core, and since
 1.3.0 a capture with a compressor, a delay and Ambience played with music without a break on the pedal it was tried on,
 which ran at 396 MHz. At the standard speed, 360 MHz, a capture with music leaves the effects no time, and the pedal
-leaves them out: [test the pedal's processor speed](#processor-speed) first. With a very heavy preset a slight drop in
-the music can still be heard from time to time, and a change of preset is heard as a short gap in it. What was tried, and
-what was not, is in the [limits](#limits).
+leaves them out: [test the pedal's processor speed](#processor-speed) first.
+
+A phone that streams sends the music in groups of packets with short pauses between them. The pedal therefore keeps a
+reserve of about 90 ms of music before it plays it, so the music is heard that much later than on the phone, which does
+not matter for playing along; the guitar's own sound is not delayed. With that reserve the music played without a hole on
+the pedal it was tried on, also with its heaviest preset and through a change of preset. A very heavy preset that is
+loaded while music plays can lose a block, since the music takes some of the time for effects. What was tried, and what
+was not, is in the [limits](#limits).
 
 ## Level volumes
 
@@ -579,9 +584,11 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A
   and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in
   its update mode, and switching it off and on again without touching the switches brought it back. The build after it
-  waits until the switches are up and opens the minute after the restart; that was checked in the simulator and not yet
-  tried on a pedal. The test of the [processor speed](#processor-speed) ran on that pedal without Bluetooth and passed as
-  with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back.
+  waits until the switches are up and opens the minute after the restart; on that pedal it restarted after the switches
+  were let go and its lights pulsed blue, once. After a restart the phone that had been paired for music did not come
+  back by itself: it connected when the minute was opened and its entry tapped. The test of the
+  [processor speed](#processor-speed) ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that
+  only fits without Bluetooth, loaded with Bluetooth back.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.
@@ -607,6 +614,14 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   with music playing. A change of preset cost two or three short gaps. At 360 MHz, with a computer as the source, a
   capture with music left the effects no time and the pedal left them out. With a computer as the source the music
   had one or two gaps in every ten seconds that the phone's did not have: its link's.
+  That was with a song played steadily. Later, with the same phone playing from a streaming app over mobile data, the
+  same preset had holes: 11 and then 5 in two counted minutes, about twenty heard in the first. The packets came in
+  groups, with pauses of 30 to 56 ms about fourteen times a second, with an empty preset as with a capture, and under
+  the capture the pedal's Bluetooth work came up to 29 ms late; the pedal held 30 ms of music. With the reserve of
+  about 90 ms that the pedal keeps since then, the same source played for a counted minute on that preset and for
+  another on the heaviest one, a change of preset between them, with no hole counted and none heard. Tried in a
+  measuring build of the same sources, once each. The link was no steadier in those minutes: pauses of up to 67 ms,
+  and the work up to 32 ms late.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
 - **Steps and bank steps** as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for
