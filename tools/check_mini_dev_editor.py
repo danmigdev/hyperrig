@@ -81,6 +81,7 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
         `ck=c1ac6168 cr=00000000 best=${best} steps=${[360, 372, 384, 396].map((m, i) => m + ":" + this.steps[i]).join(",")} crash_step=0 bud=12715 lim=154950 base=142235 eng=1`; }};
   // The parts wished for the pedal's start (mini/product/features.c, HRFEAT): bit 1 USB audio on, bit 2 Bluetooth off.
   pedal.features = {want: 0, now: 0, can: 3};
+  pedal.music = 0;                          // whether music plays over Bluetooth, as BTAUDIO says it (mini/product/hyperrig.c)
   // HyperRig's own settings for every preset (mini/product/options.c, HRSET): a preset at the press, the input's low-pass in Hz.
   pedal.hrset = {press: 0, lpf: 0};
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
@@ -405,6 +406,7 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       else if (line !== "HRFEAT") return [`ERR HRFEAT <bits within ${f.can}> | go`];
       return [`HRFEAT want=${f.want} now=${f.now} can=${f.can} kept=0`];
     }
+    if (line === "BTAUDIO" && __IDENTITY__) return [`BTAUDIO phase=3 err=0 scan=0 name='HyperRig' playing=${pedal.music ? 1 : 0} pkt=0 samples=0 vm=0`];
     if ((word === "CLKSTATE" || word === "CLKTEST") && __IDENTITY__) {
       const c = pedal.clock;
       if (line === "CLKSTATE") return [c.line()];
@@ -552,6 +554,7 @@ def overload(page, quiet, output):
     page.wait(TOASTS + '.some(e => /Turn it on/.test(e.innerText))', 'the way back', 10)
     out['says'] = cdp.evaluate(TOASTS + '.map(e => e.innerText.replace(/\\s+/g, " ")).join(" | ")')
     require('overload' in out['says'].lower() and 'plate' in out['says'].lower(), f"the overload: {out['says']}")
+    require('music' not in out['says'].lower(), f"music that does not play: {out['says']}")
     cdp.screenshot(output / 'overload.png')
     page.wait(quiet, 'a quiet page', 20)
     n = len(sent(0))
@@ -561,6 +564,13 @@ def overload(page, quiet, output):
     cdp.evaluate(TOASTS + '.forEach(e => e.remove()); S.ovlN = 5; noteOvl("LVL x ovl=6 ovx=' + str(ident) + ',plate,os,1")')
     page.wait(TOASTS + '.some(e => /lowered|quality/i.test(e.innerText))', 'the message of a lower oversampling', 10)
     require(not cdp.evaluate(TOASTS + '.some(e => /Turn it on/.test(e.innerText))'), 'a way back that there is not')
+    # While music plays over Bluetooth the message says so: the editor asks the pedal (BTAUDIO) each time.
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); __pedal.music = 1; S.ovlN = 6; noteOvl("LVL x ovl=7 ovx=' + str(ident) + ',plate,os,0")')
+    page.wait(TOASTS + '.some(e => /oversampling turned off/i.test(e.innerText))', 'the message of an overload while music plays', 10)
+    out['with_music'] = cdp.evaluate(TOASTS + '.map(e => e.innerText.replace(/[ ]+/g, " ")).join(" | ")')
+    require('Music is playing over Bluetooth' in out['with_music'] and 'BTAUDIO' in cdp.evaluate('__pedal.sent'), f"the overload while music plays: {out['with_music']}")
+    cdp.evaluate('__pedal.music = 0')
+    page.wait(quiet, 'a quiet page', 20)
     cdp.evaluate(TOASTS + '.forEach(e => e.remove())')
     cdp.evaluate(f'void Pedal.cmd("FXR {ident}", "FXR").then(() => loadChain())')
     page.wait(f'!findInst({ident}) && ' + quiet, 'the plate taken away', 20)

@@ -315,7 +315,7 @@ def check(panel, product, identity):
         panel.reset()
         panel.run('phase3_p13_get_device_descriptor', [0x01C70000])
         said = panel.cpu.mem.read(0x01C70000, 18)
-        row('the USB numbers are 4C4A:5155', said[:2] == b'' and (int.from_bytes(said[8:10], 'little'), int.from_bytes(said[10:12], 'little')) == (0x4C4A, 0x5155), said.hex())
+        row('the USB numbers are 4C4A:5155', said[:2] == b'\x12\x01' and (int.from_bytes(said[8:10], 'little'), int.from_bytes(said[10:12], 'little')) == (0x4C4A, 0x5155), said.hex())
     # the console
     panel.reset()
     panel.console('HRID')

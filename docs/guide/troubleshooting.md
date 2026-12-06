@@ -47,7 +47,7 @@ Under each of these the installer also says whether anything was changed on the 
 
 ## A preset does not sound whole
 
-- **A block was eased or switched off (CPU overload):** the pedal ran out of time; the editor says which block. **Turn it on** switches it on again. Take a block away, or see [CPU and memory limits](limits.md).
+- **A block was eased or switched off (CPU overload):** the pedal ran out of time; the editor says which block, and says when music is playing over Bluetooth, which takes some of the time for effects. **Turn it on** switches it on again. Take a block away, or see [CPU and memory limits](limits.md).
 - **A block is left out when the preset loads:** the pedal had no memory or no time for it; the editor says which block, whoever loaded the preset. While music plays over Bluetooth it takes some of the time for effects: stop the music and load the preset again.
 - **Loading a capture or a cab IR, or saving a preset, is refused:** the memory is used up. What takes how much is in [CPU and memory limits](limits.md#memory).
 - **It fits over the cable and not over Bluetooth:** while a device is connected over Bluetooth the pedal has less time for the blocks.
@@ -90,6 +90,7 @@ More is in [USB recording and playback](usb-audio.md).
 - The pedal keeps a reserve of about 90 ms for a phone that streams. If the music still breaks up, bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it.
 - At the standard processor speed a capture with music leaves the effects no time: run the [processor speed test](processor-speed.md).
 - A phone can only pair in the minute after A and B were held for three seconds.
+- After the pedal was off the phone does not come back by itself: hold A and B for three seconds again, and within the minute choose the pedal's entry with the headphones on the phone.
 - A pedal that started without Bluetooth plays no music from a phone: see [above](#nothing-reaches-the-pedal-over-bluetooth).
 
 More is in [music from a phone](bluetooth-audio.md).

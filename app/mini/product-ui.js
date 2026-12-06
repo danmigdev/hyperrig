@@ -347,6 +347,18 @@ function hrOverloadAction(m) {
     if (S.connected && f && f.inst.type === type && !f.inst.on) await toggle(id);
   } };
 }
+/* Whether music plays over Bluetooth, as the pedal says it (BTAUDIO, a reading word). Where it does not say, nothing is claimed. */
+const HR_MUSIC_TAKES = "Music is playing over Bluetooth, which takes some of the time for effects.";
+async function hrMusicPlays() {
+  if ((typeof DEMO !== "undefined" && DEMO) || !S.connected) return false;
+  try { return /playing=1/.test(reply(await Pedal.cmd("BTAUDIO", l => /^BTAUDIO |^ERR|usb only/.test(l), 1500), "BTAUDIO")); } catch (e) { return false; }
+}
+/* The page's message of an overload (noteOvl): the same words, the way back, and that music is playing when it is. */
+async function hrOverloadSay(msg, m) {
+  const music = await hrMusicPlays();
+  toast(msg + "." + (music ? " " + HR_MUSIC_TAKES : ""), "err", hrOverloadAction(m));
+  Log.act("overload_said", { music });
+}
 
 /* The cab that a block plays, as its parameter says it: 0 for the preset's, or one more than the slot of its own. */
 const hrIrSlot = (it, types) => { const t = types[it.type], q = it.type === "ir" && t ? t.params.find(x => x.name === "ir_slot") : null; return q ? it.p[q.idx] || 0 : 0; };
@@ -977,11 +989,10 @@ function hrLeftOutNow() {
 function hrLeftOutSoon() { hrWhole.seen = ""; }
 async function hrLeftOutSay(left) {
   const names = left.map(n => lookOf(n).name), one = names.length === 1, list = one ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
-  let music = false;
-  try { music = /playing=1/.test(reply(await Pedal.cmd("BTAUDIO", l => /^BTAUDIO |^ERR|usb only/.test(l), 1500), "BTAUDIO")); } catch (e) { /* not said: nothing is claimed */ }
+  const music = await hrMusicPlays();
   const name = (plist.find(x => x[0] === curPreset) || [])[1] || "This preset";
   toast(`${list} ${one ? "was" : "were"} left out: the pedal had no room for ${one ? "it" : "them"}. ` + (music ?
-    "Music is playing over Bluetooth, which takes some of the time for effects. Stop the music and load the preset again to have it whole." :
+    HR_MUSIC_TAKES + " Stop the music and load the preset again to have it whole." :
     "Load the preset again when less is running, or take a block away."), "warn",
     { title: `${name} is not whole`, action: { label: "See CPU and memory", fn: () => resOpen("cpu", true) } });
   Log.act("left_out", { preset: curPreset, blocks: left, music });

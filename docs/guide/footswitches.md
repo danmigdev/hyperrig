@@ -68,7 +68,7 @@ The next and the previous preset or scene, wherever they are chosen (a switch or
 Before 1.3.0 such a step came round to the one that played and loaded it again: the sound paused, and what was changed and not saved was gone.
 
 ::: tried
-On one pedal, with an earlier build of 1.3.0: the bank steps of two switches together went to the same place in the bank before and in the next, and left an empty place alone; a step with one scene left a turned knob where it was. A switch with a block on while held did nothing when it was tapped, since a press counted as the tap for a fifth of a second only; it is a third now, which was checked in the simulator and not on a pedal again. A preset when the switch is pressed was checked in the simulator only.
+On one pedal, with an earlier build of 1.3.0: the bank steps of two switches together went to the same place in the bank before and in the next, and left an empty place alone; a step with one scene left a turned knob where it was. A switch with a block on while held did nothing when it was tapped, since a press counted as the tap for a fifth of a second only; it is a third now, and with a later build the tap did its action on that pedal. There too, **Don't save** put back what was saved after a change of what two switches do together, the list of presets followed a bank step made on the pedal, and a preset came when its switch was pressed, with two switches together still stepping the bank.
 :::
 
 ## On while held

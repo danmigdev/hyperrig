@@ -38,14 +38,17 @@ stay ([installation guide](../INSTALLATION.md#update)).
   ([manual](MANUAL.md#processor-speed)).
 - **A preset that is not whole says so.** When the pedal has no room for a block of a preset it leaves it out; the editor
   said how many, and only after a load of its own. It now names the blocks, also after a footswitch or MIDI loaded the
-  preset, and says when music over Bluetooth is what takes the time. Checked on the page; not tried on a pedal.
+  preset, and says when music over Bluetooth is what takes the time; the message of a CPU overload says the same while
+  music plays. Checked on the page and by a test of both messages. On a pedal an overload was seen under music before its
+  message said so; a block left out at a load was not seen there.
 - **Footswitches, corrected after a trial on a pedal.** A switch with a ramp or a block on while held takes a press of up
   to a third of a second as its tap (it was a fifth, and a foot's tap was often taken for the hold, so the tap did
   nothing). **Don't save** in Footswitches and Settings puts back what two switches together do, the ramps and MIDI's
   own messages too; they stayed changed, and the editor said it could not put everything back. In Custom the part for
   two switches together says when the short presses are still those of Scenes or Stomp, where it was simply missing.
   The list of presets shows the pedal's bank when a switch, a pair or MIDI changes it, in every layout. The first two
-  were found on a pedal; all four are checked in the simulator and on the page, and not yet tried on a pedal again.
+  were found on a pedal; all four are checked in the simulator and on the page, and the tap, **Don't save** and the list
+  were tried on that pedal again and held.
 - **A step never loads again what plays.** The next and the previous preset, and the next and the previous scene (a
   footswitch, two switches together, the stage view, MIDI), go to another one that is there. With one preset, or one
   scene, a step came round to the one that played and loaded it again: the sound paused, and what was changed and not
@@ -53,16 +56,17 @@ stay ([installation guide](../INSTALLATION.md#update)).
   before ([manual](MANUAL.md#footswitches)).
 - **Bank steps for two switches together.** In Custom, A+B and B+C can be the next bank and the previous bank: the same
   place in that bank, as MIDI's bank steps are. A place with no preset in it is left alone. Both were checked in
-  the simulator; they were not tried on a pedal yet.
+  the simulator and tried on one pedal.
 - **A preset when the switch is pressed.** In the Presets layout a preset can come when its switch is pressed instead of
   when it is let go: 45 ms after the press, the time two switches have to be pressed together for the bank. It is a
   choice in **Footswitches**, off at first. While it is on, holding the switch of another preset no longer saves what
   plays into it; the switch of the preset that plays, and of an empty place, still save
-  ([manual](MANUAL.md#footswitches)). Checked in the simulator, with the switches' times; not tried on a pedal yet.
+  ([manual](MANUAL.md#footswitches)). Checked in the simulator, with the switches' times, and tried once on one pedal.
 - **A low-pass at the input.** Beside the high-pass in **Settings**, **Sound**: off at first, or 3 to 12 kHz, 12 dB an
   octave, before the guitar's profile and the amp, for hiss and the harshness of a pick. While it is on it takes about
   3% of the pedal's time for blocks ([manual](MANUAL.md#settings-for-every-preset)). Checked in the simulator, where its
-  level follows its filter within 0.1 dB and it comes and goes without a step; not tried on a pedal, and not heard yet.
+  level follows its filter within 0.1 dB and it comes and goes without a step; heard once on one pedal, at 3 and at
+  12 kHz.
 
 ## 1.2.0
 

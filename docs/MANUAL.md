@@ -184,6 +184,7 @@ Import also takes the file.
 
 **CPU overload:** when the pedal runs out of time while a preset plays, it lowers the oversampling of a block
 or switches one off by itself, and the editor says which. **Turn it on** in that message switches it on again.
+While music plays over Bluetooth the message says so, since the music takes some of the time for effects.
 
 ## Stage view
 
@@ -371,6 +372,10 @@ is used up.
 A phone can only pair inside that minute. If the music breaks up, bring the phone close to the pedal, turn its Wi-Fi off and
 play a song stored on it: in a trial, music that broke up played correctly that way.
 
+After the pedal was off, a phone that has paired does not come back by itself, and choosing the pedal on the phone is not
+enough: the pedal takes a connection for music only within its minute. Hold A and B for three seconds again, and within
+the minute choose the pedal's entry with the headphones in the phone's Bluetooth settings.
+
 Beside a capture the music also needs the processor's time. The pedal decodes it on its second processor core, and since
 1.3.0 a capture with a compressor, a delay and Ambience played with music without a break on the pedal it was tried on,
 which ran at 396 MHz. At the standard speed, 360 MHz, a capture with music leaves the effects no time, and the pedal
@@ -383,7 +388,10 @@ the pedal it was tried on, also with its heaviest preset and through a change of
 loaded while music plays can lose a block, since the music takes some of the time for effects: on the pedal it was
 measured on, the time for effects beside a capture fell from about 22,000 to about 8,000 to 12,000 of the pedal's ticks.
 The editor then says which block was left out, whoever loaded the preset, and that music is playing; with the music
-stopped, loading the preset again brings it back whole. What was tried, and what was not, is in the [limits](#limits).
+stopped, loading the preset again brings it back whole. A preset that loaded whole can still be too much while the music
+plays: the pedal then lowers the oversampling of a block or switches a block off, as in any CPU overload, and that
+message says that music is playing too. Such a block stays as the pedal left it until the preset is loaded again: do not
+save the preset meanwhile. What was tried, and what was not, is in the [limits](#limits).
 
 ## Level volumes
 
@@ -616,8 +624,7 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   On 1.1.1 the music broke up at first, and as much with the Bluetooth parts of 1.1.0: about half of it reached the pedal.
   With the phone close to the pedal, its Wi-Fi off and a song stored on it, all of it arrived and it played correctly. A
   Windows computer paired too, but over that computer's link only a third to a half of the stream arrived: from a computer
-  the music would break up. Not tried: another phone or an iPhone, the phone coming back by itself after the pedal was off,
-  a long session, the
+  the music would break up. Not tried: another phone or an iPhone, a long session, the
   editor over Bluetooth at the same time, and whether **Forget phones and computers…** also forgets a phone that paired for
   music. How much later than the phone the music is heard was not measured.
   On 1.3.0, on that pedal at 396 MHz with that phone, the pedal's own counters and the ear agreed: with a capture, a
@@ -634,12 +641,28 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   another on the heaviest one, a change of preset between them, with no hole counted and none heard. Tried in a
   measuring build of the same sources, once each. The link was no steadier in those minutes: pauses of up to 67 ms,
   and the work up to 32 ms late.
+  On 6 December 2026, with a later build of 1.3.0 on that pedal and the phone streaming again: a preset of a capture and
+  five blocks loaded whole while the music played, and the pedal then turned the oversampling of its TS9 off; the music
+  played well, by ear. The heaviest preset, with one block more, had its cab IR and then its noise gate switched off. No
+  block was left out at a load that time, so the notice of a block left out was not seen on a pedal with what it says of
+  the music; a test holds its words. The overload messages did not yet say that music was playing; they do since, which
+  was checked on the page and not on a pedal. After the pedal was switched off and on, the phone did not come back by
+  itself.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
-- **A preset when the switch is pressed** and the **low-pass** of the input were checked in the simulator only: the switches
-  with their times, and the filter's level at many frequencies. Neither was tried on a pedal, and the low-pass was not heard.
+- **A preset when the switch is pressed** and the **low-pass** of the input were checked in the simulator (the switches
+  with their times, and the filter's level at many frequencies) and tried once on one pedal: a preset came when its switch
+  was pressed, before it was let go, and two switches together still stepped the bank; the low-pass was heard at 3 kHz
+  and at 12 kHz, and no click was reported when it was turned. Not tried: saving by a hold while a preset comes at the
+  press.
 - **Steps and bank steps** as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for
-  two switches together) were checked in the simulator only: they were not tried on a pedal.
+  two switches together) were checked in the simulator and tried on one pedal with an earlier build of 1.3.0: the bank
+  steps of two switches together went to the same place in the bank before and in the next and left an empty place alone,
+  and a step with one scene left a turned knob where it was.
+- **Footswitches** on that pedal, with a later build: the tap of a switch that also has a block on while held did its
+  action, where an earlier build did nothing; **Don't save** after a change of what two switches do together put back
+  what was saved; and the list of presets followed a bank step made on the pedal. The note in Custom where the part for
+  two switches was missing was checked on the page only.
 - Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;
   the app of this version was checked offline only, not with a phone and a pedal. There is no app for iPhone and iPad yet.
 - The second flash memory that some TANK-MINIs have (ID `0x856014`) is known to the loader and the installer from 1.1.0, in

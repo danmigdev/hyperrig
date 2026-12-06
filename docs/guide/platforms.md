@@ -39,11 +39,11 @@ Tried on one pedal: its test passed 372, 384 and 396 MHz every time it ran, and 
 :::
 
 ::: tried A pedal without Bluetooth
-Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in its update mode, and switching it off and on again without touching the switches brought it back. The build after it waits until the switches are up and opens the minute after the restart; that was checked in the simulator and not yet tried on a pedal. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
+Tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off and on again several times, with the memory and the time of a block read in each state on three presets, once each. The way back on the pedal: opening its minute for a new device from the console restarted it with Bluetooth. Holding A and B was tried with the first build of it, which restarted while the switches were still held: the pedal came up in its update mode, and switching it off and on again without touching the switches brought it back. The build after it waits until the switches are up and opens the minute after the restart; on that pedal it restarted after the switches were let go and its lights pulsed blue, once. After a restart the phone that had been paired for music did not come back by itself: it connected when the minute was opened and its entry chosen. The test of the processor speed ran on that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with Bluetooth back ([a pedal without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth)).
 :::
 
 ::: tried Bluetooth
-- **Music from a phone** was tried with one Android phone on one pedal. Not tried: another phone or an iPhone, the phone coming back by itself after the pedal was off, a long session, the editor over Bluetooth at the same time ([music from a phone](bluetooth-audio.md#what-was-tried-and-what-was-not)).
+- **Music from a phone** was tried with one Android phone on one pedal. After the pedal was switched off and on the phone did not come back by itself: the minute has to be [opened again](bluetooth-audio.md#after-the-pedal-was-off). Not tried: another phone or an iPhone, a long session, the editor over Bluetooth at the same time ([music from a phone](bluetooth-audio.md#what-was-tried-and-what-was-not)).
 - **Editing over Bluetooth** was tried on one Windows computer with its USB Bluetooth adapter.
 - **The Android app** of this version was checked offline only, not with a phone and a pedal.
 - **MIDI over Bluetooth** was tried with one wireless controller.
@@ -60,7 +60,6 @@ Tried on one pedal at 396 MHz, over the cable, from the editor and from the cons
 - The second flash memory that some TANK-MINIs have (ID `0x856014`): it is known to the loader and the installer from 1.1.0, in simulation only. No such pedal was tried. A flash chip that they do not know is named with its ID, and nothing is written to it.
 - Finishing an interrupted installation on a real pedal: it holds in the simulator, power cuts at each step included.
 - Headphones, charging, very long sessions and a comparison with the original firmware by ear.
-- Steps and bank steps as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for two switches together): they were checked in the simulator only, not on a pedal ([footswitches](footswitches.md#steps-the-next-and-the-previous-preset-or-scene)).
 
 ## Differences from the original firmware
 

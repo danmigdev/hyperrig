@@ -614,9 +614,10 @@ PRODUCT_PAGE += [
     ('  if (/^LVL /.test(l)) battShow(parseLvlBat(l));', '  if (/^LVL /.test(l)) battShow(parseLvlBat(l) || hrBattery);'),
     ('    : v != null ? T("Battery {n} %, {v} V", { n: b.pct, v }) : "";', '    : v != null ? T("Battery {n} %, {v} V", { n: b.pct, v }) : b.note || "";'),
 ]
-# The pedal switched a block off because it had no time for it: the message has a way back (hrOverloadAction, in app/mini/product-ui.js).
+# The pedal switched a block off because it had no time for it: the message has a way back and says when music over Bluetooth is
+# playing (hrOverloadSay and hrOverloadAction, in app/mini/product-ui.js).
 PRODUCT_PAGE += [
-    ('  toast(msg + ".", "err");\n  refreshFromPedal();\n', '  toast(msg + ".", "err", hrOverloadAction(m));\n  refreshFromPedal();\n'),
+    ('  toast(msg + ".", "err");\n  refreshFromPedal();\n', '  void hrOverloadSay(msg, m);\n  refreshFromPedal();\n'),
 ]
 # A pedal that comes and goes twice, as one that starts again at once does: the port of the first time cannot be opened any more, and that was tried
 # again and again. The port that is there now is taken.
