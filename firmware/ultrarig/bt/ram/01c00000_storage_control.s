@@ -22,7 +22,9 @@ storage_control_bus_enter:
 ; HyperRig probe build: how long a flash transaction keeps interrupts masked and the other core stopped (mini/product/probe.c)
 .if MINI_PRODUCT
 .if HYPERRIG_PROBE
+    [--sp] = {r3-r0}  ; who calls the flash layer counts on r1 to r3: a hook in C leaves none of them alone
     call hyperrig_probe_flash_in
+    {r3-r0} = [sp++]
 .endif
 .endif
 L01c00030:
@@ -496,7 +498,9 @@ L01c0041a:
 ; HyperRig probe build: the end of the flash transaction, before interrupts and the other core come back (mini/product/probe.c)
 .if MINI_PRODUCT
 .if HYPERRIG_PROBE
+    [--sp] = {r3-r0}  ; as at the transaction's beginning
     call hyperrig_probe_flash_out
+    {r3-r0} = [sp++]
 .endif
 .endif
     call storage_platform_leave

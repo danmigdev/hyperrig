@@ -48,6 +48,18 @@ class ProbeSources(unittest.TestCase):
         for name in ('ram.s', 'flash.s'):
             self.assertRegex((tree / name).read_text(encoding='utf-8'), r'\.ifndef HYPERRIG_PROBE\n\.set HYPERRIG_PROBE, 0\n\.endif\n')
 
+    def test_the_hooks_in_the_flash_layer_keep_the_registers_its_callers_count_on(self):
+        """The application's functions know which registers the ones they call leave alone, and count on r1 to r3 across the flash
+        layer. A hook in C leaves none of them alone: without this a cab block's way back to the preset's cab answered
+        "flash verify failed" on a pedal with the measuring build, and only there."""
+        text = (TREES[0] / 'ram/01c00000_storage_control.s').read_text(encoding='utf-8')
+        for hook in ('hyperrig_probe_flash_in', 'hyperrig_probe_flash_out'):
+            wanted = f'    [--sp] = {{r3-r0}}'
+            lines = text.splitlines()
+            at = lines.index(f'    call {hook}')
+            self.assertTrue(lines[at - 1].startswith(wanted), hook)
+            self.assertEqual(lines[at + 1], '    {r3-r0} = [sp++]', hook)
+
     def test_the_c_of_the_probe_and_of_the_music_is_under_the_same_switch(self):
         probe = (ROOT / 'firmware/ultrarig/mini/product/probe.c').read_text(encoding='utf-8')
         body = probe[probe.index('#ifdef HYPERRIG_PROBE'):]
