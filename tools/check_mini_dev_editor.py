@@ -533,7 +533,7 @@ def mod_levels(page, output):
     out = {}
     for name, row in (('chorus', 6), ('flanger', 6), ('phaser', 5), ('tremolo', 5)):
         cdp.evaluate(f'void addFx("{name}")')
-        page.wait(f'__pedal.chain.P.concat(__pedal.chain.Q).some(x => x.type === "{name}") && /Level/.test(document.getElementById("edKnobs")?.innerText || "") && ' + quiet,
+        page.wait(f'__pedal.chain.P.concat(__pedal.chain.Q).some(x => x.type === "{name}") && /Level/i.test(document.getElementById("edKnobs")?.innerText || "") && ' + quiet,
                   f'the knobs of the {name}', 20)
         ident = cdp.evaluate(f'__pedal.chain.P.concat(__pedal.chain.Q).find(x => x.type === "{name}").id')
         value = lambda: cdp.evaluate(f'__pedal.chain.P.concat(__pedal.chain.Q).find(x => x.type === "{name}").p[{row}]')  # noqa: E731
@@ -542,12 +542,13 @@ def mod_levels(page, output):
         cdp.evaluate(f'window.__lv = null; void Pedal.cmd("FXP {ident} {row} 6", "FXP").then(() => {{ window.__lv = true; }}, () => {{ window.__lv = false; }})')
         page.wait('window.__lv !== null && ' + quiet, f'the level of the {name} sent', 20)
         seen['set'] = [cdp.evaluate('window.__lv'), value()]
-        cdp.evaluate(f'window.__lv = null; void Pedal.cmd("FXP {ident} {row} 13", "FXP").then(() => {{ window.__lv = true; }}, () => {{ window.__lv = false; }})')
-        page.wait('window.__lv !== null && ' + quiet, f'a level of the {name} beyond its end', 20)
-        seen['beyond'] = [cdp.evaluate('window.__lv'), value()]
+        # the rules answer a number beyond the knob's end themselves, with a line that begins with ERR, and the pedal never hears it
+        said = cdp.evaluate(f'Pedal.cmd("FXP {ident} {row} 13", "FXP").then(r => r.join(" "), e => "refused: " + e.message)')
+        page.wait(quiet, f'a level of the {name} beyond its end', 20)
+        seen['beyond'] = [said, value()]
         out[name] = seen
         require(seen['rows'][row] == 'nivel_db' and len(seen['rows']) == row + 1 and not seen['first'] and seen['label'].startswith('Level') and 'dB' in seen['label']
-                and 'as loud as it has always been' in (seen['tip'] or '') and seen['room'] == 'cpu' and seen['set'] == [True, 6] and seen['beyond'] == [False, 6],
+                and 'as loud as it has always been' in (seen['tip'] or '') and seen['room'] == 'cpu' and seen['set'] == [True, 6] and str(seen['beyond'][0]).startswith(('ERR', 'refused')) and seen['beyond'][1] == 6,
                 f'the level of the {name}: {seen}')
         if name == 'chorus':
             cdp.screenshot(output / 'mod-level.png')

@@ -70,7 +70,7 @@ BLUETOOTH_FIRMWARE = {
 }
 # Seconds each step took on a runner of the release workflow (run 47358521652, the slower of the two firmwares). Only how --shard
 # shares the steps among the workflow's jobs depends on them, never what runs or what holds; a step not named here counts a minute.
-WEIGHTS = {'fw:packed': 2606, 'fw:uac': 1888, 'fw:places': 1131, 'fw:swap': 961, 'fw:cab': 774, 'fw:library': 772, 'fw:effects': 718,
+WEIGHTS = {'fw:packed': 2606, 'fw:uac': 1888, 'fw:places': 1131, 'fw:swap': 961, 'fw:cab': 774, 'fw:library': 772, 'fw:effects': 718, 'fw:modlevel': 681,
            'fw:parametric': 671, 'stage_target': 557, 'fw:globals': 469, 'fw:effect_block': 401, 'fw:harmonizer': 372, 'fw:panel': 355,
            'fw:midi': 324, 'fw:loudness': 320, 'fw:scene_captures': 299, 'fw:replace': 227, 'fw:profiles': 202, 'installer': 106,
            'pytest': 87, 'fw:scenes': 73, 'fw:usb': 61, 'fw:own': 50, 'fw:ramp': 40, 'fw:ble_central': 33, 'fw:task_heap': 31,
