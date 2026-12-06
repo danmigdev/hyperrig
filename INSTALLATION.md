@@ -9,7 +9,7 @@ The guide has the same steps with pictures, and goes on to the first preset:
 
 ## 1. Download
 
-Download [HyperRig-1.2.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.2.0/HyperRig-1.2.0-Windows-x64.zip),
+Download [HyperRig-1.3.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Windows-x64.zip),
 right-click it, **Extract all**, and start
 `HyperRig.exe` in the folder that comes out. Keep the folder together; nothing is installed
 on the computer.
@@ -49,7 +49,7 @@ Start a newer HyperRig program and connect the pedal. It says **Update your peda
 Since 1.3.0 there is one HyperRig, which also plays a phone's music over Bluetooth: a pedal with either firmware of an
 earlier version updates to it.
 
-The first update to 1.2.0 takes longer than usual, up to about five minutes: the program gives the pedal a new loader, which
+The first update from a HyperRig older than 1.2.0 takes longer than usual, up to about five minutes: the program gives the pedal a new loader, which
 widens the part of the flash HyperRig may use, and for that the original firmware comes back for a moment. Your
 presets, captures and IRs stay. It needs the copy of the original firmware that was saved on the computer HyperRig was
 installed with: use that computer. Later updates are plain ones.
