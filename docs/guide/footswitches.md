@@ -18,6 +18,12 @@ What A, B and C do is one choice in the editor: **Presets**, **Stomp**, **Scenes
 
 The same window has the lights, under **Lights…**.
 
+### A preset when the switch is pressed
+
+In Presets a preset comes when its switch is let go, because holding the switch for a second saves there. With Presets chosen, **Change the preset when the switch is pressed** makes it come at the press instead, 45 ms after it: within that time two switches pressed together are still a pair, for the bank.
+
+While this is on, holding the switch of another preset no longer saves what plays into that preset, because that preset has come. Holding the switch of the preset that plays, or of an empty place, saves there as before, and **Save as** in the editor makes a copy. It is off at first, and **Save to pedal** keeps it.
+
 ## Stomp
 
 For Stomp, choose the block of each switch in the window. It is the same for every preset: the first delay, for example, or nothing in a preset without one.
@@ -50,6 +56,8 @@ To keep the banks on the pairs while the switches have actions of your own:
 
 ![Two switches together: A+B tap is the previous bank, B+C tap the next bank, B+C held the tuner](images/footswitches-pairs.png "The pairs in Custom, with their bank steps. Simulated pedal.")
 
+While the short presses of A, B and C are still those of Scenes or of Stomp, the pedal does with A+B and B+C what that choice does; the editor says so in the place of this part. Change one short press to something else, and the pairs can be chosen.
+
 ## Steps: the next and the previous preset or scene
 
 The next and the previous preset or scene, wherever they are chosen (a switch or a pair in Custom, the pairs of Stomp, A and C held in Scenes, the stage view, MIDI), go to another one that is there.
@@ -60,12 +68,12 @@ The next and the previous preset or scene, wherever they are chosen (a switch or
 Before 1.3.0 such a step came round to the one that played and loaded it again: the sound paused, and what was changed and not saved was gone.
 
 ::: tried
-Steps and bank steps as they are from 1.3.0 (a step that leaves what plays alone; the next and the previous bank for two switches together) were checked in the simulator only: they were not tried on a pedal.
+On one pedal, with an earlier build of 1.3.0: the bank steps of two switches together went to the same place in the bank before and in the next, and left an empty place alone; a step with one scene left a turned knob where it was. A switch with a block on while held did nothing when it was tapped, since a press counted as the tap for a fifth of a second only; it is a third now, which was checked in the simulator and not on a pedal again. A preset when the switch is pressed was checked in the simulator only.
 :::
 
 ## On while held
 
-**On while held** is a choice for the hold of A, B or C: the block you choose, as for Toggle block, is on while the switch is held and off when you let go; a boost for a solo, for example. A block that was on already stays as it was. The tap of the switch stays what it was.
+**On while held** is a choice for the hold of A, B or C: the block you choose, as for Toggle block, is on while the switch is held and off when you let go; a boost for a solo, for example. A block that was on already stays as it was. The tap of the switch stays what it was: a press shorter than a third of a second is the tap, a longer one the hold (the same for a ramp).
 
 ## Ramps: a knob that moves while you stand on the switch
 

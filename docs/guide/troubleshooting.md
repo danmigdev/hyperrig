@@ -48,7 +48,7 @@ Under each of these the installer also says whether anything was changed on the 
 ## A preset does not sound whole
 
 - **A block was eased or switched off (CPU overload):** the pedal ran out of time; the editor says which block. **Turn it on** switches it on again. Take a block away, or see [CPU and memory limits](limits.md).
-- **A block is left out when the preset loads:** the preset does not fit in the memory; the block that does not fit is left out.
+- **A block is left out when the preset loads:** the pedal had no memory or no time for it; the editor says which block, whoever loaded the preset. While music plays over Bluetooth it takes some of the time for effects: stop the music and load the preset again.
 - **Loading a capture or a cab IR, or saving a preset, is refused:** the memory is used up. What takes how much is in [CPU and memory limits](limits.md#memory).
 - **It fits over the cable and not over Bluetooth:** while a device is connected over Bluetooth the pedal has less time for the blocks.
 - **An effect is missing since Bluetooth is back:** a preset made while the pedal [started without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth) can need the room it had then, and lose an effect when Bluetooth is back.
@@ -87,7 +87,7 @@ More is in [USB recording and playback](usb-audio.md).
 
 ## Music from a phone breaks up, or the effects go
 
-- Bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it.
+- The pedal keeps a reserve of about 90 ms for a phone that streams. If the music still breaks up, bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it.
 - At the standard processor speed a capture with music leaves the effects no time: run the [processor speed test](processor-speed.md).
 - A phone can only pair in the minute after A and B were held for three seconds.
 - A pedal that started without Bluetooth plays no music from a phone: see [above](#nothing-reaches-the-pedal-over-bluetooth).

@@ -46,6 +46,7 @@ Beside a capture, about 94 KB are for blocks.
 | USB audio, while it is turned on | 10 KB of memory, and a little of the room for blocks while a computer records and while it plays |
 | Bluetooth, started with the pedal | 34 KB of memory on the pedal it was measured on: 16 KB of the room for effects and 18 KB of free memory (a capture with a cab IR, a delay and Ambience left 47 KB free without it instead of 29 KB). The time a block of sound takes did not change on average |
 | A device connected over Bluetooth | Less time for the blocks while it is connected |
+| Music from a phone, while it plays | About half of the time for effects beside a capture, on the pedal it was measured on; its reserve keeps 3 KB of the memory for effects |
 | Bluetooth audio, with no music playing | About 5 KB less free memory and about 1% more of the processor's time, on the pedal it was measured on |
 | Acoustic with 12 strings, each voice of the harmonizer | More of the pedal than 6 strings, or one voice |
 

@@ -29,6 +29,7 @@ In the settings, choose **Sound**. These controls are heard in every preset, in 
 |---|---|
 | Global EQ | Five bands at the end of the chain, 12 dB up or down: 100 Hz and 7 kHz are shelves. **On** switches it off and on again, **Set flat** takes it away. With stereo it makes the sound mono |
 | High-pass | Takes away what is below this frequency at the input: rumble. At first 55 Hz |
+| Low-pass | Takes away what is above this frequency at the input, before the guitar's profile and the amp: hiss, and the harshness of a pick. Off at first; 3 to 12 kHz, 12 dB an octave |
 | Cancel the pedal's own whine | A faint tone of the electronics: the pedal learns it in silence, and takes it away |
 | Output limiter | Holds the output under the ceiling, so that it does not clip. Release is how fast it lets go |
 | Let tails ring out | Delays and reverbs end by themselves when they are switched off, or when another preset comes: up to four of them, some four seconds at most, and they fade at the end. Each needs one of the 16 places, memory and time of the pedal's processor: with a preset that is nearly full they stop at once |

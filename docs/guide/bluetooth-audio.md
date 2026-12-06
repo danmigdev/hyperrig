@@ -16,9 +16,13 @@ A phone can only pair inside that minute.
 Since 1.3.0 a pedal can [start without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth), to have its memory for the sound; nothing reaches it over Bluetooth then. Hold A and B for three seconds and let go: the pedal restarts with Bluetooth when the switches are up, and its lights then pulse blue for one minute, in which a device may pair or be let in. Take your feet off the switches for that restart: a pedal that starts with a switch held goes to its update mode instead of playing, and switching it off and on again without touching them brings it back.
 :::
 
+## A reserve, and the music a little later
+
+A phone that streams sends the music in groups of packets with short pauses between them. The pedal therefore keeps a reserve of about 90 ms of music before it plays it, so the music is heard that much later than on the phone, which does not matter for playing along; the guitar's own sound is not delayed.
+
 ## If the music breaks up
 
-Bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it: in a trial, music that broke up played correctly that way.
+Bring the phone close to the pedal, turn its Wi-Fi off and play a song stored on it: in a trial on an earlier version, music that broke up played correctly that way.
 
 ## Music beside a capture needs the processor's time
 
@@ -26,7 +30,9 @@ Beside a capture the music also needs the processor's time. The pedal decodes it
 
 At the standard speed, 360 MHz, a capture with music leaves the effects no time, and the pedal leaves them out: [test the pedal's processor speed](processor-speed.md) first.
 
-With a very heavy preset a slight drop in the music can still be heard from time to time, and a change of preset is heard as a short gap in it.
+With the reserve the music played without a hole on the pedal it was tried on, also with its heaviest preset and through a change of preset.
+
+A very heavy preset that is loaded while music plays can lose a block, since the music takes some of the time for effects: on the pedal it was measured on, the time for effects beside a capture fell from about 22,000 to about 8,000 to 12,000 of the pedal's ticks. The editor then says which block was left out, whoever loaded the preset, and that music is playing; with the music stopped, loading the preset again brings it back whole.
 
 ## What it costs when no music plays
 
@@ -38,6 +44,7 @@ Having Bluetooth audio costs little while no music plays: on the pedal it was me
 Bluetooth audio was tried with one Android phone on one pedal.
 
 - **On 1.3.0**, on that pedal at 396 MHz with that phone, the pedal's own counters and the ear agreed: with a capture, a compressor, a delay and Ambience every frame of the music was decoded and none was missing at the output for a minute; with the heaviest preset tried, about one short gap in twenty seconds, and that preset lost one block when it was loaded with music playing. A change of preset cost two or three short gaps.
+- **A streaming app:** later, with the same phone playing from a streaming app over mobile data, the same preset had holes: 11 and then 5 in two counted minutes, about twenty heard in the first. The packets came in groups, with pauses of 30 to 56 ms about fourteen times a second, and the pedal held 30 ms of music. With the reserve of about 90 ms that the pedal keeps since then, the same source played for a counted minute on that preset and for another on the heaviest one, a change of preset between them, with no hole counted and none heard; once each, in a measuring build of the same sources.
 - **At 360 MHz**, with a computer as the source, a capture with music left the effects no time and the pedal left them out.
 - **A computer as the source:** the music had one or two gaps in every ten seconds that the phone's did not have: its link's. On an earlier version a Windows computer paired too, but over that computer's link only a third to a half of the stream arrived: from a computer the music would break up.
 - **On earlier versions** (1.1.0, 1.1.1 and 1.2.0): pairing, and the phone's music at the output. On 1.2.0 the music played correctly with the phone close to the pedal; how much of the stream arrived was not measured there. On 1.1.1 the music broke up at first, and as much with the Bluetooth parts of 1.1.0: about half of it reached the pedal. With the phone close to the pedal, its Wi-Fi off and a song stored on it, all of it arrived and it played correctly.
