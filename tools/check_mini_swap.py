@@ -30,6 +30,7 @@ import check_mini_library as library  # noqa: E402
 sim = library.sim
 MODE, LENT, ARENA, ARENA_BYTES, GOOD, SOURCE = 280, 416, 436, 440, 500, 676
 IDLE, ASKED, QUIET, BACK = range(4)                     # the gate of swap.c
+GATE_ASKED, GATE_ANSWERED, GATE_DEPTH = 34, 36, 37      # the application's output gate, in its state
 IN, OUT = 0x01C70000, 0x01C71000
 ORDER = ('audio_pause_pause_audio', 'audio_pause_resume_audio', 'dispatch_helpers_audio_hold', 'mode_and_settings_mode_service', 'audio_task_warmup')
 
@@ -43,10 +44,10 @@ class Pedal(library.Pedal):
 
     def restart(self):
         super().restart()
-        self.events = []
+        self.events, self.output = [], []                # output: whether the output gate was asked closed (the state's byte 34) at each event
         for name in ORDER:
             if name != 'audio_task_warmup':
-                self.services[self.where[name]] = lambda a, n=name: self.events.append((n, a[0], self.cpu.steps)) or 0
+                self.services[self.where[name]] = lambda a, n=name: self.seen(n, a[0])
         inner = self.read
 
         def read(a):
@@ -54,8 +55,17 @@ class Pedal(library.Pedal):
             return inner(a)
         self.services[self.where['storage_control_device_read']] = read
 
+    def seen(self, name, value):
+        self.output.append((name, value, self.state(GATE_ASKED, form='B')))
+        self.events.append((name, value, self.cpu.steps))
+        return 0
+
     def answered(self):
-        self.events.append(('quiet', None, self.cpu.steps))
+        self.seen('quiet', None)
+
+    def output_gate(self):
+        """The output gate: asked closed, answered by the sound task, and how many closed it."""
+        return [self.state(at, form='B') for at in (GATE_ASKED, GATE_ANSWERED, GATE_DEPTH)]
 
     def gate(self):
         return self.cpu.mem.read(self.where['hyperrig_gate'], 1)[0]
@@ -102,6 +112,7 @@ class Pedal(library.Pedal):
         if self.gate() == BACK:                          # the sound task's next block has faded the capture in
             self.cpu.mem.write(self.where['hyperrig_gate'], bytes([IDLE]))
         self.events.clear()
+        self.output.clear()
         answer = self.line(line, limit=200_000_000)
         self.end = self.cpu.steps
         return answer, [(n, v) for n, v, _ in self.events]
@@ -154,6 +165,8 @@ def check(build, row):
             and p.gate() == BACK, [answer, order, p.gate()])
         steps, read = p.alone()
         row(f'capture {slot + 1}: nothing is read while it is left alone', read == 0, {'steps_while_alone': steps, 'ms_about': round(steps * 2.1 / 349e3, 2)})
+        row(f'capture {slot + 1}: the output gate is not asked for, while it is left alone or afterwards: the rest of the chain plays on',
+            p.output == [('quiet', None, 0)] and p.output_gate()[0] == 0 and p.output_gate()[2] == 0, [p.output, p.output_gate()])
         mine, want = p.engine(), long_way[slot]
         row(f'capture {slot + 1}: the engine is as after a stop', mine == want, [mine[0] == want[0], sum(a != b for a, b in zip(mine[1], want[1]))])
         row(f'capture {slot + 1}: it plays the same samples', p.play() == sounds[slot], None)
@@ -167,6 +180,9 @@ def check(build, row):
     order = [(n, v if n == 'dispatch_helpers_audio_hold' else None) for n, v in events if n != 'read']
     row('without an answer of the sound task: the pause of the application, and the gate is closed', answer == ['CLOAD ok 2 audio=2'] and order == [('audio_pause_pause_audio', None),
         ('dispatch_helpers_audio_hold', 1), ('dispatch_helpers_audio_hold', 0), ('audio_pause_resume_audio', None)] and p.gate() == IDLE, [answer, order, p.gate()])
+    row('and the output gate is closed before that pause, and open again at the end',
+        [(n, g) for n, v, g in p.output if n == 'audio_pause_pause_audio'] == [('audio_pause_pause_audio', 1)] and p.output_gate()[0] == 0 and p.output_gate()[2] == 0,
+        [p.output, p.output_gate()])
     mine, want = p.engine(), long_way[2]
     row('and the engine is as after a stop', mine == want, None)
 
@@ -175,6 +191,8 @@ def check(build, row):
     p.state(LENT, 1)
     answer, events = p.load('CLOAD 1')
     row('not while its memory is lent to the effects', 'dispatch_helpers_audio_hold' not in [n for n, _ in events] and ('mode_and_settings_mode_service', 0) in events, [answer, events])
+    row('the engine is stopped behind the closed output gate, which is open again at the end',
+        ('mode_and_settings_mode_service', 0, 1) in p.output and p.output_gate()[0] == 0 and p.output_gate()[2] == 0, [p.output, p.output_gate()])
     p.state(LENT, 0)
     p.running(False)
     p.load('CLOAD 0')
@@ -230,6 +248,30 @@ def check(build, row):
     answer, events = p.load('CLOAD 2')
     row('the next one goes the short way again', answer == ['CLOAD ok 2 audio=2'] and p.engine() == want and not {'mode_and_settings_mode_service', 'audio_pause_pause_audio'} & {n for n, _ in events},
         [answer, [e for e in events if e[0] != 'read']])
+    # inside a gate that another closed, as a preset's load closes it for itself: the capture's load leaves it closed
+    clock = p.where['L01c1f180'] + 44                    # the clock in MHz, of the application's settings
+    p.cpu.mem.write(clock, (396).to_bytes(4, 'little'))
+    p.call('storage_coordination_gate', 1)
+    p.state(GATE_ANSWERED, 1, 'B')                       # the sound task's answer: its output is silent. Nothing gives it here.
+    closed = p.output_gate()
+    answer, events = p.load('CLOAD 0')
+    inside = p.output_gate()
+    p.call('storage_coordination_gate', 0)
+    p.state(GATE_ANSWERED, 0, 'B')
+    row('a capture put in inside a gate that another closed leaves that gate closed, and its owner opens it',
+        answer == ['CLOAD ok 0 audio=2'] and closed[0] == 1 and closed[2] == 1 and inside == closed and p.output_gate()[0] == 0 and p.output_gate()[2] == 0,
+        [answer, closed, inside, p.output_gate()])
+    row('while the output gate is closed and the clock is the faster one the flash is read 1 KB at a time, and in small pieces again when it is open',
+        [n for n, v in events if n == 'read'][:1] == ['read'] and max(v for n, v in events if n == 'read') == 1024
+        and max(v for n, v in p.load('CLOAD 1')[1] if n == 'read') == 256, [sorted({v for n, v in events if n == 'read'})])
+    p.cpu.mem.write(clock, (360).to_bytes(4, 'little'))
+    p.call('storage_coordination_gate', 1)
+    p.state(GATE_ANSWERED, 1, 'B')
+    answer, events = p.load('CLOAD 0')
+    p.call('storage_coordination_gate', 0)
+    p.state(GATE_ANSWERED, 0, 'B')
+    row('at the standard clock a piece is 256 bytes also behind the closed gate, as it was', answer == ['CLOAD ok 0 audio=2']
+        and max(v for n, v in events if n == 'read') == 256 and p.output_gate()[0] == 0, [answer, sorted({v for n, v in events if n == 'read'})])
 
 
 def main(argv=None):

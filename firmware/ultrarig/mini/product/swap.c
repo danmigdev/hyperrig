@@ -11,12 +11,15 @@
 
 enum { MODE = 280, RUNNING = 2, LENT = 416, ARENA = 436, ARENA_BYTES = 440, GOOD = 500, ENGINE = 76, SMALLEST = 44 };
 enum { PAUSE_ASKED = 20, PAUSED = 21 };                    /* of the application's state: the sound task was asked to pause, and it is */
+enum { GATE_ASKED = 34, GATE_ANSWERED = 36 };              /* and its output gate: asked to be closed, and closed by the sound task */
 enum { IDLE, ASKED, QUIET, BACK };                        /* the gate */
 enum { BLOCK = 128, WAIT = 20 * 59900, TURNS = 400000 };  /* 20 ms of the clock, which counts six turns of the processor */
 
 extern uint8_t L01c26890[];                               /* the application's state */
+extern uint8_t L01c1f180[];                               /* its settings: the clock in MHz at SETTING_MHZ */
 extern uint8_t L01c2bff0[];                               /* the engine: its context is at 76 */
 extern int mode_and_settings_mode_service(int mode);      /* stops the engine (0), or starts it */
+extern void storage_coordination_gate(int closed);        /* the output gate: closed, the output fades to silence; it counts who closed it */
 extern void audio_pause_pause_audio(void), audio_pause_resume_audio(void);
 extern void dispatch_helpers_audio_hold(unsigned on);     /* stops the second processor, or lets it go on */
 extern void audio_task_warmup(void);                      /* the network as it is after a long silence */
@@ -33,14 +36,32 @@ typedef int reader(uint8_t *to, void *what);
 static int read_as;                                       /* what the reading said */
 static uint32_t needs;                                    /* the memory of the capture that is put in without a stop; 0: it is stopped */
 static uint8_t paused;                                    /* the sound task did not answer at the gate: the application's pause */
+static uint8_t gated;                                     /* this load closed the output gate, and opens it at its end */
 uint8_t hyperrig_capture_unstopped;                       /* the loader need not check it again, nor clear what audio_task_warmup fills */
 volatile uint8_t hyperrig_gate;                           /* asked, quiet, back: between this task and the sound task */
 
 /* How much of the flash is read at once (storage_control_read): 256 bytes while the sound plays, as the application reads it, so that the
- * other core is held only briefly; 4 KB while the sound is paused, when nothing waits for it. */
+ * other core is held only briefly; 4 KB while the sound is paused, when nothing waits for it; 1 KB while the output gate is closed
+ * and the clock is the faster one.
+ * A piece is read between two blocks of sound, so its size is what a read's length is made of: measured on a pedal, a capture of
+ * 8 KB took 33 pieces of 256 bytes, 88 ms of a silence of 160. What a piece may be is set by the sound's interrupt, which comes
+ * every 1.33 ms and feeds the output: around a read it is kept waiting for some 0.76 ms whatever the piece, and for the read itself,
+ * 0.11 ms for 256 bytes and 0.81 ms for 2 KB. With 256 bytes the longest wait between two interrupts was 1.65 periods. With 2 KB it
+ * was 2.17, and the output ran dry three times in sixty of the heaviest changes, each time leaving the sound 1.3 ms later for
+ * good. 1 KB is 0.41 ms: measured, 1.91 periods at most and the output never dry in 130 changes.
+ *
+ * All of that is at 396 MHz. At the standard 360 MHz the release's waits were longer already, 1.72 to 1.83 periods with 256 bytes
+ * (0.119 ms a piece), so 1 KB would come to some 2 periods there. At that clock a piece stays 256 bytes, as in the release: 512
+ * bytes should fit (1.9 periods by the same sum) and were not measured. */
+enum { SETTING_MHZ = 44, FASTER = 396 };
+
 uint32_t hyperrig_flash_piece(void)
 {
-    return L01c26890[PAUSE_ASKED] && L01c26890[PAUSED] ? 4096 : 256;
+    if (L01c26890[PAUSE_ASKED] && L01c26890[PAUSED])
+        return 4096;
+    if (!L01c26890[GATE_ASKED] || !L01c26890[GATE_ANSWERED])
+        return 256;
+    return *(volatile uint32_t *)(void *)(L01c1f180 + SETTING_MHZ) >= FASTER ? 1024 : 256;
 }
 
 /* At the start of the capture's block: nonzero, and the block silent, while the capture is left alone. */
@@ -108,10 +129,28 @@ static int same_shape(const uint8_t *d)
     return d[6] == c[0] && d[7] == c[1] && d[14] == c[2] && d[15] == c[3] && d[12] == c[8] && d[13] == c[9];
 }
 
-/* In place of the stop. data: where the capture is, or where it goes; read: how it comes there, or 0. */
+/* The output gate, closed for this load. */
+static void close_the_output(void)
+{
+    gated = 1;
+    storage_coordination_gate(1);
+}
+
+/* At the load's end: opened by who closed it. The gate counts who closed it, so a load that left it alone (a capture put in without
+ * a stop, inside a preset's load that closed it for itself) must not open it. */
+void hyperrig_capture_gate_open(void)
+{
+    if (gated) {
+        gated = 0;
+        storage_coordination_gate(0);
+    }
+}
+
+/* In place of the stop. data: where the capture is, or where it goes; read: how it comes there, or 0. The capture is read while what
+ * plays goes on playing; the output gate is closed only for the two ways that need it. */
 void hyperrig_capture_stop(uint8_t *data, uint32_t bytes, reader *read, void *what)
 {
-    needs = hyperrig_capture_unstopped = 0;
+    needs = hyperrig_capture_unstopped = gated = 0;
     read_as = read ? read(data, what) : 0;
     if (!read_as && data && bytes >= SMALLEST && state(MODE) == RUNNING && !state(LENT) && state(ARENA) && L01c26890[GOOD] && same_shape(data)) {
         needs = probe(data, bytes);
@@ -121,12 +160,15 @@ void hyperrig_capture_stop(uint8_t *data, uint32_t bytes, reader *read, void *wh
     if (needs) {
         paused = !quiet();
         if (paused) {
+            close_the_output();
             audio_pause_pause_audio();
             dispatch_helpers_audio_hold(1);
         }
         hyperrig_capture_unstopped = 1;
-    } else
+    } else {
+        close_the_output();
         mode_and_settings_mode_service(0);
+    }
 }
 
 /* In place of the reading: it was done. */

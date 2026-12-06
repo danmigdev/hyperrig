@@ -45,8 +45,13 @@ L020085ca:
     call storage_coordination_notify
     r0 = 7
     call storage_control_activity
+; HyperRig MINI, product option: the output gate is left to hyperrig_capture_stop, which closes it only where the engine stops or the
+; sound is paused. A capture of the same shape goes in behind HyperRig's own gate on the capture, with the rest of the chain playing.
+.if MINI_PRODUCT
+.else
     r0 = 1
     call storage_coordination_gate
+.endif
 ; HyperRig MINI, product option: a capture of the same shape is read first, and then only paused for (mini/product/swap.c).
 .if MINI_PRODUCT
     r0 = r11
@@ -202,8 +207,13 @@ L020086f4:
     r0 = 1
     call mode_and_settings_mode_service
 L02008740:
+; HyperRig MINI, product option: the gate is opened by who closed it; a load that left it alone must not open an outer one.
+.if MINI_PRODUCT
+    call hyperrig_capture_gate_open  ; @call.xl
+.else
     r0 = 0
     call storage_coordination_gate
+.endif
     r0 = 0
     call storage_control_activity
 .if MINI_PRODUCT
