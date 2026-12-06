@@ -1677,7 +1677,19 @@ def setup_0_7(page, output):
     page.wait('!document.getElementById("hrPairs") && ' + quiet, 'Stomp again, without pairs shown', 20)
     cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Presets"); if (b) b.click(); })()')
     page.wait('__pedal.layout !== "custom" && ' + quiet, 'Presets again', 20)
-    cdp.evaluate('fsClose()')
+    # "Don't save" puts the pairs back with the rest: they, the ramps and MIDI's map are read with the settings, so they are in what
+    # was noted as saved before anything of them was shown or changed. (Read only when Custom was first shown, they were missing
+    # there: the pairs stayed changed and the editor said it could not put everything back.)
+    noted = cdp.evaluate('(gdSnap.g || []).filter(l => /^(PAIRS|RAMP|MAP 0) =/.test(l)).map(l => l.split(" =")[0])')
+    require(noted == ['RAMP', 'PAIRS', 'MAP 0'], f'not in what was noted as saved: {noted}')
+    require(cdp.evaluate('__pedal.pairs') != '00' * 12 and cdp.evaluate('gdDirty'), 'the pairs are not changed here')
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); void gdDiscard()')
+    page.wait(TOASTS + '.some(e => /Back to what you had saved|put everything back/.test(e.textContent)) && ' + quiet, 'the changes put back', 30)
+    out['dont_save'] = {'said': cdp.evaluate(TOASTS + '.map(e => e.textContent.trim())'), 'pairs': cdp.evaluate('__pedal.pairs'),
+                        'left': cdp.evaluate('(() => { const d = (a, b) => !a ? [] : [a.filter(l => !b.includes(l)).slice(0, 6), b.filter(l => !a.includes(l)).slice(0, 6), a.length, b.length]; return {g: d(gdSnap.g, gdLinesG()), fs: d(gdSnap.fs, gdLinesFs())}; })()')}
+    require(any('Back to what you had saved' in x for x in out['dont_save']['said']) and out['dont_save']['pairs'] == '00' * 12,
+            f"Don't save after the pairs were changed: {out['dont_save']}")
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); fsClose()')
     # your own MIDI messages, and Learn
     cdp.evaluate('void hrMidiOwn()')
     page.wait('/your own messages/i.test(document.querySelector(".mdlg")?.innerText || "")', 'your own messages', 15)

@@ -227,3 +227,11 @@ body:not(.ph) #fsCols select.arg.hrramp { width: 100%; height: 38px; min-height:
 /* Undo and redo (product-undo.js) */
 #saveBar .hrundo { display: inline-flex; gap: 6px; margin-right: 6px; }
 .hrmmap .hrmown[hidden] { display: none; }
+
+/* In Footswitches, a switch whose press cannot be chosen (no long press: it acts on the press) says so with the same box and letters as
+ * the one where it can be chosen, dimmed, where it had a small mark of its own. */
+body:not(.ph) .fsc .fstog.fixed { min-height: 32px; display: flex; align-items: center; gap: 6px; font-size: var(--hr-f); margin: 0; opacity: .7; }
+body:not(.ph) .fsc .fstog.fixed .chk { width: 20px; height: 20px; flex: none; border-radius: 3px; background: var(--rig); margin: 0 8px 0 0; position: relative; }
+body:not(.ph) .fsc .fstog.fixed .chk::after { left: 7px; top: 3px; width: 5px; height: 10px; }
+body:not(.ph) .fsc label.fstog { color: var(--text); }
+

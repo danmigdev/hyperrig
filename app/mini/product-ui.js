@@ -933,3 +933,18 @@ async function hrSwitchVia() {
   Pedal.tr = other; Log.ev("transport", { via: other.name, from: "menu" }); setLock();
   return connect();
 }
+
+/* The list of presets follows the pedal. When the preset that plays becomes one of another bank (a switch, a pair's bank step, MIDI),
+ * the list shows that bank, as it always did in the Presets layout, where the pedal says its bank. A bank that is only looked at in the
+ * list stays as long as the preset that plays does not change. */
+(() => {
+  let last = -1;
+  setInterval(() => {
+    if (typeof curPreset !== "number" || curPreset === last) return;
+    last = curPreset;
+    if (curPreset < 0 || typeof bank === "undefined" || typeof renderPresets !== "function") return;
+    const its = Math.floor(curPreset / PRESETS_PER_BANK);
+    if (bank !== its) { bank = its; renderPresets(); }
+  }, 300);
+})();
+

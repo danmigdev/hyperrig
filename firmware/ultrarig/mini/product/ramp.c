@@ -26,7 +26,9 @@
  * HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of this code has been made. */
 #include <stdint.h>
 
-enum { SWITCHES = 3, PLACES = 16, DELAY_MS = 200, QUICK_MS = 45, STEP_MS = 50, FULL = 4096, TELL_MS = 100, GLIDE = 4 };
+/* DELAY_MS: how long a press may last and still be the tap. It was 200; a foot's tap is often longer, and on a pedal a switch with
+ * a step on its tap and a block on while held did nothing when it was tapped (6 December 2026): each tap had become the hold. */
+enum { SWITCHES = 3, PLACES = 16, DELAY_MS = 350, QUICK_MS = 45, STEP_MS = 50, FULL = 4096, TELL_MS = 100, GLIDE = 4 };
 enum { S_TUNER = 52, S_LAYOUT = 74, G_SCENE = 88, G_PRESET = 92, G_ACTIONS = 236, ACTION_RAMP = 11, ACTION_LATCH = 12, ACTION_MOMENT = 13 };
 enum { EVENT_ENABLE = 101, EVENT_PARAMETER = 112, NTH_PLACE = 255 };
 enum { HOLD = 1, LATCH = 2, MOMENT = 3 };

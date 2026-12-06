@@ -144,7 +144,7 @@ def check(build):
     # a hold, up and back
     s.applied.clear(), s.told.clear(), s.did.clear()
     s.put(A, 1)
-    s.turns(190)
+    s.turns(340)
     before = list(s.applied)
     s.turns(20)
     started = list(s.applied)
@@ -158,7 +158,7 @@ def check(build):
     s.turns(400)
     back = s.speed()
     values = [v for _, _, v, _, _ in s.applied]
-    row('nothing moves in the first 200 ms of a hold', before == [] and len(started) >= 1, [before, started])
+    row('nothing moves in the first 350 ms of a hold', before == [] and len(started) >= 1, [before, started])
     row('held, the knob goes to the target in the rise time, step by step', 450 <= half <= 560 and top == 900
         and all(b >= a for a, b in zip(values[:top_at], values[1:top_at])) and max(b - a for a, b in zip(values[:top_at], values[1:top_at])) <= 12,
         [half, top, values[:5]])
@@ -174,13 +174,13 @@ def check(build):
     # let go half way, pressed again on the way back
     s.applied.clear()
     s.put(A, 1)
-    s.turns(700)
+    s.turns(850)
     mid = s.speed()
     s.put(A, 0)
     s.turns(120)
     low = s.speed()
     s.put(A, 1)
-    s.turns(210)
+    s.turns(360)
     again = list(s.applied[-3:])
     s.turns(300)
     up = s.speed()
@@ -229,7 +229,7 @@ def check(build):
     s.ramp(A, TREMOLO, SPEED, 5000, 0, 0)
     s.applied.clear()
     s.put(A, 1)
-    s.turns(220)
+    s.turns(370)
     jumped = s.speed()
     s.put(A, 0)
     s.turns(20)

@@ -36,6 +36,13 @@ stay ([installation guide](../INSTALLATION.md#update)).
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music
   with Bluetooth audio. **Standard speed** goes back. Tried on one pedal, which passed 396 MHz; not on a warm pedal on a stage
   ([manual](MANUAL.md#processor-speed)).
+- **Footswitches, corrected after a trial on a pedal.** A switch with a ramp or a block on while held takes a press of up
+  to a third of a second as its tap (it was a fifth, and a foot's tap was often taken for the hold, so the tap did
+  nothing). **Don't save** in Footswitches and Settings puts back what two switches together do, the ramps and MIDI's
+  own messages too; they stayed changed, and the editor said it could not put everything back. In Custom the part for
+  two switches together says when the short presses are still those of Scenes or Stomp, where it was simply missing.
+  The list of presets shows the pedal's bank when a switch, a pair or MIDI changes it, in every layout. The first two
+  were found on a pedal; all four are checked in the simulator and on the page, and not yet tried on a pedal again.
 - **A step never loads again what plays.** The next and the previous preset, and the next and the previous scene (a
   footswitch, two switches together, the stage view, MIDI), go to another one that is there. With one preset, or one
   scene, a step came round to the one that played and loaded it again: the sound paused, and what was changed and not

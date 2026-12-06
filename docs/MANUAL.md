@@ -69,7 +69,8 @@ only there while it is used.
 
 **On while held** is a choice for the hold of A, B or C: the block you choose, as for Toggle block,
 is on while the switch is held and off when you let go; a boost for a solo, for example. A block
-that was on already stays as it was. The tap of the switch stays what it was.
+that was on already stays as it was. The tap of the switch stays what it was: a press shorter than a third of a second is
+the tap, a longer one the hold (the same for a ramp).
 
 ## The editor
 

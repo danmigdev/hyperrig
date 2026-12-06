@@ -514,7 +514,21 @@ PRODUCT_PAGE += [
     ('const GD_LIVE = /^(GEQ \\d|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|'),
     ('function gdLinesG() {\n  const L = [];', 'function gdLinesG() {\n  const L = [...(typeof hrMidiLines === "function" ? hrMidiLines() : []), ...(typeof hrRampLines === "function" ? hrRampLines() : []), ...(typeof hrPairsLines === "function" ? hrPairsLines() : []), ...(typeof hrMapLines === "function" ? hrMapLines() : []), ...(typeof hrTilesLines === "function" ? hrTilesLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();',
-     '  if (typeof hrMidiSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrMidiSay("").catch(() => null);\n  if (typeof hrStRowsLoad === "function" && S.connected && !DEMO && !hrOther.kind) await hrStRowsLoad(true);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
+     '  if (typeof hrMidiSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrMidiSay("").catch(() => null);\n  if (typeof hrStRowsLoad === "function" && S.connected && !DEMO && !hrOther.kind) await hrStRowsLoad(true);\n'
+     # The ramps, the pairs and MIDI's map are among these lines only once they were read. Read here, before what was saved is noted:
+     # read later (the pairs when Custom is first shown), they were missing from that note, a change of them was not put back by
+     # "Don't save", and the editor then said that it could not put everything back (seen on a pedal, 6 December 2026).
+     '  if (S.connected && !DEMO && !hrOther.kind) {\n'
+     # Read each time, not once: after "Don't save" has sent the lines back, what the page holds of them must be the pedal's again.
+     '    if (typeof hrRampSay === "function") { hrRamp.asked = true; await hrRampSay("").catch(() => null); }\n'
+     '    if (typeof hrPairsSay === "function") { hrPairs.asked = true; await hrPairsSay("").catch(() => null); if (typeof hrPairsRender === "function") hrPairsRender(); }\n'
+     '    if (typeof hrMapRead === "function") await hrMapRead().catch(() => null);\n'
+     '  }\n'
+     '  if (!keepSnap) gdSnap.g = gdLinesG();'),
+]
+# A switch's press, in Footswitches: one wording whether it can be chosen or not (the look is product-ui.css's).
+PRODUCT_PAGE += [
+    ('<span>Act on press</span>', '<span>Acts on press</span>'),
 ]
 # A ramp of a switch (app/mini/product-ramp.js, firmware mini/product/ramp.c): action 11 while it is held, for the long press only; 12 on and off, for the tap
 # only; both with the switch's own pickers. Action 13, for the long press only: a block on while the switch is held, chosen as Toggle block chooses it.

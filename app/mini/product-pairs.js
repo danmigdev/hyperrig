@@ -66,7 +66,20 @@ function hrPairsRender() {
   if (!cols) return;
   const old = document.getElementById("hrPairs");
   if (old) old.remove();
-  if (!hrPairsCustom()) return;
+  if (!hrPairsCustom()) {
+    // Custom chosen, with taps that are still those of Scenes or of Stomp: the pedal then does with A+B and B+C what that choice
+    // does. Said where the pairs will be, so that the part is not looked for in vain.
+    if (typeof hrSetup === "function" && hrSetup() === "kept" && typeof fsLay !== "undefined" && fsLay !== 0 && fsTab) {
+      const box = document.createElement("section"), h = document.createElement("h3"), note = document.createElement("p");
+      box.id = "hrPairs"; box.className = "hrpairs"; box.setAttribute("aria-labelledby", "hrPairsT");
+      h.id = "hrPairsT"; h.textContent = "Two switches together";
+      note.className = "hrpairsn";
+      note.textContent = "The short presses above are still those of " + ([0, 1, 2].every(f => fsTab[f] && fsTab[f][0][0] === 8) ? "Stomp" : "Scenes") +
+        ", so A+B and B+C do what that choice does. Change one short press to something else, and what A+B and B+C do can be chosen here.";
+      box.append(h, note); cols.appendChild(box);
+    }
+    return;
+  }
   if (!hrPairs.set) { void hrPairsLoad(); return; }
   const box = document.createElement("section");
   box.id = "hrPairs";
