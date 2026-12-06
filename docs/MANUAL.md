@@ -334,7 +334,8 @@ along with a song or a backing track without a cable. Nothing has to be turned o
 
 Since 1.3.0 every HyperRig has it: there is one firmware, where 1.1.1 and 1.2.0 had one with Bluetooth audio and one
 without. Having it costs little while no music plays: on the pedal it was measured on, about 5 KB less free memory and
-about 1% more of the processor's time than the firmware without it. A very heavy preset may still not fit whole, and then
+about 1% more of the processor's time than the firmware without it; a pedal that never uses Bluetooth can
+[start without it](#a-pedal-without-bluetooth) and have all of its memory. A very heavy preset may still not fit whole, and then
 the block that does not fit is left out; loading a capture or a cab IR, or saving a preset, can be refused when the memory
 is used up.
 
@@ -555,13 +556,16 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   less memory (about 73 KB free beside a capture on 1.2.0, about 14 KB on 1.1.1). On one pedal at 396 MHz, with no music
   playing, the two builds of 1.3.0 were read on the same four presets: the one with Bluetooth audio had 4,960 bytes less
   free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and
-  Ambience whole. That pedal went from one to the other and back with its presets kept each time. Not tried: the update
-  to 1.3.0 from each firmware of 1.2.0 with the released program.
+  Ambience whole. That pedal went from one to the other and back with its presets kept each time. The update from each
+  firmware of 1.2.0 was tried on that pedal with a program the release's builder made of a development version of 1.3.0:
+  one question, about 35 seconds, and the presets, the settings and the processor's speed were as before. Not tried: the
+  same with the program of the release itself, and on a pedal that still has an older HyperRig.
 - **A pedal without Bluetooth** was tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off
   and on again several times, with the memory and the time of a block read in each state on three presets, once each.
   The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with
-  Bluetooth; holding A and B themselves was not tried yet. Not tried: a preset that only fits without Bluetooth, loaded
-  with Bluetooth back.
+  Bluetooth; holding A and B themselves was not tried yet. The test of the [processor speed](#processor-speed) ran on
+  that pedal without Bluetooth and passed as with it. Not tried: a preset that only fits without Bluetooth, loaded with
+  Bluetooth back.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.
