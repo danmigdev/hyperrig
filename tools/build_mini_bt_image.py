@@ -68,7 +68,8 @@ AUDIO_LINKED = ('00-audio_owner.o', '01-audio_handoff.o', '02-audio_output_hook.
 PER_FILE = {'own.c': ['-DHYPERRIG_CLASSIC_BONDS'], 'hyperrig.c': ['-DHYPERRIG_BT_AUDIO'], 'probe.c': ['-DHYPERRIG_BT_AUDIO'],
             'ble_midi.c': ['-DL0204c744=hr_blecmd']}
 CRC_ALIAS = 'crc16_table = ADDR(.flash) + 0x{:x};'
-LINKS, PACKS = 8, 10
+LINKS, PACKS = 8, 30
+PACK_SHIFT = 0                                            # bytes of nothing before the stored image (see step 6)
 RING_FLAGS = ['-O2', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin']
 if mini.PROBE and os.environ.get('HYPERRIG_TILE'):          # a trial build that measures: the capture's tile, 64 in a release
     RING_FLAGS.append('-DHR_TILE=' + str(int(os.environ['HYPERRIG_TILE'])))
@@ -177,7 +178,8 @@ def given(link, objects, application, bindings, imports):
 
 
 def link_once(tools, link, objects, symbols):
-    lines = ['-T', 'app.ld', '-T', 'append.ld', *(f'--defsym={k}=0x{v:x}' for k, v in sorted(symbols.items())),
+    lines = ['-T', 'app.ld', '-T', 'append.ld', f'--defsym=hyperrig_pack_shift=0x{PACK_SHIFT:x}',
+             *(f'--defsym={k}=0x{v:x}' for k, v in sorted(symbols.items())),
              *objects, '-o', 'layout.elf']
     (link / 'link.rsp').write_text('\n'.join(lines) + '\n', encoding='ascii')
     up = '../' * len(link.relative_to(ROOT).parts)
@@ -290,10 +292,20 @@ def main():
         raise SystemExit('the addresses do not settle')
 
     # 6: the RAM image, stored, until the flash bytes before the stream do not change
+    # The stream is made with the flash before it as its dictionary, and that flash holds the stream's end (the start-up takes the
+    # stream's bounds from the link and reads all of it, to its end mark). So two lengths of the stream can give each other for ever
+    # (seen with 76,555 and 76,585 bytes: sixteen cycles, never the same twice running). When two lengths have each come twice in
+    # turn, the stream is moved on by four bytes of nothing behind the flash code (append.ld, hyperrig_pack_shift): other bytes before
+    # it, another stream, and the cycles go on from there. The same sources take the same way, so the build is the same twice.
+    global PACK_SHIFT
+    PACK_SHIFT, lengths = 0, []
     for cycle in range(PACKS):
         flash, ram = resident(elf), mini.section_bytes(elf, '.ram')
         stream, choice = encode(tools, link, mini_bt_pack.transform(ram), flash)
         payload = mini_bt_pack.head(ram, stream) + stream
+        lengths.append(len(payload))
+        if len(lengths) >= 4 and lengths[-1] == lengths[-3] != lengths[-2] == lengths[-4]:
+            PACK_SHIFT, lengths = PACK_SHIFT + 4, []
         packed = mini_bt_pack.section(tools, link, payload)
         elf = link_once(tools, link, objects, symbols)
         if resident(elf) == flash and mini.section_bytes(elf, '.ram') == ram:
@@ -334,7 +346,7 @@ def main():
                 'elf_sha256': sha(elf), 'linked_by': ["JieLi's ld"], 'link_passes': attempt + 1, 'pack_passes': cycle + 1,
                 'runtime_input_sha256': sha(runtime_input), 'runtime': runtime_record,
                 'application_layout': layout,
-                'ram_pack': {'method': 'lzma-xip-bcj', 'image_bytes': len(ram), 'stream_bytes': len(payload),
+                'ram_pack': {'method': 'lzma-xip-bcj', 'image_bytes': len(ram), 'stream_bytes': len(payload), 'shift_bytes': PACK_SHIFT,
                              'image_crc32': f'0x{zlib.crc32(ram):08x}', 'stream_at': f'0x{mini_bt_pack.FLASH_BASE + len(flash):08x}',
                              'encoder': choice},
                 'bindings': {name: {'address': f"0x{b['address']:08x}", 'original': f"0x{b['original']:08x}"}

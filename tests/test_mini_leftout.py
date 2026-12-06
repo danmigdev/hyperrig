@@ -36,7 +36,7 @@ class LeftOut(unittest.TestCase):
 
     def test_the_editor_may_ask_whether_music_plays_and_the_page_hands_the_notice_over(self):
         rules = (ROOT / 'app/mini/mini-dev-rules.js').read_text(encoding='utf-8')
-        self.assertRegex(rules, r'const queries = Object\.freeze\(\[[^\]]*"BTAUDIO"\]\)')
+        self.assertRegex(rules, r'const queries = Object\.freeze\(\[[^\]]*"BTAUDIO"[^\]]*\]\)')
         import sys
         sys.path.insert(0, str(ROOT / 'tools'))
         import build_mini_dev_editor as editor

@@ -759,7 +759,8 @@ SECTIONS {
   /* The end of the flash code: the protection set-up of the MINI changes bounds the flash execution range with it. */
   hyperrig_mini_append_end = LOADADDR(.append) + SIZEOF(.append);
   /* The RAM image, compressed: mini/product/unpack.c. Data, read once at the start, behind the flash code. */
-  .packed ALIGN(hyperrig_mini_append_end, 4) : AT(ALIGN(hyperrig_mini_append_end, 4)) { KEEP(packed/*.o(.packed)) }
+  /* hyperrig_pack_shift: the builder's (tools/build_mini_bt_image.py, step 6), 0 unless two lengths of the stream gave each other. */
+  .packed ALIGN(hyperrig_mini_append_end + hyperrig_pack_shift, 4) : AT(ALIGN(hyperrig_mini_append_end + hyperrig_pack_shift, 4)) { KEEP(packed/*.o(.packed)) }
   hyperrig_ram_packed = LOADADDR(.packed);
   hyperrig_ram_packed_end = LOADADDR(.packed) + SIZEOF(.packed);
   /DISCARD/ : { *(.comment) *(.note*) *(.llvm*) *(.debug*) *(.eh_frame) }

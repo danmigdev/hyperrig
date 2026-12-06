@@ -65,6 +65,10 @@ areas. What it is made from:
   join it to the application;
 - the RAM image stored as LZMA against the firmware's own flash bytes, with the start-up's decoder of
   [`firmware/mini_bt_audio/unpack`](../firmware/mini_bt_audio/unpack/README.md) ([`tools/mini_bt_pack.py`](../tools/mini_bt_pack.py)).
+  The stream's own end is among the bytes it is made against, so the builder links and packs until the stream stays
+  the same. When two lengths give each other instead, it moves the stored image on by four empty bytes and goes on;
+  the manifest says so (`ram_pack.shift_bytes`, 0 for a build that needed none). The same sources take the same
+  way, so two builds of them are still the same bytes.
 
 JieLi's `ld` makes the link; pi32v2-isa's linker does not place this one as JieLi's does. The build id is over every
 source of the build and the SDK's lock. Up to commit `9ec7bae` the build gave the application of 1.1.0 byte for byte,
