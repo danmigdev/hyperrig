@@ -10,14 +10,14 @@ The pedal is a sound card over the USB cable. What it plays goes to the computer
 ## Turn it on
 
 1. Connect the pedal with the USB cable and open the editor.
-2. In the settings, **Connections**, **USB audio**: **On**.
-3. The pedal leaves the computer for a moment and comes back as a sound card too. When the editor does not find it again, the pedal turns it off by itself.
+2. In the settings, **Connections**, **USB audio**: **On**, and answer **Turn on and restart**.
+3. The pedal restarts, which takes a few seconds and stops the sound meanwhile, and comes back as a sound card too. The editor finds it again by itself.
 
 ::: picture-to-be-made
 The settings, category Connections, with USB audio and its Off and On. The simulated pedal of the picture tool does not answer for USB audio yet, so the category is empty there.
 :::
 
-USB audio is off again when the pedal is switched off: turn it on when you need it.
+USB audio stays on through restarts until you choose **Off**. When a computer does not take the sound card, the pedal goes on without it until it is started again.
 
 ## Record the pedal
 
@@ -33,12 +33,12 @@ USB audio is off again when the pedal is switched off: turn it on when you need 
 
 ## What it costs
 
-While a computer records, and while it plays, USB audio takes a little of the room for blocks ([CPU and memory limits](limits.md)).
+While it is turned on, USB audio keeps 10 KB of the pedal's memory; while a computer records, and while it plays, it also takes a little of the time for blocks ([CPU and memory limits](limits.md)). While it is off, that memory is with the sound: after **Off**, from the pedal's next start.
 
 ## Without a cable
 
 For a backing track without the cable, the pedal also plays [music from a phone](bluetooth-audio.md) over Bluetooth.
 
 ::: tried
-USB audio, recording and playing along, was tried with one Windows computer.
+USB audio, recording and playing along, was tried with one Windows computer on an earlier version. On 1.3.0, turning it on and off with the restart was tried on one pedal, which came back as a sound card of that computer; nothing was recorded or played through it in that trial.
 :::

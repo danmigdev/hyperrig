@@ -43,7 +43,8 @@ Beside a capture, about 94 KB are for blocks.
 | The cab's Low cut and High cut | Some 3 % each while it is on |
 | The low cut and the gate of a guitar profile | A little, as the global EQ does; the offset none |
 | Tails that ring out | Each needs one of the 16 places, memory and time: with a preset that is nearly full they stop at once |
-| USB audio | A little of the room for blocks, while a computer records and while it plays |
+| USB audio, while it is turned on | 10 KB of memory, and a little of the time for blocks while a computer records and while it plays |
+| Bluetooth, started with the pedal | About 34 KB of memory on the pedal it was measured on: 16 KB of the room for effects and 18 KB of free memory |
 | A device connected over Bluetooth | Less time for the blocks while it is connected |
 | Bluetooth audio, with no music playing | About 5 KB less free memory and about 1% more of the processor's time, on the pedal it was measured on |
 | Acoustic with 12 strings, each voice of the harmonizer | More of the pedal than 6 strings, or one voice |
@@ -63,6 +64,8 @@ Where there is no room for a band of the EQ the editor says so; a preset that is
 - Choose Ambience or Spring in place of a large reverb.
 - Switch off bands of the global EQ and cuts of the cab that you do not need.
 - Run the [processor speed test](processor-speed.md): a faster processor has more time for every block.
+- Leave [USB audio](usb-audio.md) off while you do not record or play along: its 10 KB are then with the sound.
+- On a pedal that is only used on the cable, [start it without Bluetooth](bluetooth-editor.md#a-pedal-without-bluetooth): the memory Bluetooth takes goes to the sound.
 
 ## Music from a phone beside a capture
 
