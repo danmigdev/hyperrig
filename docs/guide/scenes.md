@@ -26,7 +26,7 @@ A block you add is in every scene, as it stands when you choose another scene or
 
 In the amp's panel, **Capture for** says **All scenes** or **This scene**. With **This scene**, the capture you choose, load from a file or keep while trying is for the scene that is on, and the others keep theirs. A scene takes its capture from the library.
 
-When a scene or a preset brings another capture, the amp fades out and in again: a short gap in the amp, while the cab, the delays and the reverbs ring on. Such a preset is for this HyperRig: an older one shows the capture's place as empty.
+When a scene or a preset brings another capture, the output is silent while the capture is put in: about an eighth of a second (122 to 139 ms, recorded at the output of the pedal it was measured on). The delays and the reverbs do not ring on through it. Such a preset is for this HyperRig: an older one shows the capture's place as empty.
 
 ## A cab for each scene
 
