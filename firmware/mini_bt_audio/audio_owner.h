@@ -42,7 +42,7 @@
  * - reset_asked and reset_done: after a loss the second core asks (it counts reset_asked up) and decodes on only when
  *   the first core has started the hand-over again and said so (reset_done = reset_asked, `epoch` the new one).
  * The first eleven words keep their places: the console reads running, packets and samples by index. */
-#define HR_AUDIO_RING_BYTES 4096u
+#define HR_AUDIO_RING_BYTES 8192u
 struct hr_audio_owner {
     uint32_t tag, generation, running, busy;
     uint32_t packets, released, oversize, decoded, samples, backpressure, stale;
@@ -62,6 +62,9 @@ struct hr_audio_owner {
         uint8_t packet[HR_AUDIO_PACKET_BYTES];
     };
     uint8_t ring[HR_AUDIO_RING_BYTES];
+    /* After the ring, so that nothing before them moves: the frames a byte of the ring gives when it is decoded (in
+     * 256ths, measured by the second core over the last bytes it took), for what the ring holds to be said in frames. */
+    uint32_t frames_per_byte_q8, measured_bytes, measured_samples;
 };
 _Static_assert(!(HR_AUDIO_RING_BYTES & (HR_AUDIO_RING_BYTES - 1u)) && HR_AUDIO_RING_BYTES >= 2u * (HR_AUDIO_PACKET_BYTES + 2u),
                "the ring holds two of the largest packets");

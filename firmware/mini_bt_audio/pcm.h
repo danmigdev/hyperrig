@@ -13,10 +13,15 @@
 #define HR_BT_PCM_CAPACITY 2048u
 #define HR_BT_PCM_STORAGE_FRAMES 2560u
 #define HR_BT_PCM_TARGET_MAX_MS 40u
+/* The MINI keeps this much of the music as packets before the decoder, besides the queue's own target (30 ms): a phone
+ * that streams sends its packets in groups with pauses of 30 to 53 ms between them (one phone, counted on the pedal),
+ * and under a heavy preset the first core's Bluetooth work comes up to 27 ms late. */
+#define HR_BT_PCM_RESERVE_MS 58u
 #else
 #define HR_BT_PCM_CAPACITY 8192u
 #define HR_BT_PCM_STORAGE_FRAMES 8192u
 #define HR_BT_PCM_TARGET_MAX_MS 160u
+#define HR_BT_PCM_RESERVE_MS 0u
 #endif
 #define HR_BT_PCM_BLOCK_MAX 128u
 #define HR_BT_PCM_OUTPUT_HZ 48077u
@@ -24,6 +29,10 @@
 #define HR_BT_PCM_FADE_FRAMES 128u
 #define HR_BT_PCM_TARGET_MIN_MS 4u
 #define HR_BT_PCM_RATE_PPM 5000u
+/* A reserve that waits upstream of this queue, still as packets (audio_owner.c): its target in milliseconds, and the
+ * most frames of it that are counted. */
+#define HR_BT_PCM_RESERVE_MAX_MS 200u
+#define HR_BT_PCM_UPSTREAM_MAX 16384u
 
 enum {
     HR_BT_PCM_OK = 0,
@@ -46,6 +55,11 @@ struct hr_bt_pcm {
     uint32_t starts, underruns, backpressure;
     uint32_t write_slot, read_slot;
     int16_t ring[HR_BT_PCM_STORAGE_FRAMES][2];
+    /* After the ring, so that nothing before them moves. upstream: the frames that wait as packets before the decoder,
+     * as the packets' owner last said (hr_bt_pcm.upstream is written by it, read here). reserve_frames: how many of
+     * them the playback wants to have there: it starts only with the queue at its target and that reserve upstream,
+     * and the rate follows the two together. 0 (the default) is the queue alone, as before. */
+    uint32_t upstream, reserve_ms, reserve_frames;
 };
 
 struct hr_bt_pcm_status {

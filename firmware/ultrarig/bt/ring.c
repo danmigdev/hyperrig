@@ -3,8 +3,9 @@
 #endif
 /* Kept separate for each of the two simultaneously running capture jobs.
  * A tap scanning across the end needs at most 63 samples from either side. */
-/* In the cache RAM that the start-up frees (app.ld, .cram), which the start-up clears: not the heap's. */
-static int joined[2][2 * HR_TILE - 2][3] __attribute__((section(".cram_bss")));
+/* In the application's own memory since 1.3.0: the cache RAM that the start-up frees (app.ld, .cram) holds the music's
+ * parts, and its ring of packets needed these 3 KB when it grew to keep a reserve (mini_bt_audio/audio_owner.h). */
+static int joined[2][2 * HR_TILE - 2][3];
 extern unsigned *hr_capture_copy_words(unsigned *target, const unsigned *source, unsigned words);
 
 __attribute__((section(".ram_text")))

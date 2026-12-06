@@ -72,6 +72,15 @@ static void timer_work(void *token)
         (void)hr_audio_owner_work(registered_owner, (uint32_t)(uintptr_t)token);
 }
 
+/* What the ring holds, said in frames to the playback (pcm.upstream), which keeps a reserve there. From either core,
+ * after it moved its end of the ring: the last word wins, and each is right to within a packet. */
+static inline __attribute__((always_inline)) void upstream(struct hr_audio_owner *o)
+{
+    uint32_t frames = (o->ring_head - o->ring_tail) * (o->frames_per_byte_q8 ? o->frames_per_byte_q8 : 268u) >> 8;
+    if (o->handoff)
+        o->handoff->pcm.upstream = frames > HR_BT_PCM_UPSTREAM_MAX ? HR_BT_PCM_UPSTREAM_MAX : frames;
+}
+
 int hr_audio_owner_init(struct hr_audio_owner *o, struct hr_audio_handoff *h, unsigned target_ms)
 {
     uintptr_t x = (uintptr_t)o, y = (uintptr_t)h;
@@ -90,6 +99,8 @@ int hr_audio_owner_init(struct hr_audio_owner *o, struct hr_audio_handoff *h, un
     o->backpressure = o->stale = 0;
     o->last_error = 0;
     o->ring_head = o->ring_tail = 0;
+    o->frames_per_byte_q8 = o->measured_bytes = o->measured_samples = 0;
+    upstream(o);
     o->stream = o->decoding = 0;
     o->reset_asked = o->reset_done = o->epoch = 0;
     o->reset_waiting = o->source_hz = 0;
@@ -123,6 +134,8 @@ int hr_audio_owner_start(struct hr_audio_owner *o, const uint8_t codec[4])
     o->source_hz = o->media.source_hz;
     o->epoch = o->handoff->epoch;
     o->ring_head = o->ring_tail = 0;
+    o->frames_per_byte_q8 = o->measured_bytes = o->measured_samples = 0;
+    upstream(o);
     o->reset_asked = o->reset_done = 0;
     o->reset_waiting = 0;
     ++o->generation;
@@ -206,6 +219,7 @@ static inline __attribute__((always_inline)) int acquire(struct hr_audio_owner *
         sync();
         o->ring_head = at + bytes;
         sync();
+        upstream(o);
     }
     hr_bt_resident_irq_local_enable();
     if (!base) return length > 0 ? HR_AUDIO_CONTRACT : length < 0 ? length : HR_AUDIO_EMPTY;
@@ -291,6 +305,13 @@ static inline __attribute__((always_inline)) int step(struct hr_audio_owner *o)
         sync();
         o->ring_tail = at;
         sync();
+        if (at - o->measured_bytes >= 4096u) {         /* 640 frames in some 610 bytes with a phone's usual SBC */
+            uint32_t q8 = (o->samples - o->measured_samples) * 256u / (at - o->measured_bytes);
+            if (q8 >= 64u && q8 <= 4096u) o->frames_per_byte_q8 = q8;
+            o->measured_bytes = at;
+            o->measured_samples = o->samples;
+        }
+        upstream(o);
         moved = 1;
         result = hr_bt_media_peek(&o->media, &info);
         if (result == HR_BT_MEDIA_EMPTY) return 1;     /* a fragment, a stale packet or a loss: the next step goes on */

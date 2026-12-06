@@ -24,6 +24,19 @@ static uint32_t target_frames(uint32_t hz, uint32_t ms)
     return (hz * ms + 999u) / 1000u;
 }
 
+/* What the playback wants to have in all: its queue's target and the reserve upstream. */
+static inline uint32_t goal(const struct hr_bt_pcm *p)
+{
+    return p->target_frames + p->reserve_frames;
+}
+
+/* What it has in all: the queue's frames, and with a reserve asked for, the frames that wait upstream. */
+static inline uint32_t held(const struct hr_bt_pcm *p, uint32_t fill)
+{
+    uint32_t more = p->reserve_frames ? p->upstream : 0u;
+    return fill + (more > HR_BT_PCM_UPSTREAM_MAX ? HR_BT_PCM_UPSTREAM_MAX : more);
+}
+
 static uint32_t nominal_step(uint32_t hz)
 {
     /* Supported source rates keep this unsigned product below UINT32_MAX. */
@@ -49,10 +62,11 @@ static int valid(const struct hr_bt_pcm *p)
     span = step_span(p->nominal_q16);
     return p->read_slot < HR_BT_PCM_STORAGE_FRAMES && p->write_slot < HR_BT_PCM_STORAGE_FRAMES
         && p->target_frames == target_frames(p->source_hz, p->target_ms)
+        && p->reserve_ms <= HR_BT_PCM_RESERVE_MAX_MS && p->reserve_frames == target_frames(p->source_hz, p->reserve_ms)
         && p->nominal_q16 == nominal_step(p->source_hz)
         && p->written - p->read <= HR_BT_PCM_CAPACITY && p->phase_q16 < PHASE_ONE
         && p->step_q16 >= p->nominal_q16 - span && p->step_q16 <= p->nominal_q16 + span
-        && p->mean_q16 >= 0 && p->mean_q16 <= (int32_t)(HR_BT_PCM_CAPACITY * PHASE_ONE)
+        && p->mean_q16 >= 0 && p->mean_q16 <= (int32_t)((HR_BT_PCM_CAPACITY + HR_BT_PCM_UPSTREAM_MAX) * PHASE_ONE)
         && p->enabled <= 1u && p->playing <= p->enabled
         && p->gain_q15 <= HR_BT_PCM_GAIN_ONE && p->current_gain_q15 <= HR_BT_PCM_GAIN_ONE
         && p->envelope_q15 <= HR_BT_PCM_GAIN_ONE && p->tail_frames <= HR_BT_PCM_FADE_FRAMES
@@ -73,7 +87,7 @@ static void reset_queue(struct hr_bt_pcm *p)
     p->read_slot = p->write_slot;
     p->phase_q16 = 0;
     p->step_q16 = p->nominal_q16;
-    p->mean_q16 = (int32_t)(p->target_frames * PHASE_ONE);
+    p->mean_q16 = (int32_t)(goal(p) * PHASE_ONE);
     p->playing = 0;
     p->envelope_q15 = 0;
 }
@@ -93,6 +107,9 @@ int hr_bt_pcm_init(struct hr_bt_pcm *p, uint32_t hz, uint32_t ms)
     p->source_hz = hz;
     p->target_ms = ms;
     p->target_frames = target_frames(hz, ms);
+    p->upstream = 0;
+    p->reserve_ms = HR_BT_PCM_RESERVE_MS;
+    p->reserve_frames = target_frames(hz, HR_BT_PCM_RESERVE_MS);
     p->written = p->write_slot = 0;
     p->nominal_q16 = nominal_step(hz);
     reset_queue(p);
@@ -111,6 +128,7 @@ int hr_bt_pcm_start(struct hr_bt_pcm *p, uint32_t hz)
     begin_tail(p);
     p->source_hz = hz;
     p->target_frames = target_frames(hz, p->target_ms);
+    p->reserve_frames = target_frames(hz, p->reserve_ms);
     p->nominal_q16 = nominal_step(hz);
     reset_queue(p);
     p->enabled = 1;
@@ -202,12 +220,12 @@ static void music_frame(struct hr_bt_pcm *p, int32_t *l, int32_t *r)
         return;
     fill = p->written - p->read;
     if (!p->playing) {
-        if (fill < p->target_frames)
+        if (fill < p->target_frames || held(p, fill) < goal(p))
             return;
         p->playing = 1;
         p->phase_q16 = 0;
         p->envelope_q15 = 0;
-        p->mean_q16 = (int32_t)(p->target_frames * PHASE_ONE);
+        p->mean_q16 = (int32_t)(goal(p) * PHASE_ONE);
         ++p->starts;
     }
     if (fill < 2u) {
@@ -218,10 +236,10 @@ static void music_frame(struct hr_bt_pcm *p, int32_t *l, int32_t *r)
         tail_frame(p, l, r);
         return;
     }
-    p->mean_q16 += ((int32_t)(fill * PHASE_ONE) - p->mean_q16) / 8192;
-    error = p->mean_q16 / (int32_t)PHASE_ONE - (int32_t)p->target_frames;
-    /* |error| <= 8192 and nominal < 65536: no wide division on this path. */
-    correction = error * (int32_t)p->nominal_q16 / ((int32_t)p->target_frames * 16);
+    p->mean_q16 += ((int32_t)(held(p, fill) * PHASE_ONE) - p->mean_q16) / 8192;
+    error = p->mean_q16 / (int32_t)PHASE_ONE - (int32_t)goal(p);
+    /* |error| <= 8192 + 16384 and nominal < 65536: no wide division on this path. */
+    correction = error * (int32_t)p->nominal_q16 / ((int32_t)goal(p) * 16);
     span = (int32_t)step_span(p->nominal_q16);
     if (correction > span)
         correction = span;
@@ -326,9 +344,9 @@ static inline __attribute__((always_inline)) int mix_steady(struct hr_bt_pcm *p,
     if (p->tail_frames || !p->enabled || !p->playing || p->envelope_q15 != HR_BT_PCM_GAIN_ONE
         || gain != p->gain_q15 || fill < 2u * frames + 2u)
         return 0;
-    p->mean_q16 += ((int32_t)(fill * PHASE_ONE) - p->mean_q16) / 8192 * (int32_t)frames;
-    error = p->mean_q16 / (int32_t)PHASE_ONE - (int32_t)p->target_frames;
-    correction = error * (int32_t)p->nominal_q16 / ((int32_t)p->target_frames * 16);
+    p->mean_q16 += ((int32_t)(held(p, fill) * PHASE_ONE) - p->mean_q16) / 8192 * (int32_t)frames;
+    error = p->mean_q16 / (int32_t)PHASE_ONE - (int32_t)goal(p);
+    correction = error * (int32_t)p->nominal_q16 / ((int32_t)goal(p) * 16);
     span = (int32_t)step_span(p->nominal_q16);
     if (correction > span)
         correction = span;
