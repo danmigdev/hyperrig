@@ -1,7 +1,9 @@
 /* What an effect of HyperRig gives to the frame around it (effects.c). An effect is one file, fx_NAME.c, with one
  * "struct effect hyperrig_fx_NAME", and its name in the list of effects.c: docs/EFFECT_PLUGINS.md says how to add one.
  *
- * Sound code is SOUND and the numbers it reads are TABLE: both are in the RAM, as a flash that is being written has nothing to give. It
+ * Sound code is SOUND and the numbers it reads are TABLE: both are in the RAM, as a flash that is being written has nothing to give. The
+ * description itself is in the flash, and the frame keeps for the sound what the sound needs of it: an effect's sound reads its
+ * settings and its tables, never its description. It
  * works on whole numbers; a sample of full level is 2^23, and louder ones, up to 2^27, come in and go out. An effect's memory may be moved
  * by the application: no addresses in it. */
 #ifndef HYPERRIG_EFFECTS_H
@@ -43,7 +45,8 @@ struct effect {
     void (*run)(void *memory, const int32_t *settings, int32_t *x, unsigned count);
 };
 
-#define EFFECT TABLE const struct effect
+/* A description is in the flash; the frame keeps in the RAM the few numbers of it that the sound needs (effects.c). */
+#define EFFECT const struct effect
 
 /* Names of parameters that the application has in its own tables. */
 #define AMORT_PCT L0203bb09

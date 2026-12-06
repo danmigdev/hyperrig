@@ -90,9 +90,9 @@ Preamp, none for Tape, which is therefore even); what stands still behind the cu
 10 kHz, Preamp 4 to 12 kHz, none for Treble); the level. What follows the curve puts a small sound back at the gain of the knob. It
 is the first effect that works in place (`lean` in `effects.h`): the frame gives it the samples as they came and takes what it
 leaves, without its two copies and its mix, and keeps 44 bytes before the effect's memory in place of 300; the level is the
-effect's own last step. So it takes 2,707 ticks where the frame as it is gave 3,538, and 72 bytes of the pool where that gave 328.
+effect's own last step. So it takes 2,683 ticks where the frame as it is gave 3,538, and 72 bytes of the pool where that gave 328.
 No oversampling: a tone of 5 kHz at half the full level folds back under 60 dB at the defaults, and at the full gain one of a
-sixteenth of the full level does. 592 bytes of flash and 416 of RAM in all.
+sixteenth of the full level does. 700 bytes of flash and 318 of RAM in all.
 
 All of them are written here from published methods and own derivation. No code, table or recording of
 others is in them, so they add nothing to [the notice](../release/NOTICE.md).
@@ -116,11 +116,22 @@ every sample; chunks of 32 samples or less; the beginning of the memory cleared 
 the count of blocks shows, so cleared memory has to be a good start; samples up to 2^27, 24 dB over the full level; without memory the sound goes by.
 
 Rules: everything that runs with the sound is `SOUND`, its numbers `TABLE` (both in the RAM); helpers are always inlined, or they would
-land in the flash; no addresses in the memory, which the application may move; a glided setting is under 2^24; products by `times`,
+land in the flash; the description itself (`EFFECT`) is in the flash, and an effect's sound reads its settings and its tables, never
+its description; no addresses in the memory, which the application may move; a glided setting is under 2^24; products by `times`,
 which stays 32 by 32 bits. A hook in a small function of the application saves r1 to r3, as the
 application was compiled with each function knowing which registers the ones it calls leave alone.
 
 ## What the firmware can hold
+
+**The descriptions are in the flash since 1.4.0.** A description is 108 bytes, and the sound needs 10 of them: what runs the
+effect, which settings glide, how much memory is cleared after a pause, its ticks and whether it works in place. The frame
+copies those into the RAM when the pedal starts, and the rest is read where the flash can be read: by what lists, makes and
+sets an effect. Each effect above takes 98 bytes of RAM less than the figure given with it, which was taken when it was
+added, and 108 of flash more. With that, 1.4.0 with its level for four effects and its Voiced Boost leaves the heap as large as
+1.3.0 did (4 bytes of RAM less in all). The frame's own part of every block became a little shorter with it: 46 instructions
+less for a block of an effect that is not lean, some 16 ticks. The reason was found on a pedal: a preset that fills the memory for effects leaves one
+free piece of some 8.7 KB in 1.3.0, and a cab block that goes back to the pedal's own IR asks for one of 8,152 bytes; with the
+0.9 KB that the two additions took, that piece was 7.7 KB and the cab block was refused.
 
 The application has ids up to 39, and each has an effect: 37 of its own, 6 the acoustic, and 24, an old
 pitch that is turned into a newer one when it is added, the last that could be reused. The id is one
@@ -130,7 +141,7 @@ takes a byte for each further one.
 | | Now | For each more |
 | --- | --- | --- |
 | Flash, of 516,096 bytes | 12,722 free in the build of the first three, 3,726 less than in 0.2.0: the frame with its hooks 1,034, octaver 1,174, swell 604, reverse 914; ensemble and vintage 1,374 together | 0.6 to 1.2 KB: some ten, if nothing else takes it |
-| RAM | 2.7 KB less heap, of 283 KB | 0.4 to 0.9 KB |
+| RAM | 2.7 KB less heap, of 283 KB, before 1.4.0; 0.9 KB of it back since | 0.3 to 0.8 KB |
 | Names, rows, groups, lights | In the effect's own file | Nothing |
 
 **Stored form.** Unchanged: presets and scenes keep the id and seven numbers for each block. An older HyperRig,

@@ -19,6 +19,11 @@ stay ([installation guide](../INSTALLATION.md#update)).
   sample for sample, both channels of a block that makes two, a level that moves, blocks switched off and on, stored
   presets and scenes, and that an older build can have left nothing but 0 where the level is kept. Not tried on a pedal,
   and not heard yet.
+- **As much memory for presets as in 1.3.0.** The two additions took 0.9 KB of the pedal's RAM, and a preset that fills the
+  memory for effects then refused a cab block that went back to the pedal's own IR. The descriptions of HyperRig's own
+  effects are in the flash now, with only what the sound needs of them in the RAM, and the heap is as large as it was.
+  Tried on a pedal: with the preset that showed it, the same free memory as 1.3.0 and the cab block changed four times
+  without a refusal.
 
 ## 1.3.0
 

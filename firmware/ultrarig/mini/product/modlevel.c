@@ -40,9 +40,13 @@ TABLE static const int32_t gain_of[2 * MOST + 1] = {
     73533, 82505, 92572, 103868, 116541, 130762, 146717, 164619, 184706, 207243, 232531, 260904,
 };
 
+/* Of the block of sound before, for each block of the chain: four bytes each. The clock is kept in 16 bits, so a block that comes
+ * back on after 65,536 blocks of sound to the block, some three minutes, is taken for one that went on: it moves to its level over
+ * one block, in place of beginning at it. */
 static struct {
-    int32_t gain;                                         /* at the end of the block before, of 2^16 */
-    int32_t clock;                                        /* of that block */
+    uint16_t clock;                                       /* of that block of sound */
+    int8_t level;                                         /* at its end, in dB */
+    uint8_t known;                                        /* there was one */
 } was[BLOCKS];
 
 /* The level of a block of the four, in dB; 0 for what is not within its ends. */
@@ -66,16 +70,19 @@ SOUND void hyperrig_modlevel_sound(uint8_t *object, int32_t *left, unsigned coun
 {
     unsigned which = object[0] - CHORUS, place;
     int32_t clock, goal, from, step;
+    int db;
     if (which > TREMOLO - CHORUS || !count)
         return;
     place = (unsigned)(object - L01c2c220) / BLOCK;
     if (place >= BLOCKS)
         return;
     clock = *(volatile int32_t *)(void *)(L01c1f7f0 + CLOCK);
-    goal = gain_of[level_of(object, which) + MOST];
-    from = (uint32_t)(clock - was[place].clock) > 1 || !was[place].gain ? goal : was[place].gain;      /* new, or it was off: at its level */
-    was[place].clock = clock;
-    was[place].gain = goal;
+    db = level_of(object, which);
+    goal = gain_of[db + MOST];
+    from = (uint16_t)((uint32_t)clock - was[place].clock) > 1 || !was[place].known ? goal : gain_of[was[place].level + MOST];      /* new, or it was off: at its level */
+    was[place].clock = (uint16_t)clock;
+    was[place].level = (int8_t)db;
+    was[place].known = 1;
     if (goal == UNITY && from == UNITY)
         return;                                           /* 0 dB: as it came */
     step = (goal - from) / (int32_t)count;
