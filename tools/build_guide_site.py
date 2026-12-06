@@ -491,7 +491,10 @@ TEMPLATE = '''<!doctype html>
 <body data-root="{root}">
 <a class="skip" href="#content">Skip to the content</a>
 <header class="top">
+<div class="brand-box">
 <a class="brand" href="{root}index.html">HYPER<b>RIG</b> <span>guide</span></a>
+{edition}
+</div>
 <div class="search" role="search">
 <label class="visually-hidden" for="search-field">Search the guide</label>
 <input id="search-field" type="search" placeholder="Search the guide" autocomplete="off" spellcheck="false">
@@ -588,6 +591,7 @@ def render(source=SOURCE):
             description=escape(short(page.summary or nav.get('tagline', nav['title']))), root=root,
             navigation=navigation(nav, pages, page), with_toc=' with-toc' if toc else '', heading=escape(page.title), toc=toc, body=body,
             previous=step(before, 'Before', 'prev'), following=step(after, 'Next', 'next'),
+            edition=f'<span class="edition-tag">{escape(nav["edition_short"])}</span>' if nav.get('edition_short') else '',
             about=escape(nav.get('about', nav['title'])), project=PROJECT).encode('utf-8')
 
         sections = Sections()

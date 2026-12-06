@@ -119,6 +119,9 @@ a:hover { text-decoration-thickness: 2px; }
   border-bottom: 1px solid var(--line);
 }
 
+.brand-box { display: flex; flex: none; flex-direction: column; line-height: 1.2; }
+.edition-tag { color: var(--muted); font-size: .72rem; white-space: nowrap; }
+
 .brand {
   flex: none;
   color: var(--text);

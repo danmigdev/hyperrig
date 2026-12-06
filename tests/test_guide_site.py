@@ -21,7 +21,7 @@ import build_guide_site as guide  # noqa: E402
 GUIDE = ROOT / 'docs/guide'
 PNG = b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>IIBBBBB', 640, 400, 8, 2, 0, 0, 0) + b'\0\0\0\0'
 GIF = b'GIF89a' + struct.pack('<HH', 320, 200) + b'\x00\x00\x00;'
-NAV = {'title': 'Test guide', 'edition': 'For a test', 'about': 'About the test.', 'sections': [
+NAV = {'title': 'Test guide', 'edition': 'For a test', 'edition_short': 'test 1', 'about': 'About the test.', 'sections': [
     {'title': 'Start', 'pages': [{'page': 'index', 'label': 'Welcome'}, 'first']},
     {'title': 'More', 'pages': ['second', {'page': 'third', 'label': 'Third page'}]}]}
 PAGES = {
@@ -197,6 +197,7 @@ class ASmallGuide(unittest.TestCase):
             text = files[f'{name}.html'].decode('utf-8')
             self.assertLess(text.index('<h2>Start</h2>'), text.index('<h2>More</h2>'))
             self.assertIn('<p class="edition">For a test</p>', text)
+            self.assertIn('<span class="edition-tag">test 1</span>', text[text.index('<header'):text.index('</header>')])      # in the bar at the top, on every page
             self.assertIn('>Third page</a>', text)                # the label of nav.json, not the page's title
             self.assertIn('>First things</a>', text)              # and the title where there is no label
 
