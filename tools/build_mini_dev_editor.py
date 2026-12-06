@@ -433,6 +433,14 @@ PRODUCT_PAGE += [
     ('(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; await loadPreset(ns[i]); }', '(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; if (ns[i] !== curPreset) await loadPreset(ns[i]); }'),
     ('(i + (t === 5 ? 1 : -1) + ks.length) % ks.length; await goSnap(ks[i]); }', '(i + (t === 5 ? 1 : -1) + ks.length) % ks.length; if (ks[i] !== S.snap) await goSnap(ks[i]); }'),
 ]
+# A level for the chorus, the flanger, the phaser and the tremolo (firmware mini/product/modlevel.c): the pedal lists the knob, and the page
+# shows it as any other. Here its tips, and that the room is read again after it moved, because a level that is not 0 dB takes time.
+PRODUCT_PAGE += [
+    ('const KNOB_TIP = { ', 'const KNOB_TIP = { ' + ''.join('"{0}.nivel_db": "Level: louder or softer, from -12 to +12 dB. At 0 the {0} is as loud as it has always been.", '.format(n) for n in ('chorus', 'flanger', 'phaser', 'tremolo'))),
+    ('  if (name === "mono" || (type === "tremolo" && name === "estereo")) return "cpu";',
+     '  if (name === "mono" || (type === "tremolo" && name === "estereo")) return "cpu";\n'
+     '  if (name === "nivel_db" && ["chorus", "flanger", "phaser", "tremolo"].includes(type)) return "cpu";'),
+]
 # The pedal's USB numbers: the vendor of the chip with HyperRig's product, and 3654 of the builds before the released 0.2.0.
 PRODUCT_PAGE += [
     ('      || ps.find(x => (inf(x).usbVendorId || 0) === 0x3654) ||',

@@ -476,6 +476,9 @@ HARMONIZER = ['FXT 24 harmonizer cost=11000 cat=mod mem=12632', 'FXT  0 key 0..1
 
 # The lines for the effects from the id 40 on (tools/check_mini_effects.py has them from the firmware), and how the page has to show each: its name, its group, its knobs.
 CAB_CUTS = ['FXT  4 lowcut_hz 0..800 (0)', 'FXT  5 hicut_hz 0..18000 (0)']
+# The level of the chorus, the flanger, the phaser and the tremolo (mini/product/modlevel.c), as tools/check_mini_modlevel.py has it from the firmware.
+MOD_LEVELS = [('FXT 12 ', 'FXT  6 nivel_db -12..12 (0)'), ('FXT 13 ', 'FXT  6 nivel_db -12..12 (0)'), ('FXT 14 ', 'FXT  5 nivel_db -12..12 (0)'),
+              ('FXT 15 ', 'FXT  5 nivel_db -12..12 (0)')]
 OWN_EFFECTS = {'octaver': (40, 8000, 'drive', 772, 'Octaver', 'Pitch', ['Octave -1', 'Octave -2', 'Octave +1', 'Fuzz', 'Tone', 'Clean', 'Level']),
                'swell': (41, 4000, 'dynamics', 1364, 'Swell', 'Dynamics', ['Attack', 'Sensitivity', 'Depth', 'Level']),
                'reverse': (42, 6500, 'delay', 33384, 'Reverse Delay', 'Delay', ['Time', 'Feedback', 'Mix', 'Damping', 'Level']),
@@ -494,6 +497,8 @@ def answers(identity):
             out['FXT'] = out['FXT'][:i] + lines + out['FXT'][i:]
         i = out['FXT'].index('FXT  3 largo_ms 0..85 (21)') + 1
         out['FXT'][i:i] = CAB_CUTS
+        for after, line in MOD_LEVELS:              # behind the last row of each: before the next effect's line
+            out['FXT'].insert(next(k for k, x in enumerate(out['FXT']) if x.startswith(after)), line)
         out['FXT'] = out['FXT'][:-1] + OWN_LINES + out['FXT'][-1:]
     return out
 
@@ -520,6 +525,35 @@ def cab_cuts(page, output):
     cdp.evaluate(f'void Pedal.cmd("FXR {ident}", "FXR").then(() => syncGen && loadChain())')
     page.wait(quiet, 'the cab taken away', 20)
     return {'said': said, 'knobs': knobs}
+
+
+def mod_levels(page, output):
+    """The level of the chorus, the flanger, the phaser and the tremolo: a knob of each, 0 dB at first, its tip, what a turn sends and what the rules refuse."""
+    cdp, quiet = page.cdp, 'S.connected && !refreshing && !txn && !saveRun && !Pedal.busy'
+    out = {}
+    for name, row in (('chorus', 6), ('flanger', 6), ('phaser', 5), ('tremolo', 5)):
+        cdp.evaluate(f'void addFx("{name}")')
+        page.wait(f'__pedal.chain.P.concat(__pedal.chain.Q).some(x => x.type === "{name}") && /Level/.test(document.getElementById("edKnobs")?.innerText || "") && ' + quiet,
+                  f'the knobs of the {name}', 20)
+        ident = cdp.evaluate(f'__pedal.chain.P.concat(__pedal.chain.Q).find(x => x.type === "{name}").id')
+        value = lambda: cdp.evaluate(f'__pedal.chain.P.concat(__pedal.chain.Q).find(x => x.type === "{name}").p[{row}]')  # noqa: E731
+        seen = {'rows': cdp.evaluate(f'S.types.{name}.params.map(p => p.name)'), 'first': value(), 'label': cdp.evaluate('plabel("nivel_db").lab + " " + fmtVal(-3, plabel("nivel_db").unit)'),
+                'tip': cdp.evaluate(f'KNOB_TIP["{name}.nivel_db"]'), 'room': cdp.evaluate(f'fxpRes("{name}", "nivel_db")')}
+        cdp.evaluate(f'window.__lv = null; void Pedal.cmd("FXP {ident} {row} 6", "FXP").then(() => {{ window.__lv = true; }}, () => {{ window.__lv = false; }})')
+        page.wait('window.__lv !== null && ' + quiet, f'the level of the {name} sent', 20)
+        seen['set'] = [cdp.evaluate('window.__lv'), value()]
+        cdp.evaluate(f'window.__lv = null; void Pedal.cmd("FXP {ident} {row} 13", "FXP").then(() => {{ window.__lv = true; }}, () => {{ window.__lv = false; }})')
+        page.wait('window.__lv !== null && ' + quiet, f'a level of the {name} beyond its end', 20)
+        seen['beyond'] = [cdp.evaluate('window.__lv'), value()]
+        out[name] = seen
+        require(seen['rows'][row] == 'nivel_db' and len(seen['rows']) == row + 1 and not seen['first'] and seen['label'].startswith('Level') and 'dB' in seen['label']
+                and 'as loud as it has always been' in (seen['tip'] or '') and seen['room'] == 'cpu' and seen['set'] == [True, 6] and seen['beyond'] == [False, 6],
+                f'the level of the {name}: {seen}')
+        if name == 'chorus':
+            cdp.screenshot(output / 'mod-level.png')
+        cdp.evaluate(f'void Pedal.cmd("FXR {ident}", "FXR").then(() => syncGen && loadChain())')
+        page.wait(f'!__pedal.chain.P.concat(__pedal.chain.Q).some(x => x.type === "{name}") && ' + quiet, f'the {name} taken away', 20)
+    return out
 
 
 def battery(page, output):
@@ -3931,6 +3965,7 @@ def part_library(page, steps, product, output):
         steps['captures'] = captures(page, quiet, output)
         steps['knobs'] = knobs(page, quiet, output)
         steps['cab_cuts'] = cab_cuts(page, output)
+        steps['mod_levels'] = mod_levels(page, output)
         steps['battery'] = battery(page, output)
         steps['overload'] = overload(page, quiet, output)
         steps['scene_cabs'] = scene_cabs(page, quiet, output)

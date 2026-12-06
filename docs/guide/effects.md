@@ -96,6 +96,12 @@ In Delay. Repeats that grow darker and softer, with a slow waver (Depth), as of 
 
 In Modulation. Three voices of your sound, each a little late and a little out of tune, as in the string machines of the seventies. It is about as loud at every Mix.
 
+## The level of Chorus, Flanger, Phaser and Tremolo
+
+Since 1.4.0 each of the four has a **Level**, from -12 to +12 dB, for a modulation that comes out softer or louder than the sound without it. At 0 dB, where it starts, the block sounds as it always did, and so does every preset from before. It can be turned while you play, and presets and scenes keep it.
+
+A level other than 0 dB takes some 3 % of the pedal's time for blocks while the block is on, and twice that for a Chorus that is not set to mono and a Tremolo that is set to stereo. An older HyperRig plays the preset without the level, and stores it without it.
+
 ## One sound in stereo
 
 The acoustic block, the harmonizer, Octaver, Swell, Reverse Delay, Vintage Delay, Ensemble, Pitch Glide, Ambience and Dual Delay are one sound in stereo.

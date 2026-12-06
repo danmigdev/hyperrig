@@ -43,7 +43,7 @@ LOADER = 'build/mini-stage-22c'
 V4_SHA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
 FIRMWARE_CHECKS = ['packed', 'panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'profiles', 'uac', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
                    'own', 'features', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'task_heap', 'entry_guard', 'boot_guard',
-                   'loudness', 'parametric', 'places', 'replace']
+                   'loudness', 'parametric', 'places', 'replace', 'modlevel']
 # Rows of the firmware checks that do not hold on the firmware with Bluetooth audio (docs/RELEASE_BUILD.md), each with why. The
 # checks model the application of the product build without Bluetooth audio; the firmware with Bluetooth audio does these things in
 # its Bluetooth parts or with its own capture worker. On that firmware (its record says bluetooth_audio, or sealed for the sealed

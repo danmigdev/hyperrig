@@ -196,6 +196,7 @@ python -B tools/check_mini_loudness.py build/release-parts/firmware
 python -B tools/check_mini_parametric.py build/release-parts/firmware
 python -B tools/check_mini_places.py build/release-parts/firmware
 python -B tools/check_mini_replace.py build/release-parts/firmware
+python -B tools/check_mini_modlevel.py build/release-parts/firmware
 python -B tools/check_mini_stage_target.py build/release-parts/loader
 python -B tools/check_installer.py build/release-parts/loader
 python -B tools/check_mini_boot.py build/release-parts/loader --package TANK-MINI-009.fwsc --package TANK-MINI-011.fwsc

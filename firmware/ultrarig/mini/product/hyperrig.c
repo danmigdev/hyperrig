@@ -44,6 +44,7 @@ void hyperrig_features_turn(uint32_t now);                /* features.c: Bluetoo
 int hyperrig_uac_console(const char *rest);
 uint32_t hyperrig_uac_cost(void);
 uint32_t hyperrig_lowpass_cost(void);                         /* lowpass.c: the input's low-pass, while it is on */
+uint32_t hyperrig_modlevel_cost(void);                        /* modlevel.c: the levels of the chorus, the flanger, the phaser and the tremolo */
 void hyperrig_lowpass_turn(void);
 void hyperrig_options_turn(void);                             /* options.c: HyperRig's own settings for every preset, read the first time */
 int hyperrig_options_console(const char *rest);
@@ -167,11 +168,12 @@ int hyperrig_console(const char *word, const char *rest)
     return 0;
 }
 
-/* The ticks of what HyperRig adds to every block, beside the blocks: the guitar profile and the copy for the USB microphone. Added to
+/* The ticks of what HyperRig adds to every block, beside the blocks: the guitar profile, the input's low-pass, the levels of the four
+ * modulations that have one, and the copy for the USB microphone. Added to
  * effect_setup_total_cost, as the global EQ's are. */
 uint32_t hyperrig_extra_cost(void)
 {
-    return hyperrig_profile_cost() + hyperrig_lowpass_cost() + hyperrig_uac_cost();
+    return hyperrig_profile_cost() + hyperrig_lowpass_cost() + hyperrig_modlevel_cost() + hyperrig_uac_cost();
 }
 
 /* In place of the volume of the G's expression pedal: the output volume is what the wheel asks for, and full before the

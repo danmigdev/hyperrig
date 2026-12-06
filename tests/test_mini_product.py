@@ -67,7 +67,9 @@ class Option(unittest.TestCase):
                     self.assertTrue(any(stack), f'{path.name}: {line}')
                     used += 1
             self.assertEqual(stack, [], path.name)
-        self.assertEqual(used, 131)        # Includes the 0.8.0/0.9.0 features, the product-only RAM unpacking call, the probe build's two stores and the features' start.
+        # Includes the 0.8.0/0.9.0 features, the product-only RAM unpacking call, the probe build's two stores, the features' start, and the call of
+        # the level of the chorus, the flanger, the phaser and the tremolo behind a block's sound (1.3.0).
+        self.assertEqual(used, 132)
 
     def test_the_way_to_the_loader_has_the_loaders_numbers(self):
         """STAGE looks for what the bootloader and the loader look for, writes no flash, and restarts as the stock firmware does."""

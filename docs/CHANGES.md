@@ -4,6 +4,17 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 1.4.0
+
+- **A level for Chorus, Flanger, Phaser and Tremolo.** Each has a **Level** knob, -12 to +12 dB, so that a modulation
+  need not be softer or louder than the sound without it. At 0 dB the block is as it was, sample for sample, and a
+  preset from before reads 0; presets and scenes keep the level. Another level takes some 3 % of the pedal's time for
+  blocks while the block is on, twice that for a Chorus not set to mono and a Tremolo set to stereo
+  ([guide](guide/effects.md#the-level-of-chorus-flanger-phaser-and-tremolo)). Checked in the simulator: every level
+  sample for sample, both channels of a block that makes two, a level that moves, blocks switched off and on, stored
+  presets and scenes, and that an older build can have left nothing but 0 where the level is kept. Not tried on a pedal,
+  and not heard yet.
+
 ## 1.3.0
 
 - **One HyperRig.** 1.1.1 and 1.2.0 came as two firmwares, with and without Bluetooth audio, because the music's parts

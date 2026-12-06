@@ -100,6 +100,32 @@ Another cab in a block (a scene, a preset, an upload) was made beside the one be
 was no room for two. The one before now gives its place when there is none and the new one is no longer
 (`hyperrig_cab_room`); the sound is paused for a change of cab as before.
 
+## A level for the chorus, the flanger, the phaser and the tremolo
+
+The four had no level. Each has one now, -12 to 12 dB in whole dB and 0 at first (`modlevel.c`), in the first of its
+seven parameters that had no meaning: the seventh of the chorus and the flanger, the sixth of the phaser and the
+tremolo. The rows are in the application's table of parameters under the option, so the console lists the knob
+(`nivel_db`), `FXP` sets it, a preset and a scene keep it with the block's other numbers, and what asks the
+application for a knob's ends, as MIDI's knobs and the ramps do, is told -12 and 12. The editor shows it as it
+shows every listed knob; it has a tip for each, and reads the room again after the knob moved.
+
+The application's code of the four is left as it is. `effect_processing_individual` calls `hyperrig_modlevel_sound`
+for each block behind the block's own sound and before its fade for on and off, once for a block of sound also while
+a knob of the block glides, with the block's samples and those of the other channel; the other channel is worked
+only when the application worked the block on two. At 0 dB, with the block before at 0 dB too, no sample is touched:
+the call is then some 15 ticks for one of the four and some 5 for a block of another kind, which are not counted.
+Otherwise the gain goes from where it was to the new one on a straight line over one
+block, and a block that is new or was off begins at its level; the samples are held within 2^27, as HyperRig's own
+effects hold theirs. A channel takes 558 ticks in the simulator and is counted as 620 in the room for blocks while
+the block is on and its level is not 0 dB: twice for a chorus that is not set to mono and a tremolo that is set to
+stereo, whether the application works them on two channels where they stand or not.
+
+What was stored before: a block that is made has 0 in a row without a name, the knob command holds such a row at
+0, and a preset that is read has each number held within the ends of its row, 0 and 0 for a row without a name. So
+no earlier build can have stored anything but 0 there, and every preset from before plays at 0 dB. The same
+reading holds a level within -12 and 12. An older HyperRig reads the level as 0: it plays the preset as it always
+did, and stores it without the level.
+
 ## HyperRig's own settings for every preset, and the input's low-pass
 
 ```
@@ -314,6 +340,7 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 | A chain without a capture in both sections, sixteen blocks stored and read | `tools/check_mini_places.py` |
 | Captures and cab IRs, power cut at each erase and program; an uploaded cab that is heard at once | `tools/check_mini_library.py` |
 | A block in the place of another | `tools/check_mini_replace.py` |
+| The level of the chorus, the flanger, the phaser and the tremolo: every level, both channels, what the audio task gives it and gets back, stored presets and scenes, an older build | `tools/check_mini_modlevel.py` |
 | The tuner with little memory | `tools/check_mini_tuner.py` |
 | Another capture without a stop | `tools/check_mini_swap.py` |
 | A capture for each scene | `tools/check_mini_scene_captures.py` |
