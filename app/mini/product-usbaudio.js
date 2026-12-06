@@ -38,7 +38,8 @@ function hrUacShow() {
   const say = box.querySelector("#hrUacSay"), text = HR_UAC_SAY[is.port] + (now ? ` ${now[0].toUpperCase()}${now.slice(1)} now.` : "");
   if (say.textContent !== text) say.textContent = text;
 }
-/* HRFEAT want=<bits> now=<bits> can=<bits> kept=<0 or the store's answer>, or null. Bit 1 is USB audio. */
+/* HRFEAT want=<bits> now=<bits> can=<bits> kept=<0 or the store's answer>, or null. Bit 1 is USB audio; the other bits are other parts'
+ * (2: Bluetooth), which this section leaves as they are. */
 function hrFeatParse(lines) {
   const m = Array.isArray(lines) && lines.length >= 1 && /^HRFEAT want=(\d+) now=(\d+) can=(\d+) kept=(-?\d+)$/.exec(lines[0]);
   return m ? { want: +m[1], now: +m[2], can: +m[3], kept: +m[4] } : null;
@@ -49,7 +50,9 @@ async function hrUacStart() {
     body: "The pedal restarts, which takes a few seconds and stops the sound meanwhile, and comes back as a sound card too. While USB audio is on, the pedal keeps 10 KB of its memory for it." })) return;
   HR_UAC.busy = true; hrUacShow();
   try {
-    const is = hrFeatParse(await Pedal.cmd("HRFEAT 1", "HRFEAT", 4000).catch(() => []));
+    const was = hrFeatParse(await Pedal.cmd("HRFEAT", l => /^HRFEAT |^ERR/.test(l), 4000).catch(() => []));
+    if (!was) { toast("The pedal did not answer.", "err", { title: "USB audio" }); return; }
+    const is = hrFeatParse(await Pedal.cmd("HRFEAT " + ((was.want | 1) & 3), "HRFEAT", 4000).catch(() => []));
     if (!is || !(is.want & 1)) { toast("The pedal did not take it.", "err", { title: "USB audio" }); return; }
     if (is.kept) { toast("The pedal has not kept its settings yet: press Save to pedal, then turn USB audio on again.", "err", { title: "USB audio" }); return; }
     HR_UAC.asked = "on";
@@ -74,7 +77,11 @@ async function hrUacPort(on) {
   try {
     // Off also for the next start, so that the pedal gives the memory back to the sound: asked first, since the port's change takes the
     // pedal away from the computer for a moment. A firmware before 1.3.0 does not know the word, and has nothing to give back.
-    if (!on) { const is = hrFeatParse(await Pedal.cmd("HRFEAT 0", l => /^HRFEAT |^ERR/.test(l), 4000).catch(() => [])); kept = !!is && !is.kept && !(is.want & 1); }
+    if (!on) {
+      const was = hrFeatParse(await Pedal.cmd("HRFEAT", l => /^HRFEAT |^ERR/.test(l), 4000).catch(() => []));
+      const is = was && hrFeatParse(await Pedal.cmd("HRFEAT " + (was.want & 2), l => /^HRFEAT |^ERR/.test(l), 4000).catch(() => []));
+      kept = !!is && !is.kept && !(is.want & 1);
+    }
     await hrUacSay(on ? "on" : "off");
   } finally { HR_UAC.busy = false; hrUacShow(); }
   toast(on ? "The pedal leaves the computer for a moment and comes back as a sound card too." :
@@ -102,10 +109,15 @@ async function hrUacPort(on) {
     try { await hrUacSay(""); } catch (e) { /* the next time */ } finally { reading = false; }
   };
   new MutationObserver(() => { if (drawer.classList.contains("on")) void read(); }).observe(drawer, { attributes: true, attributeFilter: ["class"] });
+  // The pedal back while the settings are open: read once the page is quiet, so that the section does not stay away.
+  const again = async () => {
+    for (let k = 0; k < 20 && S.connected && (Pedal.busy || txn || refreshing); k++) await new Promise(r => setTimeout(r, 250));
+    if (S.connected && drawer.classList.contains("on")) void read();
+  };
   setInterval(() => {
     if (S.connected !== HR_UAC.was) {
       HR_UAC.was = !!S.connected;
-      if (!S.connected) HR_UAC.is = null; else if (HR_UAC.asked) void hrUacBack();
+      if (!S.connected) HR_UAC.is = null; else if (HR_UAC.asked) void hrUacBack(); else void again();
       hrUacShow();
     }
   }, 500);

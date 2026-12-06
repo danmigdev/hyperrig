@@ -108,12 +108,18 @@ async function hrClockBack() {
     try { await hrClockRead(); } catch (e) { /* the next time */ } finally { reading = false; }
   };
   new MutationObserver(() => { if (drawer.classList.contains("on")) void read(); }).observe(drawer, { attributes: true, attributeFilter: ["class"] });
+  // The pedal back while the settings are open: read once the page is quiet, so that the section does not stay away.
+  const again = async () => {
+    for (let k = 0; k < 20 && S.connected && (Pedal.busy || txn || refreshing); k++) await new Promise(r => setTimeout(r, 250));
+    if (S.connected && drawer.classList.contains("on")) void read();
+  };
   setInterval(() => {
     const on = !!S.connected;
     if (on !== HR_CLOCK.was) {
       HR_CLOCK.was = on;
       if (!on && !HR_CLOCK.asked) HR_CLOCK.is = null;
       else if (on && HR_CLOCK.asked) void hrClockBack();
+      else if (on) void again();
       hrClockShow();
     }
   }, 500);

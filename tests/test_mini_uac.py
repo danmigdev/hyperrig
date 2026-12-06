@@ -49,12 +49,12 @@ class Uac(unittest.TestCase):
                                {'want': 1, 'now': 0, 'can': 1, 'kept': 0}, {'want': 1, 'now': 0, 'can': 1, 'kept': -91}, None])
 
     def test_the_rules_permit_the_wish_and_the_restart_to_this_build_only(self):
-        lines = ['HRFEAT 0', 'HRFEAT 1', 'HRFEAT go', 'HRFEAT 2', 'HRFEAT 3', 'HRFEAT GO', 'HRFEAT 1 ', 'HRFEAT go now', 'hrfeat 1']
+        lines = ['HRFEAT 0', 'HRFEAT 1', 'HRFEAT go', 'HRFEAT 2', 'HRFEAT 3', 'HRFEAT 4', 'HRFEAT GO', 'HRFEAT 1 ', 'HRFEAT go now', 'hrfeat 1']
         got = node('const i = JSON.parse(require("fs").readFileSync(0, "utf8")); require("vm").runInThisContext(i.rules); const R = globalThis.HyperRigDevRules,'
                    ' p = {version: "1", build_id: "0123456789abcdef"}; R.build(["HRID 1 1 0123456789abcdef banks=3"], p);'
                    ' console.log(JSON.stringify(i.lines.map(x => [R.rule(x, {}, p), R.rule(x, {}, null)])));',
                    {'rules': (ROOT / 'app/mini/mini-dev-rules.js').read_text(encoding='utf-8'), 'lines': lines})
-        self.assertEqual([g[0] for g in got], [True, True, True, False, False, False, False, False, None])
+        self.assertEqual([g[0] for g in got], [True, True, True, True, True, False, False, False, False, None])
         self.assertFalse(any(g[1] is True for g in got))
         self.assertIn('HRFEAT', editor.PRODUCT_ADDED)
         self.assertIn('HRFEAT', editor.CABLE)

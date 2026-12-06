@@ -45,7 +45,7 @@
     if (section.dataset.hrSettingsGroup) return section.dataset.hrSettingsGroup;
     if (has(["geq", "hpf", "limSec", "spill"])) return "sound";
     if (has(["hrMidi", "fsBtn"])) return "controls";
-    if (has(["hrUac"])) return "connections";
+    if (has(["hrUac", "hrBtStart"])) return "connections";
     if (has(["hrBook", "hrCopies"])) return "presets";
     if (has(["kbdShort", "tourBtn", "t3kSection"])) return "app";
     return "maintenance";

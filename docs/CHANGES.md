@@ -23,6 +23,10 @@ stay ([installation guide](../INSTALLATION.md#update)).
   does not use it has them for the sound: on the pedal it was measured on, a capture with a cab IR, a delay and Ambience
   left 29 KB free instead of 19 KB. For that, turning USB audio on now restarts the pedal (a few seconds), and it stays on
   through restarts until it is turned off ([manual](MANUAL.md#usb-audio)).
+- **A pedal without Bluetooth.** A pedal that is only used on the cable can start without Bluetooth, and its memory goes
+  to the sound: 34 KB on the pedal it was measured on, 16 KB more room for effects and 18 KB more free. It is turned off in
+  **Settings**, **Connections**, over the cable, and the pedal restarts; A and B held three seconds on the pedal, or the
+  same setting, bring Bluetooth back with another restart ([manual](MANUAL.md#a-pedal-without-bluetooth)).
 - **Processor speed.** The pedal's processor starts at 360 MHz, and most can run faster. In **Settings**, under
   **Maintenance**, the editor can now ask the pedal to test three faster speeds with its own sound, which takes about a
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music

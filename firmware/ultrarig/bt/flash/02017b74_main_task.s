@@ -343,6 +343,12 @@ L02017ef2:
     r0 = b[r14+11] (u)
     if (r0 != 0) goto L02017fb6
 L02017f12:
+; HyperRig MINI: a pedal whose Bluetooth is turned off for this start does not start it, as in a safe session
+; (mini/product/features.c).
+.if MINI_PRODUCT
+    call hyperrig_bluetooth_wished  ; @call.xl
+    if (r0 == 0) goto L02017fb6
+.endif
     call L0203d862
     r1 = 368
     [r14+r1<<2] = r0

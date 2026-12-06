@@ -10,7 +10,7 @@
 | A+B | The bank before |
 | B+C | The next bank |
 | B+C held one second | Tuner; a tap closes it |
-| A+B held three seconds | Bluetooth on, and for one minute a computer may unlock editing over Bluetooth (the lights pulse blue) |
+| A+B held three seconds | Bluetooth on, and for one minute a computer may unlock editing over Bluetooth (the lights pulse blue). A pedal that [started without Bluetooth](#a-pedal-without-bluetooth) restarts with it |
 | A+B held six seconds | Bluetooth off |
 | The wheel | Volume; in the editor it can be switched off |
 
@@ -238,6 +238,24 @@ take up to half a minute, and when a connection does not come at once the editor
 When the link is lost, because the pedal was turned off or went out of reach, the editor reconnects by
 itself for three minutes. The program starts the way it was connected last: over Bluetooth, even with
 the cable in for power, and over the cable when the pedal is not found over Bluetooth.
+
+### A pedal without Bluetooth
+
+Since 1.3.0 a pedal that is only used on the cable can start without Bluetooth, and the memory Bluetooth takes then goes to
+the sound. In the editor, over the cable: **Settings**, **Connections**, **Bluetooth**, **When the pedal starts**: **Off**.
+The pedal restarts, which takes a few seconds and stops the sound meanwhile, and the editor finds it again by itself.
+
+On the pedal it was measured on, that gave 34 KB: 16 KB more room for effects and 18 KB more free memory (a capture with a
+cab IR, a delay and Ambience left 47 KB free instead of 29 KB). The time a block of sound takes did not change on average;
+the longest blocks were 1 to 3% shorter.
+
+While it is off, nothing reaches the pedal over Bluetooth: not the editor or the Android app, not a Bluetooth MIDI
+controller, not music from a phone. To have it again, choose **On** in the same place, or hold A and B on the pedal for
+three seconds: the pedal restarts with Bluetooth. Devices it already knew find it again; for a new one, hold A and B for
+three seconds once more after that restart. A preset made while Bluetooth was off can need the room it had then, and lose
+an effect when Bluetooth is back.
+
+A+B held six seconds is something else: it turns the radio off at once, without a restart, and the memory stays taken.
 
 ## MIDI
 
@@ -539,6 +557,11 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   free memory on each, its block of sound took about 1% longer, and both loaded a capture with a cab IR, a delay and
   Ambience whole. That pedal went from one to the other and back with its presets kept each time. Not tried: the update
   to 1.3.0 from each firmware of 1.2.0 with the released program.
+- **A pedal without Bluetooth** was tried on one pedal at 396 MHz, over the cable, from the editor and from the console: off
+  and on again several times, with the memory and the time of a block read in each state on three presets, once each.
+  The way back on the pedal was tried by opening its minute for a new device from the console, which restarted it with
+  Bluetooth; holding A and B themselves was not tried yet. Not tried: a preset that only fits without Bluetooth, loaded
+  with Bluetooth back.
 - **Memory with HyperRig.** Beside a capture, about 94 KB are for blocks. A capture, a cab IR, a delay and one of the large
   reverbs (Hybrid, Cloud, Plate, Shimmer, Reverb 2: 41 to 55 KB) do not fit together; Ambience (5 KB) or Spring (6 KB)
   may, if the pedal has the time for them.

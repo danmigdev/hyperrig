@@ -109,9 +109,9 @@
     [/^GTR (?:-1|[0-3])$/, (m, s, p) => !!p],
     // The USB port as a sound card, step 1 (mini/product/uac.c): its trial on, and off.
     [/^UAC (?:on|off)$/, (m, s, p) => !!p],
-    // The parts that take their memory at the pedal's start (mini/product/features.c): USB audio's wish, 0 or 1, and the restart that
-    // makes it so. Nothing else of the word.
-    [/^HRFEAT [01]$/, (m, s, p) => !!p],
+    // The parts that take their memory at the pedal's start (mini/product/features.c): their wishes, a bit each (1 USB audio, 2
+    // Bluetooth), and the restart that makes them so. Nothing else of the word.
+    [/^HRFEAT [0-3]$/, (m, s, p) => !!p],
     [/^HRFEAT go$/, (m, s, p) => !!p],
     [/^HRFEAT ./, () => false],
     // The processor's speed (product-clock.js): the pedal's own test of its clock, for the seconds a step that the page asks, and the

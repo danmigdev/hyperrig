@@ -79,6 +79,8 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
     line() { const best = this.mhz, tested = this.steps.some((s, i) => i && s !== "untested");
       return `CLKSTATE mhz=${this.mhz} state=${tested ? "ok" : "untested"} why=${tested ? "test" : "none"} target=${this.mhz} hi=396 safe=0 boot=0 prev=c148618c prev_ok=1 ` +
         `ck=c1ac6168 cr=00000000 best=${best} steps=${[360, 372, 384, 396].map((m, i) => m + ":" + this.steps[i]).join(",")} crash_step=0 bud=12715 lim=154950 base=142235 eng=1`; }};
+  // The parts wished for the pedal's start (mini/product/features.c, HRFEAT): bit 1 USB audio on, bit 2 Bluetooth off.
+  pedal.features = {want: 0, now: 0, can: 3};
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
   pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
   pedal.tiles = "";                         // the stage view's rows, the editor's bytes (mini/product/own.c); "" for none
@@ -387,6 +389,14 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       return [`SNAPSAVE ok ${a[0]} preset=${pedal.current}`];
     }
     if (word === "GAIN") { if (a.length) pedal.gain = a.map(Number); return [`GAIN in=${pedal.gain[0]} out=${pedal.gain[1]} dB`]; }
+    if (word === "HRFEAT" && __IDENTITY__) {
+      const f = pedal.features;
+      // The restart: the answer, and the wishes in force when the pedal is back (the check takes the port away and brings it back).
+      if (line === "HRFEAT go") { f.now = f.want; return ["HRFEAT go"]; }
+      if (/^HRFEAT [0-9]$/.test(line) && !(+a[0] & ~f.can)) f.want = +a[0];
+      else if (line !== "HRFEAT") return [`ERR HRFEAT <bits within ${f.can}> | go`];
+      return [`HRFEAT want=${f.want} now=${f.now} can=${f.can} kept=0`];
+    }
     if ((word === "CLKSTATE" || word === "CLKTEST") && __IDENTITY__) {
       const c = pedal.clock;
       if (line === "CLKSTATE") return [c.line()];
@@ -3237,6 +3247,87 @@ def clock_speed(page, quiet, output):
     return out
 
 
+def bluetooth_start(page, quiet, output):
+    """Bluetooth left out of the pedal's start, in the settings: what the pedal says, nothing changed without a yes, the wish kept beside
+    USB audio's and the pedal restarted, and the way back. The simulated pedal answers; no pedal restarts and no Bluetooth is turned off
+    here."""
+    cdp = page.cdp
+    cdp.call('Emulation.setDeviceMetricsOverride', {'width': 1360, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False})
+    sent = lambda since: [c for c in cdp.evaluate('__pedal.sent')[since:] if c.startswith('HRFEAT ')]
+    here = lambda: len(cdp.evaluate('__pedal.sent'))
+    toast_of = lambda text: f'{TOASTS}.some(e => e.textContent.includes({json.dumps(text)}))'
+    says = lambda: cdp.evaluate('document.getElementById("hrBtStartSay").textContent')
+    button = lambda which: f'[...document.querySelectorAll("#hrBtStart [data-hrbts]")].find(b => b.dataset.hrbts === {json.dumps(which)})'
+    pressed = lambda: cdp.evaluate('([...document.querySelectorAll("#hrBtStart [data-hrbts]")].find(b => b.getAttribute("aria-pressed") === "true") || {dataset: {}}).dataset.hrbts')
+    away_and_back = 'void (async () => { await Pedal.disconnect(); onDisconnected(); await new Promise(r => setTimeout(r, 900)); await connect(); })()'
+
+    def opened():
+        page.wait(quiet, 'a quiet page')
+        if not cdp.evaluate('document.getElementById("settings").classList.contains("on")'):
+            cdp.evaluate('document.getElementById("setBtn").click()')
+        page.wait('document.getElementById("settings").classList.contains("on") && !!HR_BTS.is', 'the wishes read with the settings', 15)
+        settings_category(page, 'connections')
+        cdp.evaluate('document.getElementById("hrBtStart").scrollIntoView()')
+
+    def dialog(title):
+        page.wait(f'/{title}/i.test((document.querySelector(".mdlg h2") || {{}}).textContent || "")', title, 10)
+
+    def press(text):
+        cdp.evaluate(f'[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim().toLowerCase() === {json.dumps(text.lower())}).click()')
+
+    def restarted(since, asked, words, toast):
+        page.wait(f'__pedal.sent.slice({since}).includes("HRFEAT go") && HR_BTS.asked === {json.dumps(asked)} && !document.querySelector(".mdlg")', 'the restart asked for')
+        require(sent(since) == words, f'{asked}: {sent(since)}')
+        require('restarting' in says() and cdp.evaluate(button('on') + '.disabled && ' + button('off') + '.disabled'), 'the section during the restart')
+        cdp.evaluate(away_and_back)      # the pedal leaves and comes back
+        page.wait('S.connected && HR_BTS.asked === "" && ' + quiet, 'connected again', 60)
+        page.wait(toast_of(toast), toast, 20)
+        if not cdp.evaluate('document.getElementById("settings").classList.contains("on")'):
+            opened()
+
+    out = {}
+    # USB audio is wished on this pedal, so that its bit is seen to stay.
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); __pedal.features = {want: 1, now: 1, can: 3}; HR_BTS.is = null')
+    opened()
+    require(cdp.evaluate('!!document.getElementById("hrBtStart").getClientRects().length'), 'the section is not shown')
+    out['as_it_comes'] = says()
+    require(out['as_it_comes'].startswith('On.') and pressed() == 'on', f'a pedal with Bluetooth: {out["as_it_comes"]} {pressed()}')
+    cdp.screenshot(output / 'bluetooth-start-on.png')
+    n = here()
+    cdp.evaluate(button('off') + '.click()')
+    dialog('Start the pedal without Bluetooth')
+    cdp.screenshot(output / 'bluetooth-start-question.png')
+    press('Cancel')
+    page.wait('!document.querySelector(".mdlg")', 'the question closed')
+    require(not sent(n), f'changed without a yes: {sent(n)}')
+    cdp.evaluate(button('off') + '.click()')
+    dialog('Start the pedal without Bluetooth')
+    press('Turn off and restart')
+    restarted(n, 'off', ['HRFEAT 3', 'HRFEAT go'], 'started without Bluetooth')
+    out['off'] = says()
+    require(out['off'].startswith('Off since') and 'hold A and B' in out['off'] and pressed() == 'off', f'a pedal without Bluetooth: {out["off"]} {pressed()}')
+    cdp.screenshot(output / 'bluetooth-start-off.png')
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove())')
+    n = here()
+    cdp.evaluate(button('on') + '.click()')
+    dialog('Start the pedal with Bluetooth again')
+    press('Turn on and restart')
+    restarted(n, 'on', ['HRFEAT 1', 'HRFEAT go'], 'started with Bluetooth again')
+    out['on'] = says()
+    require(out['on'].startswith('On.') and pressed() == 'on', f'Bluetooth again: {out["on"]} {pressed()}')
+    # A pedal that was brought back by its own switches says so, and a firmware that does not know the bit shows nothing.
+    cdp.evaluate('__pedal.features = {want: 0, now: 2, can: 3}; void hrBtsRead()')
+    page.wait('HR_BTS.is && HR_BTS.is.now === 2 && ' + quiet, 'off now, on at the next start')
+    out['next'] = says()
+    require(out['next'].startswith('Off now'), f'off now and wished on: {out["next"]}')
+    cdp.evaluate('__pedal.features = {want: 0, now: 0, can: 1}; void hrBtsRead()')
+    page.wait('document.getElementById("hrBtStart").hidden && ' + quiet, 'hidden for a firmware without the bit')
+    cdp.evaluate(TOASTS + '.forEach(e => e.remove()); __pedal.features = {want: 0, now: 0, can: 3}; document.getElementById("setX").click()')
+    page.wait('!document.getElementById("settings").classList.contains("on")', 'the settings closed')
+    cdp.call('Emulation.clearDeviceMetricsOverride')
+    return out
+
+
 def settings_navigation(page, quiet, output):
     """Categories preserve controls and live changes, including late desktop sections and narrow layouts."""
     cdp = page.cdp
@@ -3244,15 +3335,17 @@ def settings_navigation(page, quiet, output):
         return {'available': False}
     page.wait(quiet, 'a quiet page')
     cdp.evaluate(TOASTS + '.forEach(e => e.remove()); document.getElementById("setBtn").click()')
-    page.wait('!!hrMidi.is && ' + quiet, 'the settings read')
+    page.wait('!!hrMidi.is && !!HR_BTS.is && ' + quiet, 'the settings read')
     settings_category(page, 'connections')
-    cdp.evaluate('HR_UAC.is = null; hrUacShow()')
+    # A pedal whose firmware has neither USB audio nor the choice of its Bluetooth start: nothing to show here, and that is said.
+    cdp.evaluate('HR_UAC.is = null; hrUacShow(); HR_BTS.is = null; hrBtsShow()')
     page.wait('!document.querySelector(".hrsettings-empty").hidden', 'unsupported connection settings explained')
     require(not cdp.evaluate('!!document.getElementById("hrUac").getClientRects().length'), 'unsupported USB audio shown')
+    require(not cdp.evaluate('!!document.getElementById("hrBtStart").getClientRects().length'), 'an unsupported Bluetooth choice shown')
     # The simulated pedal has no UAC transport: exercise its supported UI with a parsed protocol response, without sending a command.
-    cdp.evaluate('HR_UAC.is = hrUacParse(["UAC 0 0 0 0 0 0 0 0 0 0"]); hrUacShow()')
-    page.wait('document.querySelector(".hrsettings-empty").hidden', 'supported connection settings shown')
-    groups = {'sound': ['geq', 'hpf', 'spill'], 'controls': ['fsBtn', 'hrMidi'], 'connections': ['hrUac'],
+    cdp.evaluate('HR_UAC.is = hrUacParse(["UAC 0 0 0 0 0 0 0 0 0 0"]); hrUacShow(); void hrBtsRead()')
+    page.wait('document.querySelector(".hrsettings-empty").hidden && !!HR_BTS.is && ' + quiet, 'supported connection settings shown')
+    groups = {'sound': ['geq', 'hpf', 'spill'], 'controls': ['fsBtn', 'hrMidi'], 'connections': ['hrUac', 'hrBtStart'],
               'presets': ['hrBook', 'hrCopies'], 'app': ['kbdShort', 'tourBtn'], 'maintenance': ['audioBtn', 'reportBtn']}
     cdp.evaluate('window.__settingsBefore = gdLinesG().join("\\n"); window.__settingsControls = [...document.querySelectorAll("#settings input, #settings select")];')
     sent = cdp.evaluate('__pedal.sent.length')
@@ -3791,6 +3884,7 @@ def part_settings(page, steps, product, output):
         steps['controls'] = controls(page, quiet, output)
         steps['midi'] = midi(page, quiet, output)
         steps['clock_speed'] = clock_speed(page, quiet, output)
+        steps['bluetooth_start'] = bluetooth_start(page, quiet, output)
         steps['meter_disconnect'] = meter_disconnect(page, quiet, output)
 
 

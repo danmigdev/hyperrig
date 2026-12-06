@@ -40,6 +40,7 @@ void hyperrig_ramp_turn(uint32_t now);
 void hyperrig_profile_turn(void);
 uint32_t hyperrig_profile_cost(void);
 void hyperrig_uac_turn(uint32_t now);
+void hyperrig_features_turn(void);                        /* features.c: Bluetooth asked for again on the pedal */
 int hyperrig_uac_console(const char *rest);
 uint32_t hyperrig_uac_cost(void);
 uint32_t hyperrig_extra_cost(void);
@@ -237,6 +238,7 @@ void hyperrig_panel_turn(uint32_t now)
     hyperrig_ramp_turn(now);
     hyperrig_profile_turn();
     hyperrig_uac_turn(now);
+    hyperrig_features_turn();
     hyperrig_air_turn(now);
     hyperrig_ble_midi_turn();
     hyperrig_parametric_turn();
