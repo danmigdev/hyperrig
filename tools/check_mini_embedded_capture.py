@@ -38,14 +38,21 @@ EXPECTED = 118664 + 8 + 16
 REFUSED = 16
 
 
-def expected_am(elf):
+PERIOD = 'hr_capture_period'
+
+
+def expected_am(elf, original_rings=False):
     """Reference arena size of this build's kernel on the original embedded A2 model."""
     table = ELFFile(elf).get_section_by_name('.symtab')
     def defined(name):
         return any(isinstance(s['st_shndx'], int) for s in table.get_symbol_by_name(name) or ())
     # These are the golden sizes from byte-exact PCM and convolution history comparisons.
-    if defined('hr_capture_period') and defined('hr_capture_chunks'):
-        return 99216
+    if defined(PERIOD) and defined('hr_capture_chunks'):
+        # The kernel that works in tiles (firmware/ultrarig/bt/ring.c). With tiles shorter than a block of 64 frames its inner rings
+        # are shorter than the original's wherever a shorter period keeps the counter's place. With tiles of a whole block (1.3.0)
+        # hr_capture_period gives every ring the original's period, the delay and 64, and the arena is that of the kernel below,
+        # which keeps the original's rings too. Which of the two this build is, its own hr_capture_period says (original_rings).
+        return 101024 if original_rings else 99216
     if defined('hr_capture_join_taps') and defined('hr_capture_copy_words'):
         return 101024
     return EXPECTED
@@ -74,13 +81,28 @@ def probe(app, ram_load, ram_size, where):
     return answer, source, length, cpu.steps
 
 
+def original_rings(app, ram_load, ram_size, at, delays=range(1, 1025)):
+    """Whether the build's hr_capture_period gives an inner ring the original's period, the delay and 64, for every delay asked."""
+    cpu = sim.CPU()
+    cpu.mem.write(BASE, app)
+    cpu.mem.write(RAM, app[ram_load - BASE:ram_load - BASE + ram_size])
+    for delay in delays:
+        period, _ = cpu.call(at, [delay, 1, 0], limit=200_000)
+        if period != delay + 64:
+            return False
+    return True
+
+
 def check(build):
     manifest = json.loads((build / 'build-manifest.json').read_bytes())
+    app, layout = harness_as_loaded(build, manifest, (build / 'app.bin').read_bytes())
+    ram_load, ram_size = int(layout['ram_image_load'], 16), layout['ram_image_size']
     with (build / 'link/app.elf').open('rb') as elf:
         where = symbols(elf, (PROBE, SOURCE))
-        expected = expected_am(elf)
-    app, layout = harness_as_loaded(build, manifest, (build / 'app.bin').read_bytes())
-    answer, source, length, steps = probe(app, int(layout['ram_image_load'], 16), layout['ram_image_size'], where)
+        period = [s['st_value'] for s in ELFFile(elf).get_section_by_name('.symtab').get_symbol_by_name(PERIOD) or ()
+                  if isinstance(s['st_shndx'], int)]
+        expected = expected_am(elf, len(period) == 1 and original_rings(app, ram_load, ram_size, period[0]))
+    answer, source, length, steps = probe(app, ram_load, ram_size, where)
     return {'build': build.as_posix(), 'area_sha256': manifest['area_sha256'], 'capture_at': f'0x{source:08x}',
             'capture_bytes': length, 'am': answer, 'expected_am': expected,
             'accepted': answer == expected, 'instructions': steps}

@@ -45,6 +45,7 @@ import check_mini_scenes as scenes  # noqa: E402
 STATE, LEFT, RIGHT = 'L01c26890', 'L01c224a8', 'L01c22ca8'
 S_FUNCTIONS, S_PRESENT, S_CONFIGURED, S_WRITER, S_TWO = 3376, 1, 3, 540, 580
 BUF, DEVICE, REQUEST = 0x01CF0000, 0x01CF1000, 0x01CF1100
+HEAP = 0x01CF4000                                 # where the stood-in heap gives USB audio its memory
 EP3_COUNT, CON0 = 0x11814, 0x11800
 BLOCK, PEDAL, TICK, CYCLES = 128, 48077, 6, 2.1
 
@@ -52,8 +53,12 @@ BLOCK, PEDAL, TICK, CYCLES = 128, 48077, 6, 2.1
 class Mic:
     """A product build with the controller stood in for."""
 
-    def __init__(self, build, second=512):
+    def __init__(self, build, second=512, memory=True, wished=False):
+        """Since 1.3.0 USB audio takes its memory at the pedal's start, and only when it is turned on for that start
+        (mini/product/features.c). The pedal of a part has it, and is off as its own switch leaves it; memory=False is a pedal
+        that was started without, and wished=True one as the start leaves it, with the port wished for."""
         self.p = p = scenes.Pedal(build)
+        self.given, self.no_heap = [], False               # what was asked of the heap; whether it has nothing to give
         self.hooks, self.resets, self.phases, self.data, self.configs, self.writes, self.handlers = {}, [], [], [], [], [], {}
         self.packets, self.restarts, self.cdc, self.index, self.taddr = [], 0, 0, None, None
         self.txcsr, self.iso = {}, []                  # the TXCSR of each endpoint; whether each packet went isochronous
@@ -78,10 +83,20 @@ class Mic:
             'link_and_print_link_pause': lambda a: 0,
             'link_and_print_link_resume': self.restart,
             'phase3_p4_cdc_ready': lambda a: self.cdc,
+            'L0203c15c': lambda a: self.given.append(a[0]) or (0 if self.no_heap else HEAP),
         }
         for name, f in own.items():
             p.at[p.where[name]] = f
         self.state = p.where[STATE]
+        if memory:
+            self.start()
+            if not wished:
+                p.say('UAC off')
+
+    def start(self):
+        """The pedal's start with USB audio turned on for it: what hyperrig_uac_memory answers."""
+        self.p.run('hyperrig_uac_memory')
+        return self.p.cpu.R[0]
 
     def config(self, a):
         """An endpoint set up: its buffer. The playback's isochronous OUT endpoint takes packets into two places of its buffer in turn,
@@ -426,8 +441,29 @@ def recording_too(build, row):
 
 def link(build, row):
     """The trial, the descriptors, the requests, the packets, stopped and the room, on one pedal; where the other parts' rows go."""
+    # Since 1.3.0: the memory at the pedal's start, and only for a start with USB audio turned on.
+    bare = Mic(build, memory=False)
+    row('a pedal started without USB audio says so (4), nothing streaming, nothing playing', bare.answer() == [4] + [0] * 9, bare.answer())
+    plain = bare.functions()
+    row('and its device has the serial port alone', plain[1:] == [0] * 7, plain)
+    bare.answer('UAC on')
+    for t in range(1, 25):
+        bare.p.run('hyperrig_uac_turn', 10 * t)
+    after = (bare.restarts, bare.answer(), bare.functions()[1:], bare.given)
+    row('UAC on changes nothing there: no restart of the link, nothing offered, no memory asked for',
+        after == (0, [4] + [0] * 9, [0] * 7, []), after)
+    bare.no_heap = True
+    refused = (bare.start(), bare.answer())
+    row('a start that finds no memory for it goes on without: 0, and still 4', refused == (0, [4] + [0] * 9), refused)
+    wished = Mic(build, wished=True)
+    row('a start with USB audio turned on takes its memory once, in one piece of about 10 KB',
+        len(wished.given) == 1 and 10000 <= wished.given[0] <= 11000 and wished.start() == 1 and len(wished.given) == 1, wished.given)
+    listed = wished.functions()
+    row('and the microphone is offered as the device starts, without a trial: UAC says waiting (1)',
+        listed[1] == wished.p.where['hyperrig_uac_describe'] and listed[2:] == [0] * 6 and wished.answer() == [1] + [0] * 9 and wished.restarts == 0,
+        (listed, wished.answer(), wished.restarts))
     m = Mic(build)
-    row('UAC says off at first, nothing streaming, nothing playing', m.answer() == [0] * 10, m.answer())
+    row('UAC says off after its own Off, nothing streaming, nothing playing', m.answer() == [0] * 10, m.answer())
     plain = m.functions()
     row('off, the device has the serial port alone: nothing of the microphone in the list', plain[1:] == [0] * 7, plain)
 
