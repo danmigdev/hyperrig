@@ -130,7 +130,7 @@ class Release(unittest.TestCase):
         return {'README.txt': b'r', 'editor/bundle.json': json.dumps(meta).encode(),
                 **{f'editor/{n}': v for n, v in files.items()}, **(changed or {}), **(more or {})}
 
-    def made(self, extra=None, image=b'image', carried=b'image', editor=None):
+    def made(self, extra=None, image=b'image', carried=b'image', editor=None, guide=None):
         out = self.out / 'release'
         out.mkdir()
         inside = 'HyperRig/resources/app/installer/firmware/'
@@ -139,7 +139,10 @@ class Release(unittest.TestCase):
         release.archive(out / 'HyperRig-0.2.0-Windows-x64.zip', program)
         release.archive(out / 'HyperRig-0.2.0-firmware.zip', {'firmware/hyperrig-mini.app-area.bin': image, 'loader/stage-package.bin': b'loader', 'licenses/NOTICE.md': b'n'})
         release.archive(out / 'HyperRig-0.2.0-editor.zip', editor or self.editor())
+        if guide:                                            # (the files of its archive, what the record says of it), as guide_files gives them
+            release.archive(out / 'HyperRig-0.2.0-guide.zip', guide[0])
         about = {'version': '0.2.0', 'commit': 'c' * 40, 'firmware': {}, 'area_sha256': release.sha(b'image'), 'loader_package_sha256': release.sha(b'loader'),
+                 **({'guide': guide[1]} if guide and guide[1] else {}),
                  'artifacts': {p.name: {'sha256': release.sha(p.read_bytes()), 'bytes': p.stat().st_size} for p in out.glob('*.zip')}}
         (out / 'provenance.json').write_text(json.dumps(about), encoding='ascii')
         (out / 'SHA256SUMS').write_text(''.join(f'{release.sha(p.read_bytes())}  {p.name}\n' for p in sorted(out.iterdir())), encoding='ascii')
@@ -293,6 +296,159 @@ class Release(unittest.TestCase):
         del meta['files']['editor/NOTICE.md']
         notices['editor/bundle.json'] = json.dumps(meta).encode()
         refused("notices are missing", notices)
+
+    # -- the guide of a release: HyperRig-X.Y.Z-guide.zip ------------------------------------------------------------------
+    def guide(self, page='The way in.\n', edition='For HyperRig 0.2.0', more=None, record=None, without=()):
+        """A guide's archive and its record as guide_files makes them, of a small guide made here: one page, a style and a script."""
+        from tools import build_guide_site as site
+        holder = tempfile.TemporaryDirectory(dir=self.out)
+        self.addCleanup(holder.cleanup)
+        source = Path(holder.name)
+        (source / 'assets').mkdir()
+        (source / 'nav.json').write_text(json.dumps({'title': 'Guide', 'edition': edition, 'sections': [{'title': 'Start', 'pages': ['index']}]}), encoding='utf-8')
+        (source / 'index.md').write_text('# The guide\n\n' + page, encoding='utf-8')
+        (source / 'assets/site.css').write_text('body { margin: 0; }\n', encoding='utf-8')
+        (source / 'assets/site.js').write_text('document.documentElement.className = "js";\n', encoding='utf-8')
+        files = {**site.render(source)[0], **(more or {})}
+        listed = site.manifest(files)
+        said = {'file': 'HyperRig-0.2.0-guide.zip', 'edition': edition, 'pages': 1, 'files': len(files), 'site_sha256': release.sha(listed), **(record or {})}
+        whole = {**files, site.MARKER: listed, 'README.txt': b'r', 'licenses/NOTICE.md': b'n', 'licenses/LICENSE.md': b'l'}
+        return {n: d for n, d in whole.items() if n not in without}, said
+
+    def again(self, **more):
+        for p in self.out.glob('release/*'):
+            p.unlink()
+        if (self.out / 'release').exists():
+            (self.out / 'release').rmdir()
+        return self.made(**more)
+
+    def test_the_guide_of_a_release_is_verified(self):
+        out = self.made(guide=self.guide())
+        done = release.verify(out)
+        self.assertEqual(done['result'], 'pass')
+        name = 'HyperRig-0.2.0-guide.zip'
+        self.assertEqual(done['artifacts'][name]['sha256'], release.sha((out / name).read_bytes()))
+        self.assertIn(f'{release.sha((out / name).read_bytes())}  {name}\n', (out / 'SHA256SUMS').read_text(encoding='ascii'))
+        self.assertIn(name, release.attached(out))
+        # a release from before the guide is verified as it was
+        self.assertEqual(release.verify(self.again())['result'], 'pass')
+
+    def test_a_guide_that_is_not_the_one_of_the_record_is_refused(self):
+        files, said = self.guide()
+
+        def refused(message, guide):
+            with self.assertRaisesRegex(ValueError, message):
+                release.verify(self.again(guide=guide))
+        refused('a guide that the record does not have', (files, None))
+        refused('not its site', ({**files, 'index.html': files['index.html'] + b'<p>more</p>'}, said))
+        refused('not its site', ({**files, 'more.html': b'<!doctype html>'}, said))
+        refused('not its site', (files, {**said, 'site_sha256': '0' * 64}))
+        refused("not the guide's", self.guide(more={'tool.exe': b'MZ'}))
+        refused("not the guide's", self.guide(more={'pedal-backup.bin': b'x'}))
+        refused('links that do not hold', self.guide(more={'more.html': b'<!doctype html><a href="gone.html">x</a>'}))
+        refused('links that do not hold', self.guide(more={'more.html': b'<!doctype html><script src="https://cdn.example.com/x.js"></script>'}))
+        refused('links that do not hold', self.guide(more={'assets/more.js': b'fetch("https://example.com/collect");'}))
+        refused('another version', self.guide(edition='For HyperRig 0.3.0'))
+        refused('another version', self.guide(edition='For HyperRig 0.2.0, which is in development'))      # a release does not say so
+        refused('another version', self.guide(record={'edition': 'For HyperRig 0.2.0 '}))                  # not what its pages say
+        refused('notice is missing', self.guide(without=('licenses/NOTICE.md',)))
+        refused('a guide that the record does not have', (files, {**said, 'file': 'HyperRig-0.2.1-guide.zip'}))
+        with self.assertRaisesRegex(ValueError, 'the record does not have'):                               # the record names a guide that is not attached
+            out = self.again()
+            about = json.loads((out / 'provenance.json').read_bytes())
+            (out / 'provenance.json').write_text(json.dumps({**about, 'guide': said}), encoding='ascii')
+            (out / 'SHA256SUMS').write_text(''.join(f'{release.sha(p.read_bytes())}  {p.name}\n' for p in sorted(out.iterdir()) if p.name != 'SHA256SUMS'), encoding='ascii')
+            release.verify(out)
+
+    def test_the_guide_says_which_version_it_is_for(self):
+        for edition, version, ok in (('For HyperRig 1.3.0, which is in development', '1.3.0-dev.6', True), ('For HyperRig 1.3.0, which is in development', '1.3.0-beta.1', True),
+                                     ('For HyperRig 1.3.0', '1.3.0', True), ('For HyperRig 1.3.0, which is in development', '1.3.0', False),
+                                     ('For HyperRig 1.3.0', '1.3.0-dev.6', False), ('For HyperRig 1.3.0', '1.4.0', False), ('', '1.3.0', False)):
+            self.assertEqual(release.guide_edition(edition, version), ok, (edition, version))
+
+    def test_the_guide_of_the_repository_is_what_a_release_carries(self):
+        from tools import build_guide_site as site
+        version = (ROOT / 'firmware/ultrarig/mini/product/VERSION').read_text(encoding='ascii').strip()
+        files, said = release.guide_files(version, 'c' * 40)
+        self.assertEqual(said['file'], f'HyperRig-{version}-guide.zip')
+        self.assertEqual((said['pages'], said['files']), (len([n for n in files if n.endswith('.html')]), len(files) - 4))
+        self.assertIn(f"For HyperRig {version.split('-')[0]}", said['edition'])
+        self.assertEqual(files['README.txt'].count(b'\n'), files['README.txt'].count(b'\r\n'))            # as the other archives' are, for Notepad
+        self.assertIn(b'open index.html', files['README.txt'])
+        self.assertEqual(files['licenses/NOTICE.md'], (ROOT / 'release/NOTICE.md').read_bytes())
+        self.assertEqual(files['licenses/LICENSE.md'], (ROOT / release.LICENSES['LICENSE.md']).read_bytes())
+        site_files = {n: d for n, d in files.items() if n not in (site.MARKER, 'README.txt') and not n.startswith('licenses/')}
+        self.assertEqual(site_files, site.render()[0])                                                    # the site, and nothing else of it
+        self.assertEqual(files[site.MARKER], site.manifest(site_files))
+        for name in ('one.zip', 'again.zip'):
+            release.archive(self.out / name, release.guide_files(version, 'c' * 40)[0])
+        self.assertEqual((self.out / 'one.zip').read_bytes(), (self.out / 'again.zip').read_bytes())      # the same when it is made again
+        with zipfile.ZipFile(self.out / 'one.zip') as g:
+            self.assertIn('index.html', g.namelist())                                                     # at the top: extract, and open it
+            release.guide_archive(g, {'version': version, 'guide': said})
+            with self.assertRaisesRegex(ValueError, 'another version'):
+                release.guide_archive(g, {'version': '0.1.0', 'guide': said})
+        with self.assertRaisesRegex(ValueError, 'the guide is not for 0.1.0'):
+            release.guide_files('0.1.0', 'c' * 40)
+
+    def test_the_notes_name_the_guide(self):
+        with mock.patch.object(release, 'changes', return_value='- new'), mock.patch.object(release, 'android_release', return_value=None):
+            text = release.notes({'version': '9.9.9', 'firmware': {'build_id': '0' * 16}, 'commit': '0' * 40})
+        self.assertIn('- `HyperRig-9.9.9-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n', text)
+        self.assertIn('The [guide](https://danmigdev.github.io/hyperrig/) goes through all of it', text)
+        self.assertEqual(release.GUIDE_PAGES, 'https://danmigdev.github.io/hyperrig/')
+        self.assertNotRegex(text, r'\]\((?!https://)')
+
+    def test_finish_adds_the_guide_to_the_files_of_a_release(self):
+        """finish with what it does not make here put in its place (the commit, the program that the desktop builder makes): the
+        firmware, program and editor archives as before, and the guide beside them, in the record, the checksums and the notes."""
+        version = (ROOT / 'firmware/ultrarig/mini/product/VERSION').read_text(encoding='ascii').strip()
+        parts, image, loader = self.out / 'parts', b'image of the firmware', b'loader'
+        for folder in ('firmware', 'loader', 'editor/editor/web'):
+            (parts / folder).mkdir(parents=True)
+        (parts / 'firmware/hyperrig-mini.app-area.bin').write_bytes(image)
+        (parts / 'firmware/build-manifest.json').write_text(json.dumps({'area_sha256': release.sha(image), 'product': {'build_id': 'b' * 16}}), encoding='ascii')
+        (parts / 'loader/stage-package.bin').write_bytes(loader)
+        (parts / 'loader/report.json').write_bytes(b'{}')
+        inner = {**{f'editor/web/{n}': v for n, v in self.PAGES.items()}, **{f'editor/{n}': b'n' for n in ('NOTICE.md', 'LICENSE.md', 'THIRD_PARTY_LICENSES.md')}}
+        for name, data in inner.items():
+            (parts / 'editor' / name).write_bytes(data)
+        (parts / 'editor/bundle.json').write_text(json.dumps({'kind': 'k', 'area': {'area_sha256': release.sha(image), 'product': {'version': version}},
+                                                              'files': {n: release.sha(v) for n, v in inner.items()}}), encoding='ascii')
+        (parts / 'parts.json').write_text(json.dumps({'version': version, 'commit': 'c' * 40, 'firmware': {'build_id': 'b' * 16}, 'area_sha256': release.sha(image),
+                                                      'loader_package_sha256': release.sha(loader), 'one_firmware': True}), encoding='ascii')
+
+        def program(name, *argv):                            # tools/build_desktop_editor.py: the program's folder, with the firmware and the editor in it
+            self.assertEqual(name, 'build_desktop_editor')
+            folder = ROOT / argv[argv.index('--output') + 1] / 'HyperRig'
+            for path, data in {'resources/app/installer/firmware/image.bin': image, 'resources/app/installer/firmware/stage-package.bin': loader, 'licenses/NOTICE.md': b'n',
+                               'HyperRig.exe': b'MZ', **{f'resources/app/editor/web/{n}': v for n, v in self.PAGES.items()}}.items():
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                (folder / path).write_bytes(data)
+
+        out = self.out / 'finished'
+        with mock.patch.object(release, 'source', return_value='c' * 40), mock.patch.object(release, 'tool', side_effect=program), \
+                mock.patch.object(release, 'changes', return_value='- new'):
+            done = release.finish(version, parts.relative_to(ROOT), out.relative_to(ROOT))
+        names = [f'HyperRig-{version}-{kind}.zip' for kind in ('Windows-x64', 'editor', 'firmware', 'guide')]
+        self.assertEqual(release.attached(out), [*names, 'provenance.json'])
+        self.assertEqual((done['result'], sorted(done['artifacts'])), ('pass', names))
+        about, sums = json.loads((out / 'provenance.json').read_bytes()), (out / 'SHA256SUMS').read_text(encoding='ascii')
+        guide = out / names[3]
+        self.assertEqual(about['guide']['file'], names[3])
+        self.assertEqual(about['artifacts'][names[3]], {'sha256': release.sha(guide.read_bytes()), 'bytes': guide.stat().st_size})
+        self.assertIn(f'{release.sha(guide.read_bytes())}  {names[3]}\n', sums)
+        self.assertIn(f'- `{names[3]}`: the guide', (out / 'NOTES.md').read_text(encoding='utf-8'))
+        with zipfile.ZipFile(guide) as g:
+            self.assertEqual(release.sha(g.read('guide-site.json')), about['guide']['site_sha256'])
+            self.assertIn(b'Commit ' + b'c' * 40, g.read('README.txt'))
+        with zipfile.ZipFile(out / names[0]) as z, zipfile.ZipFile(out / names[2]) as f:                  # the others, as they were
+            self.assertEqual(z.read('HyperRig/resources/app/installer/firmware/image.bin'), image)
+            self.assertEqual(f.read('firmware/hyperrig-mini.app-area.bin'), image)
+            self.assertNotIn('guide', ' '.join(z.namelist() + f.namelist()))
+        guide.unlink()                                       # a release whose record names a guide is not whole without it
+        with self.assertRaises(ValueError):
+            release.verify(out.relative_to(ROOT))
 
     def test_the_notice_names_the_licences_of_the_firmware_archive(self):
         notice = (ROOT / 'release/NOTICE.md').read_text(encoding='utf-8')

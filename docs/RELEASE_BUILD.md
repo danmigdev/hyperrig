@@ -24,6 +24,7 @@ version that is not the one in
 | `HyperRig-X.Y.Z-Windows-x64.zip` | The program: the editor, the installer, and in it the firmwares and the loader |
 | `HyperRig-X.Y.Z-firmware.zip` | The firmwares and the loader by themselves, with their records and licences |
 | `HyperRig-X.Y.Z-editor.zip` | The editor's checked bundle (`editor/`, with `bundle.json`), byte for byte the editor in the program: what `tools/build_android_editor.py --bundle` takes |
+| `HyperRig-X.Y.Z-guide.zip` | The guide's site, made of `docs/guide`: plain pages that open from `index.html` without a network ([the guide](#the-guide)) |
 | `HyperRig-X.Y.Z-Android.apk` | The Android app of the same version, signed; added to the draft after the workflow |
 | `provenance.json` | The commit, the inputs, the checksums of the firmware, the loader and the archives |
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
@@ -252,6 +253,52 @@ a run after another of the same commit, such as the draft after a check run, doe
 `check_mini_boot.py` needs M-VAVE's packages and runs here only. With **Attach the files to a draft release** they are also put into a draft, only when every check held, which
 only those who may write to the repository see; a person looks at it and publishes it. A release
 or a draft of the same version that is there already is not touched.
+
+## The guide
+
+The guide is a site of plain pages, made of the Markdown pages in [`docs/guide`](guide) by
+[`tools/build_guide_site.py`](../tools/build_guide_site.py), with Python's standard library alone:
+
+```
+python -B tools/build_guide_site.py                  # docs/guide into build/guide-site; it starts at build/guide-site/index.html
+python -B tools/build_guide_site.py --placeholders   # the pictures that are still to be made
+python -B tools/build_guide_site.py --check build/guide-site
+```
+
+The same sources give the same bytes. After the pages are made, every link, anchor and picture is looked up, and an
+address outside the site that is not the project's own on GitHub is refused: the build then fails and writes nothing.
+The guide's pages link only to each other and to the project on GitHub; the other documents may link to the guide.
+
+**In a release.** `finish` adds `HyperRig-X.Y.Z-guide.zip`: that site with the list of its files (`guide-site.json`),
+a word on how to open it and the notice. It reads nothing of the firmware, the program or the editor for it. The
+archive is in `provenance.json` (`guide`: its edition, the number of its pages and files, the SHA-256 of its list)
+and in `SHA256SUMS`, and the notes name it. `verify` holds that the archive is that site whole, with every file of
+its list and no other, that its links still hold, and that it is this version's. A folder of an older release,
+which has no guide, is verified as before.
+
+**Which version it is for.** [`docs/guide/nav.json`](guide/nav.json) says it twice, for the navigation (`edition`) and for
+the bar at the top of every page (`edition_short`): `For HyperRig 1.3.0, which is in development` while
+`firmware/ultrarig/mini/product/VERSION` is a development version, and without `in development` for the release
+itself. A test holds the two together, and `finish` refuses a guide that says another version, or that says of a
+release that it is in development: when `VERSION` becomes the release's, the two lines of `nav.json` change with it.
+
+**Its pictures** are of the editor with a simulated pedal, and every caption says so. They are made again from the
+release's program and put into `docs/guide/images` after a look, with the record of what they were made from
+(`pictures.json`); the installer's are those of the installer's check:
+
+```
+python -B tools/make_guide_pictures.py --bundle build/release-parts/editor --program build/program --installer build/CHECK-03 --output build/guide-pictures
+```
+
+**On the web.** The workflow [Publish the guide](../.github/workflows/guide.yml) builds the site with the same script and
+puts it on GitHub Pages, at <https://danmigdev.github.io/hyperrig/>: when a release is published, from that release's
+tag, and by hand. A pre-release does not replace the published guide. It uses GitHub's own actions for Pages and
+nothing else; the job that builds may only read, and the job that publishes may write to Pages and nowhere else. It
+was written and read as YAML, and its triggers, permissions and steps are held by a test; it was not run. Two things
+are set on GitHub, once, by a person: **Settings > Pages > Source: GitHub Actions**, and in **Settings >
+Environments > github-pages** the release tags (`v*`) among the branches and tags that may deploy, since that
+environment lets only the default branch deploy at first. The three actions of Pages are named by their major
+version in the workflow; pin each to its commit, as the others are, before the first run.
 
 ## The Android app of a release
 

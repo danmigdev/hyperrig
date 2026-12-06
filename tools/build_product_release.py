@@ -29,6 +29,7 @@ commit their lock pins. --no-firmware leaves out what only parts takes (the SDK'
     HyperRig-X.Y.Z-Windows-x64.zip   the program: editor, installer, firmware and loader in it, with HyperRig's platform on Patchstorage
     HyperRig-X.Y.Z-firmware.zip      the firmware and the loader by themselves, with their records and licences
     HyperRig-X.Y.Z-editor.zip        the editor's checked bundle, the one in the program: what tools/build_android_editor.py takes
+    HyperRig-X.Y.Z-guide.zip         the guide (docs/guide), as tools/build_guide_site.py makes its site: read from index.html, offline
     provenance.json, SHA256SUMS, NOTES.md
 draft puts them into a draft release of GitHub, which nobody sees until a person publishes it, and runs only in the workflow.
 android adds the signed Android app of the same version to a folder of those files (HyperRig-X.Y.Z-Android.apk), after checking
@@ -363,6 +364,57 @@ Firmware build {build}, commit {commit}.
 '''
 
 
+GUIDE_README = '''HyperRig {version}: the guide, to read without a network.
+
+Extract the whole archive and open index.html in a browser. The pages are plain files: they load nothing
+from elsewhere. Their pictures show the program with a simulated pedal.
+
+index.html, the other pages, assets/, images/   the guide
+guide-site.json                                 its files and their SHA-256
+licenses/                                       the notice and the licence; noncommercial use only
+
+Commit {commit}.
+'''
+GUIDE_PAGES = 'https://danmigdev.github.io/hyperrig/'          # where the guide of the newest release is read on the web
+GUIDE_OWN = ('.html', '.css', '.js', '.png', '.gif')            # what a file of the guide's site is
+
+
+def guide_edition(edition, version):
+    """Whether the guide's first line (docs/guide/nav.json, "edition") is this version's: it names 1.3.0 for 1.3.0 and for
+    1.3.0-dev.6, and says that it is in development only of a version that is not a release yet."""
+    return f"HyperRig {version.split('-')[0]}" in edition and ('in development' in edition) == ('-' in version)
+
+
+def guide_files(version, commit):
+    """The guide as the files of its archive, and what the record says of it: the site that tools/build_guide_site.py makes of
+    docs/guide, every link of it looked up, with the list of its files as a written site has it, a word on how to open it, and
+    the notice. Nothing of the firmware, the program or the editor is read for it."""
+    from tools import build_guide_site as site
+    files, made = site.render()
+    problems = site.check(files)
+    require(not problems, 'the guide has links that do not hold: ' + '; '.join(problems[:5]))
+    edition = json.loads((site.SOURCE / 'nav.json').read_bytes()).get('edition', '')
+    require(guide_edition(edition, version), f'the guide is not for {version}: docs/guide/nav.json says {edition!r}')
+    listed = site.manifest(files)
+    record = {'file': f'HyperRig-{version}-guide.zip', 'edition': edition, 'pages': made['pages'], 'files': len(files), 'site_sha256': sha(listed)}
+    return {**files, site.MARKER: listed, 'README.txt': GUIDE_README.format(version=version, commit=commit).replace('\n', '\r\n').encode(),
+            **{f'licenses/{n}': (ROOT / LICENSES[n]).read_bytes() for n in ('NOTICE.md', 'LICENSE.md')}}, record
+
+
+def guide_archive(g, about):
+    """The guide's archive: its site whole (every file of its list, and only those, with their SHA-256), the one the record
+    names, every link of it looked up again, for this version, with the notice beside it."""
+    from tools import build_guide_site as site
+    record, names = about['guide'], g.namelist()
+    files = {n: g.read(n) for n in names if n not in (site.MARKER, 'README.txt') and not n.startswith('licenses/')}
+    require(all(n.endswith(GUIDE_OWN) and '..' not in n for n in files), "a file that is not the guide's")
+    listed = g.read(site.MARKER)
+    require(sha(listed) == record['site_sha256'] and json.loads(listed)['files'] == {n: sha(d) for n, d in files.items()}, 'the guide archive is not its site')
+    require('index.html' in files and not site.check(files), 'the guide has links that do not hold')
+    require(guide_edition(record['edition'], about['version']) and site.escape(record['edition']) in files['index.html'].decode(), 'the guide is of another version')
+    require({'licenses/NOTICE.md', 'licenses/LICENSE.md', 'README.txt'} <= set(names), "the guide's notice is missing")
+
+
 def changes(version, text=None):
     """What is new in a version: its section of docs/CHANGES.md, which a release must have."""
     text = (ROOT / 'docs/CHANGES.md').read_text(encoding='utf-8') if text is None else text
@@ -391,7 +443,7 @@ def notes(about):
             f'**New in {version}**\n\n{linked(changes(version), docs)}\n\n'
             f'**To install it** you need a TANK-MINI with the original firmware **011** and a Windows PC. Download `HyperRig-{version}-Windows-x64.zip`, extract the whole of it, '
             f'start `HyperRig.exe` and follow the [installation guide]({docs}/INSTALLATION.md). Then the [manual]({docs}/docs/MANUAL.md); what is not there and what was not tried is in '
-            f'its [limits]({docs}/docs/MANUAL.md#limits).\n\n'
+            f'its [limits]({docs}/docs/MANUAL.md#limits). The [guide]({GUIDE_PAGES}) goes through all of it one task at a time, with pictures.\n\n'
             f'**To update** a pedal that has an older HyperRig, start the new program and connect the pedal: it offers **Update now**, and your presets stay '
             f'([how]({docs}/INSTALLATION.md#update)).\n\n'
             + (f'**On Android,** `HyperRig-{version}-Android.apk` is the editor over Bluetooth for a pedal that has HyperRig {version}: it installs no firmware and plays no music '
@@ -402,6 +454,7 @@ def notes(about):
             + (f'- `HyperRig-{version}-Android.apk`: the editor for Android, signed.\n' if app else '')
             + f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
             f'- `HyperRig-{version}-editor.zip`: the editor\'s files, as in the program, to build the Android editor from; most people do not need it.\n'
+            f'- `HyperRig-{version}-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n'
             '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
             f"Noncommercial use only: [licence]({docs}/LICENSE.md), [notice]({docs}/release/NOTICE.md). Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
 
@@ -445,8 +498,10 @@ def finish(version, parts_dir, output, key=None):
             {'README.txt': EDITOR_README.format(version=version, build=record['product']['build_id'], commit=commit).replace('\n', '\r\n').encode(),
              **{f'editor/{p.relative_to(bundle).as_posix()}': p.read_bytes() for p in bundle.rglob('*') if p.is_file()}})
     shutil.rmtree(out / 'program')
+    guide, guide_record = guide_files(version, commit)
+    archive(out / guide_record['file'], guide)
     (out / 'NOTES.md').write_bytes(notes(about).encode())
-    about = {**about, 'kind': 'hyperrig-release', 'tone3000': bool(key), 'patchstorage': PATCHSTORAGE, 'signed': False,
+    about = {**about, 'kind': 'hyperrig-release', 'tone3000': bool(key), 'patchstorage': PATCHSTORAGE, 'signed': False, 'guide': guide_record,
              'artifacts': {p.name: {'sha256': sha(p.read_bytes()), 'bytes': p.stat().st_size} for p in sorted(out.glob('*.zip'))}}
     (out / 'provenance.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
     (out / 'SHA256SUMS').write_bytes(''.join(f'{sha((out / n).read_bytes())}  {n}\n' for n in attached(out)).encode())
@@ -487,6 +542,12 @@ def verify(output):
         require('HyperRig/licenses/NOTICE.md' in names and 'licenses/NOTICE.md' in f.namelist(), 'the notice is missing')
         with zipfile.ZipFile(out / f"HyperRig-{about['version']}-editor.zip") as e:
             editor_bundle(e, about, z)
+    guides, guide = [n for n in attached(out) if n.endswith('-guide.zip')], about.get('guide')      # a release from 1.3.0 on has its guide
+    require(guides == ([guide['file']] if guide else []), 'a guide that the record does not have')
+    if guide:
+        require(guide['file'] == f"HyperRig-{about['version']}-guide.zip", 'the guide is not the one of the record')
+        with zipfile.ZipFile(out / guide['file']) as g:
+            guide_archive(g, about)
     apps = [n for n in attached(out) if n.lower().endswith('.apk')]
     app = about.get('android')
     require(apps == ([app['file']] if app else []), 'an Android app that the record does not have')
