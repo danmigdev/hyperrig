@@ -68,8 +68,9 @@ class Option(unittest.TestCase):
                     used += 1
             self.assertEqual(stack, [], path.name)
         # Includes the 0.8.0/0.9.0 features, the product-only RAM unpacking call, the probe build's two stores, the features' start, and the call of
-        # the level of the chorus, the flanger, the phaser and the tremolo behind a block's sound (1.3.0).
-        self.assertEqual(used, 132)
+        # the level of the chorus, the flanger, the phaser and the tremolo behind a block's sound, and the output gate that a capture's load
+        # opens only when it closed it (1.4.0).
+        self.assertEqual(used, 133)
 
     def test_the_way_to_the_loader_has_the_loaders_numbers(self):
         """STAGE looks for what the bootloader and the loader look for, writes no flash, and restarts as the stock firmware does."""
