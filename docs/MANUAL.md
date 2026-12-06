@@ -372,8 +372,10 @@ A phone that streams sends the music in groups of packets with short pauses betw
 reserve of about 90 ms of music before it plays it, so the music is heard that much later than on the phone, which does
 not matter for playing along; the guitar's own sound is not delayed. With that reserve the music played without a hole on
 the pedal it was tried on, also with its heaviest preset and through a change of preset. A very heavy preset that is
-loaded while music plays can lose a block, since the music takes some of the time for effects. What was tried, and what
-was not, is in the [limits](#limits).
+loaded while music plays can lose a block, since the music takes some of the time for effects: on the pedal it was
+measured on, the time for effects beside a capture fell from about 22,000 to about 8,000 to 12,000 of the pedal's ticks.
+The editor then says which block was left out, whoever loaded the preset, and that music is playing; with the music
+stopped, loading the preset again brings it back whole. What was tried, and what was not, is in the [limits](#limits).
 
 ## Level volumes
 

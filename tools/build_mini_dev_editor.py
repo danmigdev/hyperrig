@@ -526,6 +526,12 @@ PRODUCT_PAGE += [
      '  }\n'
      '  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
+# A preset that lost blocks at its load: the page said how many, and only after a load of its own. product-ui.js says which, whoever
+# loaded it, and whether music over Bluetooth is taking the time (hrLeftOutSay); after the page's own load it is asked to say it again.
+PRODUCT_PAGE += [
+    ('  if (m && +m[1]) { resNoSet(["cpu", "mem"]); toast(`${m[1]} block(s) didn\'t fit (CPU or memory).`, "warn", { action: { label: "See CPU and memory", fn: () => resOpen("mem", true) } }); }',
+     '  if (m && +m[1]) { resNoSet(["cpu", "mem"]); if (typeof hrLeftOutSoon === "function") hrLeftOutSoon(); else toast(`${m[1]} block(s) didn\'t fit (CPU or memory).`, "warn", { action: { label: "See CPU and memory", fn: () => resOpen("mem", true) } }); }'),
+]
 # A switch's press, in Footswitches: one wording whether it can be chosen or not (the look is product-ui.css's).
 PRODUCT_PAGE += [
     ('<span>Act on press</span>', '<span>Acts on press</span>'),

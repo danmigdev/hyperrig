@@ -948,3 +948,52 @@ async function hrSwitchVia() {
   }, 300);
 })();
 
+/* A preset that is not whole after its load. The pedal leaves a block out when it has no time or no memory for it, and said only how
+ * many, and only to an editor that loaded the preset itself. Here: which blocks, whoever loaded it (the editor, a switch, MIDI), and,
+ * when music plays over Bluetooth, that the music takes some of the time for effects (a preset that fits by itself can lose a block
+ * then: seen on a pedal with its heaviest preset). Said once for each load. */
+const hrWhole = { seen: "", pending: "", ticks: 0, busy: false };
+/* The stored blocks that the chain does not have: stored as the list of presets has them ("p1", "q36b"), chain as type names. */
+function hrLeftOutOf(types, stored, chain) {
+  const byId = {};
+  for (const [name, t] of Object.entries(types || {})) byId[t.id] = name;
+  for (const [o, n] of [[6, "reverb2"], [24, "pitchpro"]]) if (!byId[o]) byId[o] = n;
+  const have = chain.slice(), left = [];
+  for (const x of stored || []) {
+    const name = byId[+String(x).slice(1).replace(/[ab]$/, "")];
+    if (!name) return [];                                   // a kind this editor does not know: nothing is said
+    const k = have.indexOf(name);
+    if (k >= 0) have.splice(k, 1); else left.push(name);
+  }
+  return left;
+}
+function hrLeftOutNow() {
+  if (typeof curPreset !== "number" || curPreset < 0 || !Array.isArray(plist) || !S.chain) return [];
+  const p = plist.find(x => x[0] === curPreset);
+  return p && Array.isArray(p[3]) ? hrLeftOutOf(S.types, p[3], [...S.chain.P, ...S.chain.Q].map(it => it.type)) : [];
+}
+/* After a load of its own the editor asks for it to be said again, also for the same preset. */
+function hrLeftOutSoon() { hrWhole.seen = ""; }
+async function hrLeftOutSay(left) {
+  const names = left.map(n => lookOf(n).name), one = names.length === 1, list = one ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  let music = false;
+  try { music = /playing=1/.test(reply(await Pedal.cmd("BTAUDIO", l => /^BTAUDIO |^ERR|usb only/.test(l), 1500), "BTAUDIO")); } catch (e) { /* not said: nothing is claimed */ }
+  const name = (plist.find(x => x[0] === curPreset) || [])[1] || "This preset";
+  toast(`${list} ${one ? "was" : "were"} left out: the pedal had no room for ${one ? "it" : "them"}. ` + (music ?
+    "Music is playing over Bluetooth, which takes some of the time for effects. Stop the music and load the preset again to have it whole." :
+    "Load the preset again when less is running, or take a block away."), "warn",
+    { title: `${name} is not whole`, action: { label: "See CPU and memory", fn: () => resOpen("cpu", true) } });
+  Log.act("left_out", { preset: curPreset, blocks: left, music });
+}
+setInterval(() => {
+  if (hrWhole.busy || DEMO || !S.connected || Pedal.busy || txn || refreshing || saveRun || (typeof pioBusy !== "undefined" && pioBusy) ||
+      (globalThis.hrTry && hrTry.on) || (typeof hrOther !== "undefined" && hrOther.kind)) { hrWhole.ticks = 0; return; }
+  const left = typeof edCount === "function" && edCount() ? [] : hrLeftOutNow(), key = left.length ? curPreset + ":" + left.join(",") : "";
+  if (!key) { hrWhole.seen = hrWhole.pending = ""; hrWhole.ticks = 0; return; }
+  if (key === hrWhole.seen) return;
+  if (key !== hrWhole.pending) { hrWhole.pending = key; hrWhole.ticks = 0; return; }     // the same twice: the chain was read whole
+  if (++hrWhole.ticks < 2) return;
+  hrWhole.seen = key; hrWhole.busy = true;
+  hrLeftOutSay(left).catch(() => {}).finally(() => { hrWhole.busy = false; });
+}, 700);
+

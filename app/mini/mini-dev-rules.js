@@ -153,7 +153,7 @@
   const productFamilies = Object.freeze(["KNOB", "IRBEGIN", "IRB", "IREND", "ISAVE", "ILOAD", "IDEL", "IREAD", "FXIR",
     "LDBEGIN", "LDB", "LDEND", "CSAVE", "CLOAD", "CDEL", "CREAD", "CTRIM", "AUDIO", "GEQ", "HPF", "LIM", "SPILL", "GLIDE", "SPUR", "CALIB", "FXC", "MIDI", "SNAPCAP", "HRLV", "REC", "RECD", "INJBEGIN", "INJB", "RAMP", "PAIRS", "MAP", "PREC", "TILES", "GTR", "UAC", "CLKTEST", "CLKSTATE", "HRFEAT"]);
   // PNAME by itself only says how it is used: the page asks it whether the firmware can rename.
-  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC", "HRFEAT"]);
+  const queries = Object.freeze(["PNAME", "TUNER", "FSA", "FSMODE", "FSPRESS", "FSLED", "LEDCFG", "KNOB", "HRID", "HRST", "AMPK", "MIDI", "SNAPCAP", "RAMP", "PAIRS", "MAP", "TILES", "GTR", "UAC", "HRFEAT", "BTAUDIO"]);
   // Over Bluetooth a product build takes what it takes over USB, less these, which its firmware keeps to the cable.
   const cable = Object.freeze(["REC", "RECD", "INJBEGIN", "INJB", "CLKTEST", "CLKSTATE", "HRFEAT"]);
 

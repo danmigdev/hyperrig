@@ -36,6 +36,9 @@ stay ([installation guide](../INSTALLATION.md#update)).
   minute over the USB cable, and to go on at the fastest that passes: more time for effects beside a capture, and for music
   with Bluetooth audio. **Standard speed** goes back. Tried on one pedal, which passed 396 MHz; not on a warm pedal on a stage
   ([manual](MANUAL.md#processor-speed)).
+- **A preset that is not whole says so.** When the pedal has no room for a block of a preset it leaves it out; the editor
+  said how many, and only after a load of its own. It now names the blocks, also after a footswitch or MIDI loaded the
+  preset, and says when music over Bluetooth is what takes the time. Checked on the page; not tried on a pedal.
 - **Footswitches, corrected after a trial on a pedal.** A switch with a ramp or a block on while held takes a press of up
   to a third of a second as its tap (it was a fifth, and a foot's tap was often taken for the hold, so the tap did
   nothing). **Don't save** in Footswitches and Settings puts back what two switches together do, the ramps and MIDI's
