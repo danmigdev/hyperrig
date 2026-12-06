@@ -307,7 +307,45 @@ def check(build, before=None, copy=None):
     held, there = [x for x in put if 'ok' in x], r.say('SNAPS')[0]
     row('what does not fit is refused, and the scenes that are there stay', min(made) >= 0 and 4 <= len(held) < 8 and all(x == 'ERR SNAPSAVE no room for these scenes: take a block or a scene away' for x in put[len(held):]) and
         there.split()[1] == '1' * len(held) + '0' * (8 - len(held)), [len(made), put, there])
+    steps(build, row)
     return rows
+
+
+def steps(build, row):
+    """The step to the next scene and to the one before never applies the scene that is on (scene_application_flush, under MINI_PRODUCT):
+    a knob that was changed and not kept says whether a scene was applied."""
+    p = Pedal(build)
+    p.setting(harness.G_PRESET, -1)
+    p.setting(88, -1)
+    p.wipe()
+    p.add(2)                                                                # a boost: its first knob
+    knob = lambda: struct.unpack('<h', p.mem.read(p.object(0) + 70, 2))[0]
+    turn = lambda to: p.run('effect_parameter_lifecycle_parameter_commit', 0, 0, to)
+
+    def step(n):
+        p.mem.write(p.where[STATE] + 956, struct.pack('<i', n))
+        p.run('scene_application_flush')
+        return p.setting(88), knob()
+
+    turn(3)
+    p.say('SNAPSAVE 0')
+    turn(17)
+    alone = [step(1), step(-1), step(2)]
+    row('with one scene a step applies nothing: the scene stays on, and a knob that was changed stays', alone == [(0, 17)] * 3, alone)
+    p.setting(88, -1)
+    first = step(1)
+    row('with no scene on, a step chooses the one there is', first == (0, 3), first)
+    turn(12)
+    p.say('SNAPSAVE 3')
+    p.say('SNAP 0')
+    turn(17)
+    two = [step(2), step(-2), step(1), step(1)]
+    row('with two scenes, steps that come round to the scene that is on apply nothing, and one step goes to the other',
+        two == [(0, 17), (0, 17), (3, 12), (0, 3)], two)
+    turn(17)
+    named = p.say('SNAP 0')
+    row('SNAP of the scene that is on applies it again, as before', bool(named) and named[0].split(' missing')[0] == 'SNAP ok 0' and (p.setting(88), knob()) == (0, 3),
+        [named, p.setting(88), knob()])
 
 
 class Feet:

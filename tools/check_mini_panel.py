@@ -43,6 +43,7 @@ from pi32v2isa import codec  # noqa: E402
 BASE, RAM = 0x02000120, 0x01C00000
 STATE, SETTINGS = 'L01c26890', 'L01c1f180'
 SCAN, LINE = 'panel_inputs_switch_scan', 'tuner_and_control_records_console_line'
+STEP = 'selection_preset_step'                # the next preset and the one before: a switch's action, the pairs of Stomp, MIDI
 # Services of the switch event and of the console line: recorded, with what they answer.
 RECORDED = {'preset_storage_available': None, 'storage_coordination_notify': 0, 'preset_loader_load': 0,
             'footswitch_events_preset_save': 0, 'panel_inputs_event_queue': 0, 'console_helpers_ble_advertise': 0,
@@ -82,6 +83,7 @@ class Panel:
         self.cpu.mem.write(int(self.layout['bss_start'], 16), bytes(self.layout['bss_size']))
         self.cpu.cache = {k: v for k, v in self.cpu.cache.items() if k >= BASE}
         self.presets, self.calls, self.lines, self.now = set(presets), [], [], 10_000
+        self.loader = None                   # or the presets that do not load: the loader then answers as the application's does
         self.flash, self.restarted = b'', False
         self.cpu.mem.write(0x10000, bytes(4))
         self.cpu.mem.write(0x01C7FD80, b'\xa5' * 96)
@@ -135,6 +137,10 @@ class Panel:
                         cpu.mem.write(a[3], value.to_bytes(4, 'little'))
                 elif service == 'console_dispatch_console_dispatch':
                     self.calls.append((service, self.text(a[0]), self.text(a[1])))
+                elif service == 'preset_loader_load' and self.loader is not None:
+                    answer = int(a[0] in self.loader)         # 0 when it loaded, and that preset is then the one that plays
+                    if not answer:
+                        cpu.mem.write(self.where[SETTINGS] + G_PRESET, (a[0] & sim.M).to_bytes(4, 'little'))
                 elif service == 'preset_loader_load':
                     cpu.mem.write(self.where[SETTINGS] + G_PRESET, (a[0] & sim.M).to_bytes(4, 'little'))
                     answer = 1
@@ -297,6 +303,7 @@ def check(panel, product, identity):
             panel.press(switch, ms=1200)
             saved.append([c[1] for c in panel.took('footswitch_events_preset_save')])
         row('live mode: the pairs change the bank, a hold saves', went == [(banks - 1, 1, 0), (1, 1, 0)] and saved == [[0], [1], [2]], (went, saved))
+    steps(panel, product, row)
     bluetooth_holds(panel, product, row)
     if product:
         wheel_and_battery(panel, row)
@@ -333,6 +340,31 @@ def check(panel, product, identity):
         [('PING', ''), ('HRIDX', ''), ('HRI', ''), ('BLE', 'adv 0')] and not panel.lines,
         [c[1:] for c in panel.took('console_dispatch_console_dispatch')])
     return rows
+
+
+def steps(panel, product, row):
+    """The step to the next preset and to the one before, as the application's own function does it with the store's recorders. A product
+    build never loads the preset that plays again (under MINI_PRODUCT); without the option the function is the application's."""
+    def step(way, presets, plays, refused=()):
+        panel.reset(presets)
+        panel.loader = set(refused)
+        panel.cpu.mem.write(panel.where[SETTINGS] + G_PRESET, (plays & sim.M).to_bytes(4, 'little'))
+        panel.run(STEP, [way])
+        return [c[1] for c in panel.took('preset_loader_load')]
+
+    seen = {name: step(way, presets, plays) for name, way, presets, plays in (
+        ('next of two', 1, {4, 9}, 4), ('before of two', -1, {4, 9}, 4), ('next from the last', 1, {4, 9}, 9), ('next, none loaded', 1, {4}, -1),
+        ('before, none loaded', -1, {4}, -1), ('next, none stored', 1, set(), -1), ('next, none stored but one plays', 1, set(), 4))}
+    row('a step loads the next preset that is stored, around the end, and the one there is when none is loaded',
+        seen == {'next of two': [9], 'before of two': [9], 'next from the last': [4], 'next, none loaded': [4], 'before, none loaded': [4],
+                 'next, none stored': [], 'next, none stored but one plays': []}, seen)
+    alone = [step(1, {4}, 4), step(-1, {4}, 4)]
+    passed = step(1, {4, 9}, 4, refused={9})
+    if product:
+        row('a step with one preset stored does not load it again', alone == [[], []], alone)
+        row('a preset that does not load is passed over, and the one that plays is not loaded in its place', passed == [9], passed)
+    else:
+        row('v4: a step with one preset stored loads it again, as the application does', alone == [[4], [4]] and passed == [9, 4], [alone, passed])
 
 
 def way_to_the_loader(panel, row):
@@ -500,7 +532,7 @@ def bluetooth_holds(panel, product, row):
 
 def load(build):
     manifest = json.loads((build / 'build-manifest.json').read_bytes())
-    wanted = {STATE, SETTINGS, SCAN, LINE, HOLD, HOLD_END, 'hyperrig_restart_with', BLE_COMMAND, *RECORDED}
+    wanted = {STATE, SETTINGS, SCAN, LINE, STEP, HOLD, HOLD_END, 'hyperrig_restart_with', BLE_COMMAND, *RECORDED}
     if manifest.get('product'):
         wanted |= {TURN, 'phase3_p13_get_device_descriptor'}
     found = {}

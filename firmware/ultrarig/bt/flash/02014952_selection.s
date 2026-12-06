@@ -26,6 +26,13 @@ L02014972:
     r1 = r1 << 5
     r4 = r0 - r1
     }
+; HyperRig MINI, product option: a step never loads the preset that plays. The preset that plays is the last of the 32 it tries: when
+; the search comes round to it, no other preset is there, and what plays stays as it is, with what was changed and not saved.
+.if MINI_PRODUCT
+    r0 = L01c1f180
+    r0 = [r0+92]
+    if (r0 == r4) goto L0201499a
+.endif
     r0 = r4
     call preset_storage_available
     if (r0 == 0) goto L02014992

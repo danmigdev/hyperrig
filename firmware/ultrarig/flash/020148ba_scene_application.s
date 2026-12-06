@@ -79,6 +79,13 @@ L0201491a:
 L02014920:
     ifs (r8 >= 1) goto L020148f2
     ifs (r4 < 0) goto L02014950
+; HyperRig MINI, product option: a step never applies the scene that is on. With one scene, or steps that come round to where they
+; began, the knobs stay as they are.
+.if MINI_PRODUCT
+    r1 = L01c1f180
+    r1 = [r1+88]
+    if (r1 == r4) goto L02014950
+.endif
     call storage_platform_clock  ; @call.xl
     r5 = r0
     r0 = r4

@@ -301,6 +301,30 @@ def check(build, before=None):
     p.setting(G_SCENE, 0)
     p.does((0xB0, 20, 8), (0xB0, 20, 8))
     row('two steps', p.setting(G_SCENE) == 2, p.setting(G_SCENE))
+    # what a message names is loaded and applied also when it plays already, as before; only a step leaves what plays alone
+    p.does((0xC0, 5))
+    again = p.does((0xC0, 5))
+    row('a program change of the preset that plays loads it again', again == [('preset', 5)], again)
+    kept = p.parameter(slots[0], 0)
+    p.run('effect_parameter_lifecycle_parameter_commit', slots[0], 0, kept + 5)
+    moved = p.parameter(slots[0], 0)
+    p.does((0xB0, 20, 2), turns=2)
+    row('controller 20 with the number of the scene that is on applies it again', moved == kept + 5 and (p.setting(G_SCENE), p.parameter(slots[0], 0)) == (2, kept),
+        [kept, moved, p.setting(G_SCENE), p.parameter(slots[0], 0)])
+    o = Player(build)
+    o.add(2)
+    o.turns(600)
+    o.say('SNAPSAVE 0')
+    o.turns(800)
+    was = o.parameter(0, 0)
+    o.run('effect_parameter_lifecycle_parameter_commit', 0, 0, was + 5)
+    stepped = []
+    for value in (8, 9):
+        o.does((0xB0, 20, value), turns=2)
+        stepped.append((o.setting(G_SCENE), o.parameter(0, 0)))
+    o.does((0xB0, 20, 0), turns=2)
+    row('with one scene, the next scene and the scene before apply nothing; its own number applies it again',
+        stepped == [(0, was + 5)] * 2 and (o.setting(G_SCENE), o.parameter(0, 0)) == (0, was), [was, stepped, o.setting(G_SCENE), o.parameter(0, 0)])
 
     # blocks
     state = lambda: [p.on(s) for s in slots]

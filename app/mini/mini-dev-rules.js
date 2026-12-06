@@ -61,13 +61,14 @@
       && integer(+m[3], 0, 255) && integer(+m[4], 0, 255)],
     // The ramps of the three switches: kind, knob, target, rise and fall, six bytes each.
     [/^RAMP =([0-9a-f]{36})$/, (m, s, p) => !!p],
-    // The pairs A+B and B+C in Custom (mini/product/pairs.c): tap and hold each, an action of the kinds 0 to 10 and its two bytes.
+    // The pairs A+B and B+C in Custom (mini/product/pairs.c): tap and hold each, an action and its two bytes: the kinds 0 to 10 of the switches, 22 and 23
+    // the next bank and the bank before, 25 the next guitar (mini/product/actions.c).
     // MIDI's map of the player's own (mini/product/map.c): the entries, one entry of eight bytes, the last message that came.
     [/^MAP(?: last| ([0-9]|1[0-9]|2[0-3]) =[0-9a-f]{16})?$/, (m, s, p) => !!p],
     // A stored preset read and written whole (mini/product/records.c), one of the thirty: copies on the computer and their earlier versions.
     [/^PREC (?:[0-9]|1[0-9]|2[0-9])(?: head| begin \d{1,4} [0-9a-f]{8}| \+[0-9a-f]{2,128}| end)?$/, (m, s, p) => !!p],
     [/^TILES =(?:[0-9a-f]{2}){0,64}$/, (m, s, p) => !!p],
-    [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => parseInt(x.slice(0, 2), 16) <= 10 || parseInt(x.slice(0, 2), 16) === 25)],
+    [/^PAIRS =([0-9a-f]{24})$/, (m, s, p) => !!p && m[1].match(/.{6}/g).every(x => { const k = parseInt(x.slice(0, 2), 16); return k <= 10 || k === 22 || k === 23 || k === 25; })],
     [/^FSMODE (?:layout=(?:factory|scenes|custom)|mode=[a-z]{2,12}|bank=[0-9]|bypass=[01])$/, () => true],
     [/^KNOB (?:on|off)$/, (m, s, p) => !!p],
     [/^FSPRESS [0-3] [01]$/, () => true],

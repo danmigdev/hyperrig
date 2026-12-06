@@ -1653,6 +1653,24 @@ def setup_0_7(page, output):
     require('PAIRS =0400ff0000000000000900ff' in cdp.evaluate('gdLinesG()'), 'a backup of the settings has no pairs')
     cdp.screenshot(output / 'setup-pairs.png')
     out['pairs'] = cdp.evaluate('__pedal.pairs')
+    # the bank steps, which the pairs alone have (the firmware's kinds 22 and 23): chosen, sent, named, in a backup; then as it was
+    choices = cdp.evaluate('[...document.getElementById("hrPair2").options].map(o => o.textContent + "=" + o.value)')
+    require('Next bank=22' in choices and 'Previous bank=23' in choices, f'the pairs have no bank steps: {choices}')
+    cdp.evaluate('(() => { const s = document.getElementById("hrPair2"); s.value = "22"; s.onchange(); })()')
+    page.wait('__pedal.pairs === "0400ff" + "000000" + "1600ff" + "0900ff" && ' + quiet, 'B+C: the next bank', 20)
+    cdp.evaluate('(() => { const s = document.getElementById("hrPair1"); s.value = "23"; s.onchange(); })()')
+    page.wait('__pedal.pairs === "0400ff" + "1700ff" + "1600ff" + "0900ff" && ' + quiet, 'A+B held: the bank before', 20)
+    out['bank_pairs'] = {'pairs': cdp.evaluate('__pedal.pairs'), 'names': cdp.evaluate('[22, 23].map(t => hrPairName([t, 0, 255]))'),
+                         'shown': cdp.evaluate('[...document.querySelectorAll("#hrPairs select")].map(s => s.selectedOptions[0].textContent)')}
+    require(out['bank_pairs']['names'] == ['Next bank', 'Previous bank'] and out['bank_pairs']['shown'][:3] == ['Previous preset', 'Previous bank', 'Next bank'],
+            f"the bank steps of the pairs: {out['bank_pairs']}")
+    require('PAIRS =0400ff1700ff1600ff0900ff' in cdp.evaluate('gdLinesG()'), 'a backup of the settings has no bank steps of the pairs')
+    cdp.screenshot(output / 'setup-pairs-banks.png')
+    for k in (1, 2):
+        cdp.evaluate(f'(() => {{ const s = document.getElementById("hrPair{k}"); s.value = "0"; s.onchange(); }})()')
+        page.wait(f'__pedal.pairs.slice({6 * k}, {6 * k + 2}) === "00" && ' + quiet, 'the bank step taken away again', 20)
+    kinds = lambda pairs: [pairs[k:k + 2] for k in range(0, 24, 6)]              # a pair that does nothing is the kind 0, whatever its two bytes
+    require(kinds(cdp.evaluate('__pedal.pairs')) == kinds(out['pairs']), f"the pairs are not as before the bank steps: {cdp.evaluate('__pedal.pairs')}")
     cdp.evaluate('(() => { const b = [...document.querySelectorAll("#fsQuick .fseg button")].find(e => e.innerText === "Stomp"); if (b) b.click(); })()')
     page.wait('/Use Stomp/i.test(document.querySelector(".mdlg")?.innerText || "")', 'own actions are replaced: asked', 10)
     cdp.evaluate('[...document.querySelectorAll(".mdlg button")].find(e => e.innerText.trim() === "Use it").click()')
@@ -4210,6 +4228,46 @@ def stage_rows(page, output):
         if cdp.evaluate('!!S.ampPresent'):
             taps['amp'] = press(7, '__pedal.sent.some(c => c.startsWith("AMP "))', 'a tile of the amp')
         out['taps'] = taps
+        # a step never loads what plays (as the pedal's own from 1.4.0): with one preset, and with one scene, the stage's step sends nothing
+        cdp.evaluate('''window.__alone = null; void (async () => {
+          const all = plist.slice(), snaps = S.snaps.slice(), sent = () => __pedal.sent.filter(c => /^(PLOAD|SNAP) /.test(c)).length;
+          const out = {preset: curPreset, scene: S.snap};
+          try {
+            plist.length = 0; plist.push(...all.filter(p => p[0] === curPreset));
+            __pedal.sent.length = 0; await stDo([3, 0, 255]); await stDo([4, 0, 255]); out.presets = sent();
+            if (S.snap >= 0 && S.snaps[S.snap]) { S.snaps = S.snaps.map((v, k) => k === S.snap ? v : 0); __pedal.sent.length = 0; await stDo([5, 0, 255]); await stDo([6, 0, 255]); out.scenes = sent(); }
+          } finally { plist.length = 0; plist.push(...all); S.snaps = snaps; }
+          out.after = [curPreset, S.snap]; window.__alone = out; stSig = ""; stRender();
+        })()''')
+        page.wait('window.__alone !== null', 'the steps with one preset and one scene')
+        out['alone'] = cdp.evaluate('window.__alone')
+        require(out['alone'].get('presets') == 0 and out['alone'].get('scenes', 0) == 0 and out['alone']['after'] == [out['alone']['preset'], out['alone']['scene']],
+                f"a step with one preset or one scene loaded something: {out['alone']}")
+        # a pair's bank step on the stage, as the pedal does it: nothing is loaded for an empty place; with a preset there (put into the
+        # simulated pedal for this, and taken out again) the same place in the next bank is loaded, and the bank before leads back
+        was = cdp.evaluate('curPreset')
+        there = cdp.evaluate('plist.map(p => p[0])')
+        to = (max(0, was) + 3) % 30
+        quiet_now = 'S.connected && !refreshing && !txn && !saveRun && !pioBusy && !Pedal.busy'
+
+        def bank(kind, done, what):
+            cdp.evaluate(f'__pedal.sent.length = 0; window.__banked = false; void hrStMine([{kind}, 0, 255]).then(() => {{ window.__banked = true; }})')
+            page.wait(f'window.__banked === true && {done}', what)
+            time.sleep(0.3)
+            return [c for c in cdp.evaluate('__pedal.sent.slice()') if c.startswith('PLOAD ')]
+
+        out['bank_step'] = {'from': was, 'to': to, 'stored': there}
+        if was >= 0 and to not in there:
+            out['bank_step']['empty'] = bank(22, f'curPreset === {was}', "a pair's next bank on the stage, onto an empty place")
+            require(out['bank_step']['empty'] == [], f"a bank step onto an empty place loaded something: {out['bank_step']}")
+            cdp.evaluate(f'(__pedal.store[{to}] = JSON.parse(JSON.stringify(__pedal.store[{was}])), __pedal.presets[{to}] = "Bank step", loadPresets())')
+            page.wait(f'plist.some(p => p[0] === {to}) && ' + quiet_now, 'a preset in that place of the next bank', 20)
+            out['bank_step']['next'] = bank(22, f'curPreset === {to}', "a pair's next bank on the stage")
+            out['bank_step']['before'] = bank(23, f'curPreset === {was}', "a pair's bank before on the stage: back")
+            require(out['bank_step']['next'] == [f'PLOAD {to}'] and out['bank_step']['before'] == [f'PLOAD {was}'], f"the bank steps on the stage: {out['bank_step']}")
+            cdp.evaluate(f'(delete __pedal.store[{to}], delete __pedal.presets[{to}], loadPresets())')
+            page.wait(f'!plist.some(p => p[0] === {to}) && ' + quiet_now, 'that preset taken out again', 20)
+            cdp.evaluate('stSig = ""; stRender()')
         # read again from the pedal, as on another connection
         cdp.evaluate('HR_ST.rows = null; HR_ST.known = false; HR_ST.asked = false; void hrStRowsLoad()')
         page.wait(f'HR_ST.known && hrStTilesHex(HR_ST.rows) === "{rows_hex(rows)}"', 'the rows read again from the pedal')

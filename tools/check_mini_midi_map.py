@@ -45,7 +45,9 @@ def check(build):
                3: entry(1, 0, 10, 255, 2, 3, 255),             # program change 10: preset 4 (1B)
                4: entry(2, 0, 32, 5, 1, 2),                    # controller 32 at 5: scene 3
                5: entry(2, 0, 33, 255, 22),                    # controller 33: the next bank
-               6: entry(2, 0, 102, 255, 9)}                    # controller 102 (the first block's, as MIDI's settings have it): the tuner
+               6: entry(2, 0, 102, 255, 9),                    # controller 102 (the first block's, as MIDI's settings have it): the tuner
+               8: entry(2, 0, 34, 255, 23),                    # controller 34: the bank before (the entry 7 stays empty, for the rows below)
+               9: entry(2, 0, 35, 255, 3)}                     # controller 35: the next preset
     said = [p.say(f'MAP {k} ={v}') for k, v in entries.items()]
     row('MAP k = sets an entry and says it', all(s == [f'MAP {k} {v}'] for (k, v), s in zip(entries.items(), said)), said)
     bad = [p.say('MAP 7 =0102'), p.say('MAP 24 =' + '00' * 8), p.say('MAP 0 =' + 'zz' * 8)]
@@ -103,6 +105,35 @@ def check(build):
     p.turns(600)
     did = p.does((0xB0, 33, 127))
     row('the next bank: the same place in it', did == [('preset', 7)], did)
+    p.setting(G_PRESET, 4)
+    p.turns(600)
+    did = p.does((0xB0, 34, 127))
+    row('the bank before: the same place in it', did == [('preset', 1)], did)
+    p.missing = {7}
+    p.setting(G_PRESET, 4)
+    p.turns(600)
+    did = p.does((0xB0, 33, 127))
+    row('onto a place with no preset a bank step does nothing', did == [] and p.setting(G_PRESET) == 4, [did, p.setting(G_PRESET)])
+    # a step leaves the preset that plays alone; what an entry names is loaded and chosen again, as before
+    p.missing = set(range(32)) - {4}                # the store's stand-in here answers for 11A and 11B too, which the firmware's own refuses
+    did = p.does((0xB0, 35, 127))
+    row('the next preset, with one preset stored: it is not loaded again', did == [] and p.setting(G_PRESET) == 4, [did, p.setting(G_PRESET)])
+    p.missing = set(range(32)) - {4, 9}
+    did = p.does((0xB0, 35, 127))
+    row('the next preset, with two: the other', did == [('preset', 9)], did)
+    p.missing = set()
+    p.setting(G_PRESET, 3)
+    p.turns(600)
+    did = p.does((0xC0, 10))
+    row('an entry that names the preset that plays loads it again, as before', did == [('preset', 3)], did)
+    scene = p.setting(88)
+    p.setting(88, 2)
+    p.turns(600)
+    did = p.does((0xB0, 32, 5))
+    row('an entry that names the scene that is on chooses it again, as before', did == [('scene', 2)], did)
+    p.setting(88, scene)
+    p.setting(G_PRESET, 4)
+    p.turns(600)
 
     # told
     p.sent.clear()

@@ -4,6 +4,10 @@
  * Scenes keep their own pairs. Changes apply at once; Save to pedal keeps them, with the other settings of the footswitches. */
 const HR_PAIR_ACTS = [["None", 0], ["Scene…", 1], ["Preset…", 2], ["Next preset", 3], ["Previous preset", 4], ["Next scene", 5], ["Previous scene", 6],
   ["Tap tempo", 7], ["Toggle block…", 8], ["Tuner", 9], ["Toggle amp", 10], ["Next guitar", 25]];
+/* The bank steps are the pairs' alone (firmware: actions.c, the kinds 22 and 23): the same place in the next bank, or in the one before, and
+ * nothing when no preset is there. The stage view's own tiles choose from HR_PAIR_ACTS and have no bank step: the stage view has its bank. */
+const HR_PAIR_BANKS = [["Next bank", 22], ["Previous bank", 23]];
+const HR_PAIR_CHOICES = [...HR_PAIR_ACTS.slice(0, 5), ...HR_PAIR_BANKS, ...HR_PAIR_ACTS.slice(5)];
 const HR_PAIR_NAMES = ["A+B", "B+C"], HR_PAIR_GESTURES = ["Tap", "Held one second"];
 const hrPairs = { set: null, asked: false, busy: false };
 
@@ -53,7 +57,7 @@ function hrPairName(x) {
   if (t === 1) return `Scene ${a + 1}`;
   if (t === 2) return `Preset ${Math.floor(a / PRESETS_PER_BANK) + 1}${SLOT(a)}` + (b < 8 ? `, scene ${b + 1}` : "");
   if (t === 8) return typeof fsBlockLabel === "function" ? fsBlockLabel([8, a, b]) : "Toggle block";
-  return (HR_PAIR_ACTS.find(z => z[1] === t) || ["None"])[0];
+  return (HR_PAIR_CHOICES.find(z => z[1] === t) || ["None"])[0];
 }
 
 /* The section under the switches' columns. */
@@ -84,7 +88,7 @@ function hrPairsRender() {
     const what = document.createElement("select");
     what.id = `hrPair${k}`;
     what.setAttribute("aria-label", `${HR_PAIR_NAMES[p]}, ${HR_PAIR_GESTURES[g].toLowerCase()}`);
-    for (const [lab, v] of HR_PAIR_ACTS) { const o = document.createElement("option"); o.value = v; o.textContent = lab; what.appendChild(o); }
+    for (const [lab, v] of HR_PAIR_CHOICES) { const o = document.createElement("option"); o.value = v; o.textContent = lab; what.appendChild(o); }
     what.value = String(x[0]);
     what.onchange = () => { const t = +what.value; void hrPairsSet(k, t === 2 ? [2, 0, 255] : t === 8 ? [8, 0, 0] : [t, 0, 255]); };
     row.append(label, what);

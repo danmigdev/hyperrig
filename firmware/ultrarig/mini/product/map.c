@@ -9,7 +9,7 @@
  *   20        a block (a: its kind, b: which of that kind, or a: its place and b: 255) on from 64, off below; a note on and off is
  *             a block on while the key is held
  *   21        a knob (a: the kind of block, the first of it in the chain; b: the knob from 0) along its way, 0 to 127
- *   22, 23    the next bank and the bank before: the same place in it
+ *   22, 23    the next bank and the bank before: the same place in it (actions.c), once a press
  *   24        the volume, as MIDI's controller of the volume
  *   25        the next guitar profile (actions.c), once a press
  * An entry that matches comes before the fixed numbers of MIDI's settings, which then do nothing with that message. Entries of
@@ -20,14 +20,12 @@
  * HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of this code has been made. */
 #include <stdint.h>
 
-enum { ENTRIES = 24, BYTES = 8, ANY = 255, PLACE = 255, PRESETS = 30, BANK = 3, G_PRESET = 92, EVENT_ENABLE = 101, EVENT_PARAMETER = 112 };
+enum { ENTRIES = 24, BYTES = 8, ANY = 255, PLACE = 255, G_PRESET = 92, EVENT_ENABLE = 101, EVENT_PARAMETER = 112 };
 enum { PROGRAM = 1, CONTROL = 2, NOTE = 3 };
 enum { A_PRESET = 2, A_BLOCK = 20, A_KNOB = 21, A_BANK_UP = 22, A_BANK_DOWN = 23, A_VOLUME = 24, A_GUITAR = 25, A_LAST_SWITCH = 10 };
 
 extern uint8_t L01c1f180[];
 extern void bond_records_and_prints_print_b(const char *format, ...);
-extern int preset_storage_available(unsigned preset);
-extern int preset_loader_load(unsigned preset);
 extern int slot_commands_enable_command(unsigned slot, unsigned on);
 extern unsigned preset_application_effect_enabled(unsigned slot);
 extern int preset_application_effect_type(unsigned slot);
@@ -101,17 +99,6 @@ static void knob(const uint8_t *a, unsigned value)
     panel_inputs_event_queue(EVENT_PARAMETER, slot, a[2]);
 }
 
-static int bank(int step)
-{
-    int preset = *(volatile int32_t *)(L01c1f180 + G_PRESET), to;
-    if (preset < 0)
-        preset = 0;
-    to = (preset + step * BANK + PRESETS) % PRESETS;
-    if (!preset_storage_available(to))
-        return 0;
-    return !preset_loader_load(to);
-}
-
 /* A message that came, after the checks of MIDI's settings (its channel, an echo); 0 when no entry takes it, else what it cost. */
 int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms)
 {
@@ -124,7 +111,7 @@ int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms)
         if (!matches(e, m, value))
             continue;
         taken = 1;
-        if (a[0] && (a[0] <= A_LAST_SWITCH || a[0] == A_GUITAR)) {
+        if (a[0] && (a[0] <= A_LAST_SWITCH || a[0] == A_BANK_UP || a[0] == A_BANK_DOWN || a[0] == A_GUITAR)) {
             if (once)
                 hyperrig_action(a, clock, ms);
         } else if (a[0] == A_BLOCK) {
@@ -134,10 +121,7 @@ int hyperrig_map_message(const uint8_t *m, uint32_t clock, uint32_t ms)
             }
         } else if (a[0] == A_KNOB)
             knob(a, e[0] == PROGRAM ? 127 : value);
-        else if (a[0] == A_BANK_UP || a[0] == A_BANK_DOWN) {
-            if (once)
-                bank(a[0] == A_BANK_UP ? 1 : -1);
-        } else if (a[0] == A_VOLUME)
+        else if (a[0] == A_VOLUME)
             hyperrig_midi_set_volume(value);
     }
     return taken;

@@ -22,7 +22,7 @@ import check_mini_ramp as ramp  # noqa: E402
 
 A, B, C = 0, 1, 2
 BOOST = ramp.BOOST
-S_TUNER = 52
+S_TUNER, G_PRESET = 52, ramp.G_PRESET
 
 
 def pairs_of(p):
@@ -74,6 +74,30 @@ def check(build):
     row('with the tuner on, a tap closes it and does nothing else', s.byte(S_TUNER) == 0 and did == [], [did, s.byte(S_TUNER)])
     did = s.press(A, ms=120)
     row('a switch alone is its own tap, after the pair\'s wait', did == [('preset step', 1)], did)
+
+    # the bank steps (actions.c, the kinds 22 and 23): the same place in the next bank, or in the one before
+    missing = set()
+    p.at[p.where['preset_storage_available']] = lambda a: int(a[0] not in missing)
+    banks = bytes([23, 0, 255, 22, 0, 255, 22, 0, 255, 23, 0, 255]).hex()      # A+B: the bank before, held the next; B+C: the next, held the one before
+    said = p.say('PAIRS =' + banks)
+    went = {}
+    for name, plays, switches, ms in (('A+B from 2B', 4, (A, B), 120), ('B+C from 2B', 4, (B, C), 120), ('A+B held from 2B', 4, (A, B), 1200),
+                                      ('B+C held from 2B', 4, (B, C), 1200), ('A+B from 1B', 1, (A, B), 120), ('B+C from 10C', 29, (B, C), 120),
+                                      ('B+C with none loaded', -1, (B, C), 120)):
+        p.setting(G_PRESET, plays)
+        went[name] = s.press(*switches, ms=ms)
+    load = lambda n: [('preset_loader_load', n)]
+    row('a pair\'s bank step loads the same place in the next bank or in the one before, around the ten, and from 1A with none loaded',
+        said and said[0].split()[1] == banks and went == {
+            'A+B from 2B': load(1), 'B+C from 2B': load(7), 'A+B held from 2B': load(7), 'B+C held from 2B': load(1), 'A+B from 1B': load(28),
+            'B+C from 10C': load(2), 'B+C with none loaded': load(3)}, [said, went])
+    missing.add(7)
+    p.setting(G_PRESET, 4)
+    did = s.press(B, C, ms=120)
+    row('onto a place with no preset a bank step does nothing, as MIDI\'s bank step', did == [], did)
+    missing.clear()
+    p.setting(G_PRESET, 4)
+    p.say('PAIRS =' + chosen)
 
     # kept in HyperRig's record
     p.stored, p.written = None, None

@@ -520,21 +520,25 @@ assert.equal(run('hrStTilesParse(["ERR x"])'),null);
         node(HEAD + r'''
 HyperRigMini.acceptPong(input.pong,'usb-cdc');
 assert.equal(allowed('RAMP'),true);
-const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255','FSA 1 1 13 23 0','FSA 2 1 13 3 255','RAMP ='+'97'.repeat(18),'PAIRS ='+'0400ff0900ff0300ff080200','PAIRS ='+'00'.repeat(12),'MAP last','PREC 0 head','PREC 29','PREC 5 begin 1490 0a1b2c3d','PREC 5 +00ff','PREC 5 end','MAP 0 =02001eff14020000','MAP 23 ='+'00'.repeat(8),'TILES =','TILES =0103030005','TILES ='+'ab'.repeat(64)];
+const r='RAMP ='+'00'.repeat(18), fsa='FSA 0 1 11 0 255', right=[r,'RAMP ='+'1f'.repeat(18),fsa,'FSA 2 1 11 2 255','FSA 1 0 12 0 255','FSA 1 1 13 23 0','FSA 2 1 13 3 255','RAMP ='+'97'.repeat(18),'PAIRS ='+'0400ff0900ff0300ff080200','PAIRS ='+'00'.repeat(12),'PAIRS ='+'1600ff1700ff1900ff1600ff','MAP last','PREC 0 head','PREC 29','PREC 5 begin 1490 0a1b2c3d','PREC 5 +00ff','PREC 5 end','MAP 0 =02001eff14020000','MAP 23 ='+'00'.repeat(8),'TILES =','TILES =0103030005','TILES ='+'ab'.repeat(64)];
 assert.equal(allowed('MAP'),true,'a read of the map, as other reads');
 assert.equal(allowed('TILES'),true,'a read of the rows of the stage view, as other reads');
 for(const c of right) assert.equal(allowed(c),false,'before HRID: '+c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
 for(const c of right) assert.equal(allowed(c),true,c);
 assert.equal(allowed('FSA 0 1 4 0 255'),true,'the other actions as before');
-for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 0 2 13 0 255','FSA 0 1 14 0 255','FSA 3 1 99 0 255','PAIRS ='+'0b'+'00'.repeat(11),'PAIRS =00','PAIRS x','MAP 24 ='+'00'.repeat(8),'MAP 0 =00','MAP 0 '+'00'.repeat(8),'MAP lastx','PREC 30 head','PREC 31','PREC 5 begin 1490 xyz','PREC 5 +0','PREC 5 +'+'00'.repeat(65),'RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x','TILES =0','TILES ='+'ab'.repeat(65),'TILES =AB','TILES x','TILES = 01','TILES =01 ']) assert.equal(allowed(c),false,c);
+for(const c of ['FSA 0 0 11 0 255','FSA 0 2 11 0 255','FSA 0 1 12 0 255','FSA 0 2 12 0 255','FSA 0 0 13 0 255','FSA 0 2 13 0 255','FSA 0 1 14 0 255','FSA 3 1 99 0 255','PAIRS ='+'0b'+'00'.repeat(11),'PAIRS ='+'15'+'00'.repeat(11),'PAIRS ='+'00'.repeat(9)+'180000','PAIRS =00','PAIRS x','MAP 24 ='+'00'.repeat(8),'MAP 0 =00','MAP 0 '+'00'.repeat(8),'MAP lastx','PREC 30 head','PREC 31','PREC 5 begin 1490 xyz','PREC 5 +0','PREC 5 +'+'00'.repeat(65),'RAMP =00','RAMP ='+'0'.repeat(35),'RAMP ='+'00'.repeat(19),'RAMP ='+'AB'.repeat(18),'RAMP = '+'00'.repeat(18),'RAMP x','TILES =0','TILES ='+'ab'.repeat(65),'TILES =AB','TILES x','TILES = 01','TILES =01 ']) assert.equal(allowed(c),false,c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
 for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
 ''', self.payload())
-        for text in ('<script src="product-ramp.js"></script>', '["Ramp while held…", 11]', '["Ramp on/off…", 12]', '["On while held…", 13]', '<script src="product-undo.js"></script>', '<script src="product-versions.js"></script>', '<script src="product-typed.js"></script>', '<script src="product-pairs.js"></script>', 'PAIRS =|MAP \\d+ =|GEQ', 'hrPairsLines()', 'hrMapLines()', 'if (t !== 8 && t !== 13) return null;',
+        for text in ('<script src="product-ramp.js"></script>', '["Ramp while held…", 11]', '["Ramp on/off…", 12]', '["On while held…", 13]', '<script src="product-undo.js"></script>', '<script src="product-versions.js"></script>', '<script src="product-typed.js"></script>', '<script src="product-pairs.js"></script>', 'PAIRS =|MAP \\d+ =|GEQ', 'hrPairsLines()',
+                     'if (ns[i] !== curPreset) await loadPreset(ns[i]);', 'if (ks[i] !== S.snap) await goSnap(ks[i]);', 'hrMapLines()', 'if (t !== 8 && t !== 13) return null;',
                      'if (t === 8 || t === 13) {', '"While held: " + fsBlockLabel(x)', 'hrRampArgs(box, f, g)', 'hrRampLines()',
                      'interval: ["Interval", "hrsemi"]'):
             self.assertIn(text, self.page)
+        # the bank steps of the pairs: chosen in the pairs' own script, done on the stage view as the pedal does them
+        self.assertIn('const HR_PAIR_BANKS = [["Next bank", 22], ["Previous bank", 23]];', self.files['editor/web/product-pairs.js'].decode('utf-8'))
+        self.assertIn('else if (t === 22 || t === 23) {', self.files['editor/web/product-stage.js'].decode('utf-8'))
         self.assertIn('RAMP', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')
 
     def test_a_scene_without_a_preset_stays_in_the_pedals_memory(self):

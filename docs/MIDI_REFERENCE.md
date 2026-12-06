@@ -115,6 +115,9 @@ the value it asks for (any, or one), and an action:
 
 - **Once a press** is a controller at 64 or more, or a note on; so a controller that sends 127 and then 0 for one press does it
   once. An entry that asks for one value, and a program change, act when that message comes.
+- **Steps** (the next and the previous preset or scene here, and the values 8 and 9 of the scene's controller) go to another
+  one that is there. With one preset, or one scene, a step does nothing: what plays is not loaded again. A preset or a scene
+  that a message names is loaded also when it plays already.
 - **Sent back**, so the controller's lights and screen follow: a preset entry when the pedal's preset becomes its preset (its
   program change; a controller with its value, or 127; a note on), a block entry when the block goes on or off (the value or
   127, and 0; a note on and a note off), a knob entry when the knob moves (a controller with the knob's place on its way, 0 to

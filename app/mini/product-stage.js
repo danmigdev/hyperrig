@@ -253,7 +253,8 @@ function hrStageRender() {
   requestAnimationFrame(hrStFit);
 }
 
-/* A tile of my own, pressed. A scene and a preset (and its scene) here; the rest as a switch does them (the page's stDo). */
+/* A tile of my own, or a pair's half, pressed. A scene and a preset (and its scene) here, and a pair's bank step as the pedal does it (actions.c: the
+ * same place in the next bank or in the one before, nothing loaded when that place is empty); the rest as a switch does them (the page's stDo). */
 async function hrStMine(x) {
   const [t, a, b] = x;
   if (t === 1) { if (S.snaps[a]) await goSnap(a); else toast(`Scene ${a + 1} is not in this preset.`, "err"); }
@@ -262,7 +263,10 @@ async function hrStMine(x) {
     if (curPreset !== a) { HR_ST.bank = null; await loadPreset(a); }
     if (b < 8 && S.snaps[b] && S.snap !== b) await goSnap(b);
   } else if (t === 25) { if (typeof hrGtrNext === "function") await hrGtrNext(); }
-  else await stDo(x);
+  else if (t === 22 || t === 23) {
+    const to = (Math.max(0, curPreset) + (t === 22 ? 1 : -1) * PRESETS_PER_BANK + PRESET_N) % PRESET_N;
+    if (plist.some(p => p[0] === to)) { HR_ST.bank = null; await loadPreset(to); } else toast(`Preset ${hrStSlot(to)} is empty.`, "err");
+  } else await stDo(x);
 }
 
 async function hrStPress(key) {

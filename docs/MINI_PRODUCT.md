@@ -40,7 +40,13 @@ switches) the pairs work too (`pairs.c`): a press waits 45 ms for its neighbour,
 B+C are the group of three scenes before and after, or the preset before and after. B+C held a
 second is the tuner, and a tap closes it. The lights show the scenes of the group. In Custom, A+B and B+C do what the
 player chose for them, a tap and a hold each (`PAIRS`), as `actions.c` does an action of the switches; with none
-chosen nothing waits.
+chosen nothing waits. A pair can also be a bank step (the kinds 22 and 23 of `actions.c`, which MIDI's map has too): the
+same place in the next bank or in the one before, and nothing when no preset is there.
+
+A step to the next or the previous preset, or scene, never loads the one that plays (`selection_preset_step` and
+`scene_application_flush`, each under `MINI_PRODUCT`). The application's step came round to it when no other was there and
+loaded it again, which paused the sound and dropped what was not saved. What is named is loaded as before, also when it
+plays already: a switch's preset or scene, `PLOAD`, `SNAP`, MIDI's program change and its scene controller.
 
 A hold of the kind 13 keeps a block on while the switch is held, chosen as Toggle block chooses it; a ramp whose kind
 has 128 added switches its block on while it moves (`ramp.c`).
@@ -266,12 +272,12 @@ written into stored presets. `REC` and `INJ`, the diagnostic words, lend the mem
 
 | | With |
 | --- | --- |
-| The switches, banks, pairs, holds, lights of the scenes, wheel, battery, `HRID`, `STAGE` | `tools/check_mini_panel.py` |
+| The switches, banks, pairs, holds, the step to another preset, lights of the scenes, wheel, battery, `HRID`, `STAGE` | `tools/check_mini_panel.py` |
 | Ramps, and a block on while held | `tools/check_mini_ramp.py` |
-| The pairs of Custom | `tools/check_mini_custom_pairs.py` |
+| The pairs of Custom, and their bank steps | `tools/check_mini_custom_pairs.py` |
 | HyperRig's own record, ten banks, the presets of 11A and 11B moved | `tools/check_mini_own.py` |
 | A stored preset read and written whole | `tools/check_mini_records.py` |
-| Eight scenes, stored and read, what does not fit, blocks that come later, the pairs | `tools/check_mini_scenes.py` |
+| Eight scenes, stored and read, what does not fit, blocks that come later, the step to another scene, the pairs | `tools/check_mini_scenes.py` |
 | A chain without a capture in both sections, sixteen blocks stored and read | `tools/check_mini_places.py` |
 | Captures and cab IRs, power cut at each erase and program; an uploaded cab that is heard at once | `tools/check_mini_library.py` |
 | A block in the place of another | `tools/check_mini_replace.py` |

@@ -35,8 +35,17 @@ replaced your own actions on the pedal, it brings them back, as this computer ke
 
 **Two switches together** in Custom: under the switches, A+B and B+C each have a tap and a hold
 (one second), chosen as a switch's are: the preset before and the next, the tuner, a block, a
-scene. With none chosen the pairs do nothing, as before. With one chosen, a switch pressed alone
+scene. The pairs alone can also be **Next bank** and **Previous bank**: the same place in the next
+bank or in the one before, 2B from 1B for example, around the ten banks. When no preset is in that
+place, nothing happens. With none chosen the pairs do nothing, as before. With one chosen, a switch pressed alone
 waits 45 ms for its neighbour before it acts. Stomp and Scenes keep their own pairs. Beside the preset's name, the editor marks a pedal that is bypassed or in live mode.
+
+**The next and the previous preset or scene**, wherever they are chosen (a switch or a pair in
+Custom, the pairs of Stomp, A and C held in Scenes, the stage view, MIDI), go to another one that
+is there. When there is no other, with one preset or with one scene, the step does nothing: what
+plays is not loaded again, and what you changed and did not save stays. A preset or a scene that
+a switch of Custom or Scenes, or a MIDI message, chooses by its number is loaded as before, also
+when it plays already.
 
 **Ramp while held** is a choice for the hold of A, B or C, in Stomp, Scenes and Custom: while the
 switch is held, a knob of a block goes to where you set it, in the time you give it, and when you
@@ -593,6 +602,8 @@ With Sync the time follows the tempo that is tapped, typed in the editor or sent
   had one or two gaps in every ten seconds that the phone's did not have: its link's.
 - In this version Swell and the harmonizer take about one percent more of the pedal's time than the pedal counts for
   them, in the simulator.
+- **Steps and bank steps** as they are from 1.4.0 (a step that leaves what plays alone; the next and the previous bank for
+  two switches together) were checked in the simulator only: they were not tried on a pedal.
 - Editing over Bluetooth was tried on one Windows computer with its USB Bluetooth adapter. The Android app edits over Bluetooth;
   the app of this version was checked offline only, not with a phone and a pedal. There is no app for iPhone and iPad yet.
 - The second flash memory that some TANK-MINIs have (ID `0x856014`) is known to the loader and the installer from 1.1.0, in
