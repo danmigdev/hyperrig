@@ -120,6 +120,11 @@ class Framing(unittest.TestCase):
         c = self.console([[], ["PRE 3 6 2 1 'CLEAN AMB' t=p8,p9 s=3"], ['@L 1 2 3', 'PLIST end current=3'], ['late']])
         self.assertEqual(c.ask('PLIST'), ["PRE 3 6 2 1 'CLEAN AMB' t=p8,p9 s=3", 'PLIST end current=3'])
         self.assertEqual(c.current, 3)
+        # A list whose last line is known may pause between two lines for longer than the quiet that ends other answers (a pedal's
+        # PLIST did, 190 ms before the line of slot 30): the answer goes on to its last line.
+        c = self.console([[], ["PRE 5 6 4 2 'CRNCH RHYTM' t=p1 s=3"], [], [], [], [], ["PRE 30 82 83 49 'HyperRig' t=p0 s=0", 'PLIST end current=5'], ['late']])
+        self.assertEqual(c.ask('PLIST'), ["PRE 5 6 4 2 'CRNCH RHYTM' t=p1 s=3", "PRE 30 82 83 49 'HyperRig' t=p0 s=0", 'PLIST end current=5'])
+        self.assertEqual(c.current, 5)
         c = self.console([['STG win=1 blk=5/6'], ['W espera_c0=1 max=2 split=0'], [], [], [], [], ['never read']])
         self.assertEqual(c.ask('STAT'), ['STG win=1 blk=5/6', 'W espera_c0=1 max=2 split=0'])
         c = self.console([['ERR PLOAD empty or invalid slot'], ['more']])

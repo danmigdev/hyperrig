@@ -107,6 +107,13 @@ class SerialLink:
         import serial                                    # pyserial; only a run that opens a port needs it
         self.port = serial.Serial(port, 115200, timeout=0.02, write_timeout=2)
         self.left = b''
+        # The pedal's console passes over the first line after the port is opened (seen on a pedal: HRID sent first got no answer):
+        # an empty line first, and what it brings is not an answer to anything.
+        time.sleep(0.3)
+        self.port.write(bytes([10]))                     # a line end
+        self.port.flush()
+        time.sleep(0.4)
+        self.port.reset_input_buffer()
 
     def write(self, text):
         self.port.write(text.encode('utf-8') + b'\n')
@@ -184,8 +191,8 @@ class Console:
                 since = self.now()
                 if any(line.startswith('ERR') or (end and line.startswith(end)) for line in fresh):
                     break
-            elif since is not None and self.now() - since >= self.quiet:
-                break
+            elif since is not None and self.now() - since >= (self.quiet * 10 if end else self.quiet):
+                break                                     # a list whose last line is known may pause between two lines (PLIST did, 190 ms)
             else:
                 self.wait(0.005)
         self._learn(text, got)
