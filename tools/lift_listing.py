@@ -65,6 +65,7 @@ class Program:
         for address, name, kind in sorted(symbols, key=lambda x: (x[2] != 'STT_FUNC', x[1])):
             self.named.setdefault(address, name)
         self.starts = sorted(set(self.functions.values()))
+        self.start_set = set(self.starts)
         self.tab = table.load()
         self.decoder = objdump.Decoder(self.tab)
 
@@ -105,6 +106,7 @@ class Function:
     def __init__(self, program, name, start):
         self.p, self.name, self.start, self.end = program, name, start, program.end_of(start)
         self.items, self.labels, self.calls, self.tail = {}, set(), set(), set()
+        self.taken = set()                               # functions whose address it has as a number: they are called through registers
         todo = [start]
         while todo:
             at = todo.pop()
@@ -122,6 +124,9 @@ class Function:
         """One instruction, or a pair: (what, after, texts). what: the rule of the single one, or ('pair', first, second)."""
         insn, raw, size, text = self.p.decode(at)
         op = check.operands(insn, raw)
+        for number in re.findall(r'(?<![\w.])\d{8}(?![\w.])', text):
+            if int(number) & ~1 in self.p.start_set:
+                self.taken.add(int(number) & ~1)
         if insn.id.endswith('.p'):
             base = self.p.tab.by_id(insn.id[:-2])
             first = rules.rule(base.id, text)
@@ -253,12 +258,15 @@ class Function:
             raise Refused(f'{self.name}: no control for {what}')
 
     watched = False                                       # every instruction says the registers before it (hr_watch)
+    hooked = frozenset()                                  # addresses before whose instruction the running program is asked (hr_hook)
 
     def write(self, item, lines, pad='    '):
         what = item['what']
         lines.append(f'{pad}/* {item["at"]:x}: {" | ".join(item["texts"])} */')
         if self.watched:
             lines.append(f'{pad}{OUT} hr_watch(c, {item["at"]:#x}u);')
+        if item['at'] in self.hooked:                    # the program that runs the C is asked before this instruction, and may change memory
+            lines.append(f'{pad}{OUT} hr_hook(c, {item["at"]:#x}u); {IN}')
         k = what[0]
         if k == 'pair':
             first, second = what[1], what[2]
@@ -399,6 +407,8 @@ def main(argv=None):
     parser.add_argument('--stub', action='append', default=[], help='NAME=VALUE: a function that is not translated and answers VALUE in r0')
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     parser.add_argument('--hook', action='append', default=[], help='NAME: a function, or a label that is called, which the program that runs the C does itself (hr_hook)')
+    parser.add_argument('--hook-at', action='append', default=[], help='ADDRESS: the program that runs the C is asked before the instruction there (hr_hook), as a place where a task waits for another')
+    parser.add_argument('--follow-addresses', action='store_true', help='also translate the functions whose address a translated function has as a number: callbacks')
     args = parser.parse_args(argv)
     program = Program(args.elf)
     todo, done, refused, missing = [], {}, {}, set()
@@ -406,6 +416,7 @@ def main(argv=None):
     place = lambda n: program.functions.get(n, labels.get(n))
     stubs = {place(n): int(v, 0) for n, v in (s.split('=') for s in args.stub) if place(n) is not None}
     hooks = {place(n) for n in args.hook if place(n) is not None}
+    hook_ats = frozenset(int(a, 0) for a in args.hook_at)
     stub_addresses = {int(a, 0): int(v, 0) for a, v in (s.split('=') for s in args.stub_address)}
     for name in args.functions:
         if name not in program.functions:
@@ -419,11 +430,12 @@ def main(argv=None):
         try:
             function = Function(program, name, start)
             function.watched = name in args.watch
+            function.hooked = hook_ats
             done[start] = (function, function.c())
         except (Refused, rules.NoRule) as error:
             refused[start] = f'{name}: {error}'
             continue
-        for target in sorted(function.calls | function.tail):
+        for target in sorted(function.calls | function.tail | (function.taken if args.follow_addresses else set())):
             if target in program.starts or program.bytes_at(target, 2) is not None:
                 if args.no_callees:
                     missing.add(target)

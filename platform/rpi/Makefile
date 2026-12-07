@@ -51,6 +51,16 @@ loop: $(OUT)/hr_loop
 $(OUT)/hr_loop: tools/hr_loop.c $(OUT)/libhrcore.a
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(OUT)/libhrcore.a -lasound -lm
 
+# PEDAL=FOLDER (what tools/lift_base_pedal.py wrote) builds hr_pedal: the pedal's whole sound path over a file. A program of its
+# own, with its own translated C; the pedal's memory is one array from address 0. Not part of `all`.
+pedal: $(OUT)/hr_pedal
+
+$(OUT)/obj/pedal-lifted.o: $(PEDAL)/lifted.c | $(OUT)/obj
+	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -c $< -o $@
+
+$(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o -lm
+
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj
 	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing $(CPPFLAGS) -c $< -o $@
@@ -64,4 +74,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects loop
+.PHONY: all objects loop pedal

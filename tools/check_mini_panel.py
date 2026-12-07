@@ -108,6 +108,10 @@ class Panel:
             out += c
         return out.decode('ascii')
 
+    # For a check that runs more than one thing of the application in turns: at[address] is called before the instruction at
+    # that address and says whether it moved the processor; skip is an address that is not asked about once; halt ends go.
+    at, skip, halt = None, None, False
+
     def run(self, name, args, limit=400_000, stop=sim.RETURN):
         cpu = self.cpu
         cpu.R[:len(args)] = [a & sim.M for a in args]
@@ -124,6 +128,14 @@ class Panel:
             names[self.where[BLE_COMMAND]] = LEGACY_BLE_COMMAND
         start = cpu.steps
         while cpu.pc != stop:
+            if self.at and cpu.pc in self.at:           # a check's own doing before the instruction at an address
+                if self.skip == cpu.pc:
+                    self.skip = None                    # it was asked when the processor came here before
+                elif self.at[cpu.pc](self):
+                    if self.halt:
+                        self.halt = False
+                        return cpu.R[0]
+                    continue
             service = names.get(cpu.pc)
             if service:
                 a = cpu.R[:4]
@@ -160,6 +172,11 @@ class Panel:
                 continue
             insn, raw, size = cpu.decode(cpu.pc)
             text = codec.format(insn, raw)
+            moved = re.fullmatch('sp = r([0-9]+)', text)
+            if moved:                                   # upstream's model of this one wants its hardware run's record: the move is all it does
+                cpu.sp = cpu.R[int(moved[1])]
+                cpu.pc += size
+                continue
             if text in ('lockset', 'csync') or re.fullmatch(r'r\d+ = cnum', text):
                 if text.endswith('cnum'):
                     cpu.R[int(text[1:text.index(' ')])] = 0

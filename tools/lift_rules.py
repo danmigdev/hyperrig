@@ -168,6 +168,9 @@ def rule(ident, text):
     m = re.fullmatch(rf'rep {N} {N} \{{', text) if ident == 'rep.i' else None
     if m:
         return ('rep', num(m[2]), None)
+    m = re.fullmatch(rf'sp = {R}', text)
+    if m:                                               # the stack goes where a register says: a call that wants it aligned, and its way back
+        return ('do', f'sp = {m[1]};')
     if re.fullmatch(rf'sp = (?:{R}|{N})', text):
         return ('system', text)
     m = re.fullmatch(rf'{R} = rev8\({R}\)', text)
@@ -255,6 +258,8 @@ def rule(ident, text):
     m = re.fullmatch(rf'd\[(.+)\] = {P}', text)
     if m:
         where, pre, post = address(m[1])
+        if pre:
+            return ('do', f'{{ uint64_t v = {pair(m[2], m[3])}; {pre} ST64({where}, v); }}')
         return ('do', f'{pre} ST64({where}, {pair(m[2], m[3])}); {post}'.strip())
 
     # --- loads ---
@@ -270,6 +275,8 @@ def rule(ident, text):
     m = re.fullmatch(rf'{MEM} = {X}', text)
     if m:
         where, pre, post = address(m[2])
+        if pre:                                         # what is stored is what the register held before the address moved: `[++r0=8] = r0`
+            return ('do', f'{{ uint32_t v = {val(m[3])}; {pre} {store(SIZES[m[1]], where, "v")} }}')
         return ('do', f'{pre} {store(SIZES[m[1]], where, val(m[3]))} {post}'.strip())
     m = re.fullmatch(rf'{MEM} (\+|-|&|\||\^|>>>|>>|<<)= (~?)(?:\(?{N} << {R}\)?|{X})', text)
     if m:
@@ -277,6 +284,9 @@ def rule(ident, text):
         where, pre, post = address(inside)
         operand = f'({num(bit)} << ({by} & 31u))' if by else val(plain)
         operand = f'~{operand}' if invert else operand
+        if pre:
+            expr, _ = binary(op, load(SIZES[size], False, where), 'v')
+            return ('do', f'{{ uint32_t v = {operand}; {pre} {store(SIZES[size], where, expr)} }}')
         expr, _ = binary(op, load(SIZES[size], False, where), operand)
         return ('do', f'{pre} {store(SIZES[size], where, expr)} {post}'.strip())
 

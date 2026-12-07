@@ -21,6 +21,14 @@ which is not part of this project's work.
   behind it. A file at another rate than 48 kHz is resampled, and then the cab comes 8 samples later.
 - `core/hrlimit.c`: the limiter at the output. Nothing passes its ceiling; what is under the ceiling goes out as it came, a
   millisecond later. Both outputs get the same gain.
+- `core/hrpedal.c`: the pedal's whole sound path, as the pedal's application has it: its sound task with the chain of its own
+  effects, the capture, and what stands behind them. It is not written again: `tools/lift_base_pedal.py` turns the
+  application's code, as it was built for the pedal, into C that does the same arithmetic step for step, and `hrpedal.c` runs
+  that C on a copy of the pedal's memory, block for block, as the pedal's converter and its system drive it: the sound task
+  and the task that helps it with the capture are two contexts that take turns. `tools/hr_pedal.c` runs it over a WAV file
+  and says what a block costs. `make PEDAL=FOLDER pedal` builds it, with the folder that the tool wrote; the C in that folder
+  is large, is not kept in Git and keeps the application's licence and notice. It is a program of its own, apart from the
+  rig below.
 - `core/hrwav.c`: WAV files of 16, 24 or 32 bits and of 32-bit floating point in, 24 bits out.
 - `core/hrbase.c`: the effects that the pedal's application has of its own (the chorus, the delays, the reverbs and the
   rest of its list), for a rig. They are not written again: `tools/lift_base_effects.py` turns the application's code, as

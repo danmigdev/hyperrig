@@ -12,10 +12,14 @@
  *     heap ADDRESS FIRST END    a call of ADDRESS is a request for memory (r0 bytes), answered from FIRST up to END
  *     ram                       answers "ram ADDRESS:WORD..." for every word of the RAM that is other than in the image
  *     time ADDRESS N ARG... COUNT   the call COUNT times over, on the memory as it goes; answers "time NANOSECONDS" for one call
- *     task ADDRESS STACK WAIT   a task of the application: the function at ADDRESS, which does not return, with registers and a
- *                               stack of its own (STACK is its top). WAIT is the address of the service it waits at (a build
- *                               with --hook of that address)
- *     resume                    the task goes on from where it waited, until it waits again; answers "resume FAULT"
+ *     task N ADDRESS STACK      task N (0 or 1) of the application: the function at ADDRESS, which does not return, with
+ *                               registers and a stack of its own (STACK is its top)
+ *     turns WAIT POST SEMAPHORE SPIN WORD IDLE WORK FIRST SECOND
+ *                               where the tasks take turns (see below, at the tasks): the system's wait and post, the
+ *                               semaphore of task 1, the place where a task spins until WORD is 0, the place where task 1
+ *                               looks for work, which there is when WORK is not 0 or FIRST and SECOND differ. A build with
+ *                               --hook of the first two and --hook-at of the other two
+ *     resume N                  task N goes on from where it gave way, until it gives way again; answers "resume FAULT"
  * Numbers are hexadecimal. */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -99,30 +103,68 @@ void hr_fault(struct hr_cpu *c, const char *why)
 /* The address that stands for the allocator, and the memory it gives: each request its own piece, nothing given back. */
 static uint32_t allocator, heap, heap_end;
 
-/* A task of the application: a function that never returns and waits at a service of the pedal's system. Here it has its own
- * registers, its own stack in the pedal's memory and its own stack of this program; where it waits it gives way to the script,
- * and `resume` lets it go on. One task. */
-static ucontext_t script_side, task_side;
-static struct hr_cpu task_cpu;
-static uint32_t task_entry, task_waits_at;
-static int in_task, task_over;
+/* The application's tasks: functions that never return and wait at a service of the pedal's system. Here each has its own
+ * registers, its own stack in the pedal's memory and its own stack of this program. One of them runs at a time, as on one core;
+ * who runs next is decided at four places only, the same way as tools/lift_check_sound.py decides it for the simulator:
+ *   - the system's wait: the task gives way to whoever let it go on, and goes on behind the wait when it is let again;
+ *   - the system's post of the helper task's semaphore: that task, if it waits, goes on at once, until it gives way;
+ *   - the place where a task spins until a word of the memory is 0: if the word is not 0 and the helper idles, the helper goes on;
+ *   - the place where the helper looks for work: if there is none, it gives way (it idles).
+ * Task 0 is let go on by the script (`resume 0`), task 1 is the helper. */
+enum { TASKS = 2, SCRIPT = TASKS, OWN_STACK = 16 << 20 };  /* the C of a traced build keeps much on this program's stack */
+static ucontext_t side[TASKS + 1];
+static struct hr_cpu task_cpu[TASKS];
+static uint32_t task_entry[TASKS];
+static int let_by[TASKS], made[TASKS], waits[TASKS], idles[TASKS], over[TASKS], running = SCRIPT;
+static uint32_t wait_at, post_at, helper_semaphore, spin_at, spin_word, idle_at, idle_word, idle_first, idle_second;
 
-static void task_body(void)
+static void task_body(int n)
 {
-    hr_call(&task_cpu, task_entry);
-    task_over = 1;                                      /* it returned, which a task does not: the script is told */
-    swapcontext(&task_side, &script_side);
+    hr_call(&task_cpu[n], task_entry[n]);
+    over[n] = 1;                                        /* it returned, which a task does not: the script is told */
+    swapcontext(&side[n], &side[let_by[n]]);
 }
 
-/* A service that a build with --hook leaves to this program. */
+static void go_on(int n)
+{
+    int from = running;
+    let_by[n] = from;
+    waits[n] = idles[n] = 0;
+    running = n;
+    swapcontext(&side[from], &side[n]);
+    running = from;
+}
+
+static void give_way(void)
+{
+    int me = running;
+    swapcontext(&side[me], &side[let_by[me]]);
+}
+
+/* What a build with --hook or --hook-at leaves to this program. */
 void hr_hook(struct hr_cpu *c, uint32_t address)
 {
-    if (in_task && address == task_waits_at) {
-        swapcontext(&task_side, &script_side);          /* the task waits; it goes on here when the script says resume */
+    if (address == wait_at && wait_at) {
+        if (running != SCRIPT) {
+            waits[running] = 1;
+            give_way();
+        }
         c->r[0] = 0;                                    /* the wait is over, without a fault */
-        return;
-    }
-    hr_fault(c, "a service that this program does not do");
+    } else if (address == post_at && post_at) {
+        uint32_t semaphore = c->r[0];
+        c->r[0] = 0;
+        if (semaphore == helper_semaphore && made[1] && waits[1] && running != 1)
+            go_on(1);
+    } else if (address == spin_at && spin_at) {
+        if (LD32(spin_word) && made[1] && idles[1] && running != 1)
+            go_on(1);
+    } else if (address == idle_at && idle_at) {
+        if (running == 1 && !LD32(idle_word) && LD32(idle_first) == LD32(idle_second)) {
+            idles[1] = 1;
+            give_way();
+        }
+    } else
+        hr_fault(c, "a service that this program does not do");
 }
 
 /* The processor's own instructions, as the checks' simulated pedal has them: one core, whose number is 0, and no interrupts. */
@@ -165,8 +207,12 @@ void hr_call(struct hr_cpu *c, uint32_t address)
     }
     if (lo < hr_function_count && hr_functions[lo].address == address)
         hr_functions[lo].function(c);
-    else
-        hr_fault(c, "a call through a register to an address that is no translated function");
+    else {
+        static char which[96];
+        if (!fault)
+            snprintf(which, sizeof which, "a call through a register to %x, which is no translated function", address);
+        hr_fault(c, which);
+    }
 }
 
 int main(int argc, char **argv)
@@ -209,27 +255,29 @@ int main(int argc, char **argv)
             if (fscanf(f, "%x %x %x", &allocator, &heap, &heap_end) != 3)
                 return 2;
         } else if (!strcmp(what, "task")) {
-            enum { OWN_STACK = 1 << 20 };
-            uint32_t top;
+            uint32_t n, top;
             char *own = malloc(OWN_STACK);
-            if (fscanf(f, "%x %x %x", &task_entry, &top, &task_waits_at) != 3 || !own || task_side.uc_stack.ss_sp)
+            if (fscanf(f, "%x", &n) != 1 || n >= TASKS || made[n] || fscanf(f, "%x %x", &task_entry[n], &top) != 2 || !own)
                 return 2;
-            memset(&task_cpu, 0, sizeof task_cpu);
-            task_cpu.sp = top;
-            task_cpu.rets = RETURN;
-            getcontext(&task_side);
-            task_side.uc_stack.ss_sp = own;
-            task_side.uc_stack.ss_size = OWN_STACK;
-            task_side.uc_link = &script_side;
-            makecontext(&task_side, task_body, 0);
+            memset(&task_cpu[n], 0, sizeof task_cpu[n]);
+            task_cpu[n].sp = top;
+            task_cpu[n].rets = RETURN;
+            getcontext(&side[n]);
+            side[n].uc_stack.ss_sp = own;
+            side[n].uc_stack.ss_size = OWN_STACK;
+            side[n].uc_link = &side[SCRIPT];
+            makecontext(&side[n], (void (*)(void))task_body, 1, (int)n);
+            made[n] = 1;
+        } else if (!strcmp(what, "turns")) {
+            if (fscanf(f, "%x %x %x %x %x %x %x %x %x", &wait_at, &post_at, &helper_semaphore, &spin_at, &spin_word, &idle_at, &idle_word, &idle_first, &idle_second) != 9)
+                return 2;
         } else if (!strcmp(what, "resume")) {
-            if (!task_side.uc_stack.ss_sp || task_over)
+            uint32_t n;
+            if (fscanf(f, "%x", &n) != 1 || n >= TASKS || !made[n] || over[n])
                 return 2;
             fault = 0;
-            in_task = 1;
-            swapcontext(&script_side, &task_side);
-            in_task = 0;
-            printf("resume %s\n", task_over ? "the task returned" : fault ? fault : "-");
+            go_on((int)n);
+            printf("resume %s\n", over[n] ? "the task returned" : fault ? fault : "-");
         } else if (!strcmp(what, "time")) {
             uint32_t args[16], count, i;
             struct timespec a, b;

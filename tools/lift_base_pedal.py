@@ -1,0 +1,88 @@
+"""The application's whole sound path as C for another machine: the sound task and the second task with the capture's helper,
+the two callbacks, the mode service, and the making and setting of effects, with the memory at the start and a table of addresses.
+
+    python -B tools/lift_base_pedal.py BUILD OUT_FOLDER
+
+BUILD is a built application (tools/build_hyperrig_mini_image.py, without --product). OUT_FOLDER gets:
+- lifted.c, lifted.h, hr_lift.h: the translated C of everything those entries reach, callbacks included; the pedal's system and
+  its sound hardware answer 0 (the list of tools/lift_check_sound.py), and the four places where the tasks take turns are left
+  to the program that runs the C (hr_hook);
+- base-image.bin: the memory as the checks' simulated pedal has it at its start, with the address that stands for the allocator;
+- hr_pedal_table.h: the addresses a program needs, and the pedal's list of effects with their parameters.
+
+platform/rpi/core/hrpedal.c runs this (`make PEDAL=OUT_FOLDER`). What it gives is compared with the simulator by
+tools/lift_check_sound.py. The C is the application's code in another form: it is not kept in Git."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
+import check_mini_panel as harness  # noqa: E402
+import lift_check_effect as effect  # noqa: E402
+import lift_check_sound as sound  # noqa: E402
+import lift_listing  # noqa: E402
+
+MORE = ('effect_parameter_lifecycle_parameter_commit',)   # beside the entries of the sound check
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('build', type=Path)
+    parser.add_argument('out', type=Path)
+    args = parser.parse_args(argv)
+    elf = args.build / 'link/app.elf'
+    panel, where = effect.pedal(args.build)
+    at = sound.places(lift_listing.Program(elf), where)
+    if sound.lift(elf, args.out, where, at, more=MORE):
+        print('some function that these reach is not translated: see above')
+        return 1
+    shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
+    cpu = panel.cpu
+    span = effect.SPAN
+    image = b''.join(struct.pack('<II', page << 12, 4096) + bytes(data) for page, data in sorted(cpu.mem.pages.items()) if span[0] <= page << 12 < span[1])
+    (args.out / 'base-image.bin').write_bytes(image)
+    answers = json.loads((ROOT / 'tests/data/pedal_answers.json').read_text(encoding='utf-8'))
+    effects, current = [], None
+    for line in answers['FXT']:
+        m = re.fullmatch(r'FXT (\d+) (\S+) cost=(\d+)(?: .*)?', line)
+        if m:
+            current = {'type': int(m[1]), 'name': m[2], 'rows': []}
+            effects.append(current)
+            continue
+        m = re.fullmatch(r'FXT\s+(\d+) (\S+) (-?\d+)\.\.(-?\d+) \((-?\d+)\)', line)
+        if m and current is not None:
+            current['rows'].append((int(m[1]), m[2], int(m[3]), int(m[4]), int(m[5])))
+    lines = ['/* Written by tools/lift_base_pedal.py: do not edit. */', '#ifndef HYPERRIG_PEDAL_TABLE_H', '#define HYPERRIG_PEDAL_TABLE_H',
+             "/* Where the tasks take turns: the system's wait and post, the second task's semaphore, the place where the sound task spins",
+             " * for the helper, the helper's word of work, the place where the helper looks for work, two counts that differ when a job",
+             ' * was posted. */',
+             f'#define HR_PEDAL_WAIT {at["wait"]:#x}u', f'#define HR_PEDAL_POST {at["post"]:#x}u', f'#define HR_PEDAL_SEMAPHORE {at["semaphore"]:#x}u',
+             f'#define HR_PEDAL_SPIN {at["spin"]:#x}u', f'#define HR_PEDAL_WORK {at["work"]:#x}u', f'#define HR_PEDAL_IDLE {at["idle"]:#x}u',
+             f'#define HR_PEDAL_FIRST {at["first"]:#x}u', f'#define HR_PEDAL_SECOND {at["second"]:#x}u',
+             f'#define HR_PEDAL_ALLOCATOR {effect.ALLOCATOR:#x}u', f'#define HR_PEDAL_HEAP {effect.HEAP:#x}u', f'#define HR_PEDAL_HEAP_END {effect.HEAP_END:#x}u',
+             f'#define HR_PEDAL_IN {sound.IN:#x}u                /* 128 frames in, two words each */', f'#define HR_PEDAL_OUT {sound.OUT:#x}u               /* 128 frames out */',
+             f'#define HR_PEDAL_TASK_STACK {sound.TASK_STACK:#x}u', f'#define HR_PEDAL_SECOND_STACK {sound.SECOND_STACK:#x}u',
+             f'#define HR_PEDAL_STACK {harness.sim.STACK_TOP:#x}u', f'#define HR_PEDAL_RETURN {harness.sim.RETURN:#x}u',
+             f'#define HR_PEDAL_END {span[1]:#x}u               /* the first address behind the flash */',
+             f'#define HR_PEDAL_STATE {where["L01c26890"]:#x}u             /* the state of the sound: + 280 the mode, + 380 blocks written, + 384 blocks read */',
+             'struct hr_pedal_row { const char *name; int row, low, high, normal; };',
+             'struct hr_pedal_effect { const char *name; int type; struct hr_pedal_row rows[7]; };',
+             'static const struct hr_pedal_effect hr_pedal_effects[] = {']
+    for e in effects:
+        rows = ', '.join(f'{{ "{name}", {row}, {low}, {high}, {normal} }}' for row, name, low, high, normal in e['rows'])
+        lines.append(f'    {{ "{e["name"]}", {e["type"]}, {{ {rows} }} }},')
+    lines += ['};', '#endif', '']
+    (args.out / 'hr_pedal_table.h').write_bytes('\n'.join(lines).encode('utf-8'))
+    print(f'{len(effects)} effects in the table; the image is {len(image)} bytes; the files are in {args.out}')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

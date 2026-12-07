@@ -1,0 +1,109 @@
+/* The pedal's whole sound path over a WAV file (core/hrpedal.c), and what a block of it costs on this machine.
+ *
+ *     hr_pedal IMAGE IN.wav OUT.wav [--mode M] [--path P] [EFFECT[:parameter=number...] ...]
+ *     hr_pedal --list
+ *
+ * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote. The left channel of IN.wav goes in, block for block
+ * of 128 frames at 48 kHz, as the pedal's converter gives it; OUT.wav has the pedal's two outputs. Mode 2, the default, is the
+ * mode the pedal plays in: the capture that the application carries, its chain and what stands behind them; mode 1 passes the
+ * input through. Each EFFECT is one of the pedal's own, made at the end of path P (0, the default: before the capture; 1: behind
+ * it), with the parameters the pedal's console has for it. Says the time of a block: the middle one, the longest, and how many
+ * were longer than the block lasts. This is a run from a file: no sound card, and nothing that an ear has judged. */
+#define _POSIX_C_SOURCE 199309L
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "hrpedal.h"
+#include "hrwav.h"
+
+static int by_time(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y;
+}
+
+int main(int argc, char **argv)
+{
+    struct hr_wav in;
+    float *out;
+    double *took;
+    long blocks, b, late = 0;
+    int mode = 2, path = 0, k, i;
+    if (argc == 2 && !strcmp(argv[1], "--list")) {
+        unsigned n;
+        for (n = 0; hr_pedal_name(n); ++n)
+            printf("%d %s\n", hr_pedal_type(hr_pedal_name(n)), hr_pedal_name(n));
+        return 0;
+    }
+    if (argc < 4)
+        return fprintf(stderr, "usage: hr_pedal IMAGE IN.wav OUT.wav [--mode M] [--path P] [EFFECT[:parameter=number...] ...]\n"), 2;
+    for (k = 4; k + 1 < argc; ++k)
+        if (!strcmp(argv[k], "--mode"))
+            mode = atoi(argv[k + 1]);
+    if (hr_wav_read(argv[2], &in) || in.rate != 48000)
+        return fprintf(stderr, "%s is no WAV file at 48 kHz\n", argv[2]), 1;
+    if (hr_pedal_start(argv[1], mode))
+        return fprintf(stderr, "the pedal does not start: %s\n", hr_pedal_fault()), 1;
+    for (k = 4; k < argc; ++k) {
+        char *name = argv[k], *rest, *next;
+        int place;
+        if (!strcmp(name, "--mode")) {
+            ++k;
+            continue;
+        }
+        if (!strcmp(name, "--path") && k + 1 < argc) {
+            path = atoi(argv[++k]);
+            continue;
+        }
+        rest = strchr(name, ':');
+        if (rest)
+            *rest++ = 0;
+        place = hr_pedal_effect(path, hr_pedal_type(name));
+        if (place < 0)
+            return fprintf(stderr, "the pedal does not make \"%s\" (%d)%s%s\n", name, place, hr_pedal_fault() ? ": " : "", hr_pedal_fault() ? hr_pedal_fault() : ""), 1;
+        for (; rest && *rest; rest = next) {
+            char *equals;
+            next = strchr(rest, ':');
+            if (next)
+                *next++ = 0;
+            equals = strchr(rest, '=');
+            if (!equals)
+                return fprintf(stderr, "\"%s\" is not parameter=number\n", rest), 1;
+            *equals = 0;
+            if (hr_pedal_set(place, rest, atoi(equals + 1)))
+                return fprintf(stderr, "%s has no parameter \"%s\"\n", name, rest), 1;
+        }
+    }
+    blocks = in.frames / HR_PEDAL_FRAMES;
+    out = calloc((size_t)blocks * HR_PEDAL_FRAMES * 2 + 2, sizeof *out);
+    took = calloc((size_t)blocks + 1, sizeof *took);
+    if (!out || !took)
+        return 1;
+    for (b = 0; b < blocks; ++b) {
+        int32_t x[HR_PEDAL_FRAMES], left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES];
+        struct timespec from, to;
+        for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+            float v = in.samples[(size_t)(b * HR_PEDAL_FRAMES + i) * in.channels] * 8388608.0f;
+            x[i] = v >= 8388607.0f ? 8388607 : v <= -8388608.0f ? -8388608 : (int32_t)lrintf(v);
+        }
+        clock_gettime(CLOCK_MONOTONIC, &from);
+        hr_pedal_block(x, left, right);
+        clock_gettime(CLOCK_MONOTONIC, &to);
+        took[b] = (double)(to.tv_sec - from.tv_sec) * 1e6 + (double)(to.tv_nsec - from.tv_nsec) / 1e3;
+        late += took[b] > HR_PEDAL_FRAMES * 1e6 / 48000.0;
+        for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+            out[(size_t)(b * HR_PEDAL_FRAMES + i) * 2] = (float)left[i] / 8388608.0f;
+            out[(size_t)(b * HR_PEDAL_FRAMES + i) * 2 + 1] = (float)right[i] / 8388608.0f;
+        }
+    }
+    if (hr_pedal_fault())
+        return fprintf(stderr, "the pedal's code stopped: %s\n", hr_pedal_fault()), 1;
+    if (hr_wav_write(argv[3], out, blocks * HR_PEDAL_FRAMES, 2, 48000))
+        return fprintf(stderr, "%s cannot be written\n", argv[3]), 1;
+    qsort(took, (size_t)blocks, sizeof *took, by_time);
+    printf("%ld blocks of %d frames in mode %d: the middle one took %.1f microseconds, the longest %.1f, of the %.0f a block lasts; %ld were longer than that\n",
+           blocks, HR_PEDAL_FRAMES, mode, blocks ? took[blocks / 2] : 0.0, blocks ? took[blocks - 1] : 0.0, HR_PEDAL_FRAMES * 1e6 / 48000.0, late);
+    return 0;
+}

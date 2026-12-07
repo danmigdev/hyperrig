@@ -78,7 +78,8 @@ class Sources(unittest.TestCase):
     def test_the_layer_has_no_copy_of_the_firmwares_sound_code(self):
         # One source for the pedal and for the Pi: the effects are the firmware's files, and what is beside them was written for here.
         self.assertEqual(sorted(p.name for p in (PLATFORM / 'core').iterdir()),
-                         ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrlimit.c', 'hrlimit.h', 'hrrig.c', 'hrrig.h', 'hrwav.c', 'hrwav.h'])
+                         ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrlimit.c', 'hrlimit.h', 'hrpedal.c', 'hrpedal.h', 'hrrig.c', 'hrrig.h',
+                          'hrwav.c', 'hrwav.h'])
         for name in ('hrcab.c', 'hrlimit.c', 'hrrig.c', 'hrwav.c'):
             text = (PLATFORM / 'core' / name).read_text(encoding='utf-8')
             self.assertNotIn('effects.h', text, name)                  # they know the effects only through hrcore.h
@@ -89,6 +90,16 @@ class Sources(unittest.TestCase):
         self.assertIn('ifneq ($(BASE),)', (PLATFORM / 'Makefile').read_text(encoding='utf-8'))
         for name in ('hrcab.c', 'hrlimit.c', 'hrwav.c', 'hrcore.c'):
             self.assertNotIn('hrbase.h', (PLATFORM / 'core' / name).read_text(encoding='utf-8'), name)
+        # the pedal's whole sound path is a program of its own (hr_pedal), built only when it is given its translated C; it has no
+        # address of its own either: the translator's table has them
+        pedal = (PLATFORM / 'core' / 'hrpedal.c').read_text(encoding='utf-8')
+        self.assertNotRegex(pedal, r'L0[0-9a-f]{7}')
+        self.assertNotRegex(pedal, r'0x0[12][0-9a-fA-F]{6}')
+        makefile = (PLATFORM / 'Makefile').read_text(encoding='utf-8')
+        self.assertIn('pedal: $(OUT)/hr_pedal', makefile)
+        self.assertNotIn('hrpedal', makefile.split('pedal: $(OUT)/hr_pedal')[0])        # nothing of `all` has it
+        for name in ('hrcab.c', 'hrlimit.c', 'hrwav.c', 'hrcore.c', 'hrrig.c', 'hrbase.c'):
+            self.assertNotIn('hrpedal.h', (PLATFORM / 'core' / name).read_text(encoding='utf-8'), name)
 
     def test_the_readme_has_every_word_of_a_preset(self):
         readme = (PLATFORM / 'README.md').read_text(encoding='utf-8')
