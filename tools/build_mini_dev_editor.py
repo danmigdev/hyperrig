@@ -199,7 +199,10 @@ PRODUCT_PAGE = [
      '  const n = ["Unison", "Minor 2nd", "Major 2nd", "Minor 3rd", "Major 3rd", "4th", "Tritone", "5th", "Minor 6th", "Major 6th", "Minor 7th", "Major 7th", "Octave"];\n'
      '  return Array.from({ length: 49 }, (_, i) => { const v = i - 24, a = Math.abs(v), w = a === 24 ? "Two octaves" : a > 12 ? "Octave and " + n[a - 12].toLowerCase() : n[a];\n'
      '    return v ? w + (v > 0 ? " up" : " down") : w; }); })() };\n'
-     'const HR_PARAM = { key: ["Key", "hrkey"], scale: ["Scale", "hrscale"], voice1: ["Voice 1", "hrvoice"], voice2: ["Voice 2", "hrvoice"], interval: ["Interval", "hrsemi"] };\n'
+     '/* The voiced boost (mini/product/fx_vboost.c): its three voices by name. */\n'
+     'HR_LIST.hrvoicing = { first: 0, names: ["Treble", "Tape", "Preamp"], tip: "Treble lifts the highs and leaves the lows as they are. Tape rounds early and softens the top. Preamp is the whole guitar, a little uneven." };\n'
+     'const HR_PARAM = { key: ["Key", "hrkey"], scale: ["Scale", "hrscale"], voice1: ["Voice 1", "hrvoice"], voice2: ["Voice 2", "hrvoice"], interval: ["Interval", "hrsemi"],\n'
+     '  voicing: ["Voicing", "hrvoicing"] };\n'
      'const SYNC = ["free",'),
     ('function plabel0(n) { ', 'function plabel0(n) { if (HR_PARAM[n]) return { lab: HR_PARAM[n][0], unit: HR_PARAM[n][1] }; '),
     ('function fmtVal0(v, unit) {\n', 'function fmtVal0(v, unit) {\n  if (HR_LIST[unit]) return HR_LIST[unit].names[v - HR_LIST[unit].first] || v;\n'),
@@ -432,6 +435,14 @@ PRODUCT_PAGE += [
 PRODUCT_PAGE += [
     ('(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; await loadPreset(ns[i]); }', '(i + (t === 3 ? 1 : -1) + ns.length) % ns.length; if (ns[i] !== curPreset) await loadPreset(ns[i]); }'),
     ('(i + (t === 5 ? 1 : -1) + ks.length) % ks.length; await goSnap(ks[i]); }', '(i + (t === 5 ? 1 : -1) + ks.length) % ks.length; if (ks[i] !== S.snap) await goSnap(ks[i]); }'),
+]
+# A level for the chorus, the flanger, the phaser and the tremolo (firmware mini/product/modlevel.c): the pedal lists the knob, and the page
+# shows it as any other. Here its tips, and that the room is read again after it moved, because a level that is not 0 dB takes time.
+PRODUCT_PAGE += [
+    ('const KNOB_TIP = { ', 'const KNOB_TIP = { ' + ''.join('"{0}.nivel_db": "Level: louder or softer, from -12 to +12 dB. At 0 the {0} is as loud as it has always been.", '.format(n) for n in ('chorus', 'flanger', 'phaser', 'tremolo'))),
+    ('  if (name === "mono" || (type === "tremolo" && name === "estereo")) return "cpu";',
+     '  if (name === "mono" || (type === "tremolo" && name === "estereo")) return "cpu";\n'
+     '  if (name === "nivel_db" && ["chorus", "flanger", "phaser", "tremolo"].includes(type)) return "cpu";'),
 ]
 # The pedal's USB numbers: the vendor of the chip with HyperRig's product, and 3654 of the builds before the released 0.2.0.
 PRODUCT_PAGE += [

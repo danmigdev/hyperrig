@@ -43,7 +43,7 @@ LOADER = 'build/mini-stage-22c'
 V4_SHA = 'd5d6109bc707a6402cbed7506fd53aced23baeb27f6ac7ca8703e3f11d2376a2'
 FIRMWARE_CHECKS = ['packed', 'panel', 'scenes', 'midi', 'midi_map', 'usb', 'transports', 'ble_central', 'ble_controllers', 'profiles', 'uac', 'library', 'tuner', 'swap', 'scene_captures', 'air', 'ramp', 'custom_pairs',
                    'own', 'features', 'records', 'cab', 'globals', 'effect_block', 'effects', 'harmonizer', 'embedded_capture', 'task_heap', 'entry_guard', 'boot_guard',
-                   'loudness', 'parametric', 'places', 'replace']
+                   'loudness', 'parametric', 'places', 'replace', 'modlevel']
 # Rows of the firmware checks that do not hold on the firmware with Bluetooth audio (docs/RELEASE_BUILD.md), each with why. The
 # checks model the application of the product build without Bluetooth audio; the firmware with Bluetooth audio does these things in
 # its Bluetooth parts or with its own capture worker. On that firmware (its record says bluetooth_audio, or sealed for the sealed
@@ -70,7 +70,7 @@ BLUETOOTH_FIRMWARE = {
 }
 # Seconds each step took on a runner of the release workflow (run 47358521652, the slower of the two firmwares). Only how --shard
 # shares the steps among the workflow's jobs depends on them, never what runs or what holds; a step not named here counts a minute.
-WEIGHTS = {'fw:packed': 2606, 'fw:uac': 1888, 'fw:places': 1131, 'fw:swap': 961, 'fw:cab': 774, 'fw:library': 772, 'fw:effects': 718,
+WEIGHTS = {'fw:packed': 2606, 'fw:uac': 1888, 'fw:places': 1131, 'fw:swap': 961, 'fw:cab': 774, 'fw:library': 772, 'fw:effects': 718, 'fw:modlevel': 681,
            'fw:parametric': 671, 'stage_target': 557, 'fw:globals': 469, 'fw:effect_block': 401, 'fw:harmonizer': 372, 'fw:panel': 355,
            'fw:midi': 324, 'fw:loudness': 320, 'fw:scene_captures': 299, 'fw:replace': 227, 'fw:profiles': 202, 'installer': 106,
            'pytest': 87, 'fw:scenes': 73, 'fw:usb': 61, 'fw:own': 50, 'fw:ramp': 40, 'fw:ble_central': 33, 'fw:task_heap': 31,

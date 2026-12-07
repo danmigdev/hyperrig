@@ -35,9 +35,9 @@ FIRST, PARAMETERS, MEMORY, STATE, SAMPLES, HEAP = 40, 70, 84, 288, block.SAMPLES
 CLOCK = ('L01c1f7f0', 20)
 TEMPO = ('L01c1f7f0', 12)                   # the tap tempo, in tenths of a beat a minute
 NAMES = list(reference.EFFECTS)
-COSTS = {'octaver': 8000, 'swell': 4000, 'reverse': 6500, 'ensemble': 6000, 'vintage': 7200, 'glide': 12000, 'ambience': 3600, 'dual': 7400}
-GROUPS = {'octaver': 'drive', 'swell': 'dynamics', 'reverse': 'delay', 'ensemble': 'mod', 'vintage': 'delay', 'glide': 'mod', 'ambience': 'reverb', 'dual': 'delay'}
-LIGHTS = {'octaver': 3, 'swell': 8, 'reverse': 5, 'ensemble': 11, 'vintage': 5, 'glide': 11, 'ambience': 27, 'dual': 5}
+COSTS = {'octaver': 8000, 'swell': 4000, 'reverse': 6500, 'ensemble': 6000, 'vintage': 7200, 'glide': 12000, 'ambience': 3600, 'dual': 7400, 'vboost': 2800}
+GROUPS = {'octaver': 'drive', 'swell': 'dynamics', 'reverse': 'delay', 'ensemble': 'mod', 'vintage': 'delay', 'glide': 'mod', 'ambience': 'reverb', 'dual': 'delay', 'vboost': 'drive'}
+LIGHTS = {'octaver': 3, 'swell': 8, 'reverse': 5, 'ensemble': 11, 'vintage': 5, 'glide': 11, 'ambience': 27, 'dual': 5, 'vboost': 3}
 FULL, LOUDEST = 8388607, reference.LIMIT
 sim, codec = harness.sim, harness.codec
 
@@ -130,7 +130,9 @@ def check(build, before=None):
     first, last = 0x01C00000, p.where['ultrarig_ram_code_end']
     table = [p.where[f'hyperrig_fx_{n}'] for n in NAMES]
     code = [p.word(e + 104) for e in table]
-    row('the descriptions are in the RAM, and what runs an effect', all(first <= e < 0x01C80000 for e in table) and all(first <= a < last for a in code), [hex(a) for a in code])
+    # the descriptions themselves are in the flash; the frame's sound reads none of them, which each effect's rows on the flash say
+    row('the descriptions are in the flash, and what runs an effect is in the RAM', all(0x02000000 <= e < 0x03000000 for e in table) and all(first <= a < last for a in code),
+        [[hex(e) for e in table], [hex(a) for a in code]])
     for k, name in enumerate(NAMES):
         life(build, FIRST + k, name, row)
     stored(build, before, row)

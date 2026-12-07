@@ -2762,6 +2762,15 @@ L01c0fb70:
 L01c0fb76:
     r3 = r4
     call effect_processing_dispatch
+; HyperRig MINI, product option: the level of the chorus, the flanger, the phaser and the tremolo, on what the block gave, with the other
+; channel's samples for a block that was worked on two (mini/product/modlevel.c).
+.if MINI_PRODUCT
+    r0 = r13
+    r1 = r15
+    r2 = r14
+    r3 = [sp+64]
+    call hyperrig_modlevel_sound  ; @call.xl
+.endif
     r1 = [sp+88]
     r0 = 0
     b[r11+11] = r0

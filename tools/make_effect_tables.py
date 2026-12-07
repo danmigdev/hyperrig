@@ -87,6 +87,22 @@ AMBIENCE_LINES, AMBIENCE_PASSES = (251, 317, 397, 503), (59, 41)
 AMBIENCE_DECAY = [[min(65535, round(65536 * 10 ** (-3 * n / (t * QUARTER)))) for t in between(0.3, 3.0)] for n in AMBIENCE_LINES]
 AMBIENCE_TONE = [round(65536 * (1 - math.exp(-2 * math.pi * hz / QUARTER))) for hz in between(1200.0, 5000.0)]
 
+# The voiced boost: three voices on one path. A corner under which the sound is kept as it is (Treble) or left out (Tape, Preamp), a
+# curve v - 4/27 v^3 whose 1 is twice the full level, met early (pre, in 1/256) and off its middle (bias) as the voice says, and a
+# low-pass at the top. What follows the curve (post) puts a small sound back at the gain of the knob: 1 / (pre * the curve's slope at
+# the bias).
+VBOOST_ONE = 1 << 24
+VBOOST_TREBLE = [onepole(hz) for hz in between(700.0, 3000.0)]
+VBOOST_TAPE = [onepole(hz) for hz in between(3000.0, 10000.0)]
+VBOOST_PREAMP_LOW = [onepole(hz) for hz in between(50.0, 160.0)]
+VBOOST_PREAMP_TOP = [onepole(hz) for hz in between(4000.0, 12000.0)]
+VBOOST_TAPE_LOW = onepole(40.0)
+VBOOST_PRE = [256, 512, 384]
+VBOOST_BIASES = (0.15, 0.0, 0.30)
+VBOOST_BIAS = [round(b * VBOOST_ONE) for b in VBOOST_BIASES]
+VBOOST_POST = [round(65536 * 256 / (pre * (1 - 4 / 9 * b * b))) for pre, b in zip(VBOOST_PRE, VBOOST_BIASES)]
+VBOOST_THIRD = round(65536 * 4 / 27)
+
 
 def rows(values, per=12):
     return ',\n'.join('    ' + ', '.join(str(v) for v in values[i:i + per]) for i in range(0, len(values), per))
@@ -95,7 +111,10 @@ def rows(values, per=12):
 def text():
     out = ['/* The numbers of the product effects. Made by tools/make_effect_tables.py, which says where they come from: do not edit by hand. */']
     for name, values in (('sub_low', SUB_LOW), ('sub_lower', SUB_LOWER), ('up_tone', UP_TONE), ('drive', DRIVE), ('makeup', MAKEUP),
-                         ('swell_floor', SWELL_FLOOR), ('swell_ratio', SWELL_RATIO), ('damping', DAMPING)):
+                         ('swell_floor', SWELL_FLOOR), ('swell_ratio', SWELL_RATIO), ('damping', DAMPING),
+                         ('vboost_treble', VBOOST_TREBLE), ('vboost_tape', VBOOST_TAPE), ('vboost_preamp_low', VBOOST_PREAMP_LOW),
+                         ('vboost_preamp_top', VBOOST_PREAMP_TOP), ('vboost_pre', VBOOST_PRE), ('vboost_bias', VBOOST_BIAS),
+                         ('vboost_post', VBOOST_POST)):
         out.append(f'#define {name.upper()}_VALUES \\\n' + rows(values).replace('\n', ' \\\n'))
     out.append(f'enum {{ KEEP = {KEEP}, TAPS = {TAPS}, FADE = {FADE} }};')
     out.append('#define FIR_VALUES \\\n' + rows(FIR[:TAPS // 2]))
@@ -104,6 +123,7 @@ def text():
                + ', '.join(f'AMBIENCE_P{i} = {n}' for i, n in enumerate(AMBIENCE_PASSES)) + ' };')
     out.append('#define AMBIENCE_DECAY_VALUES \\\n' + ', \\\n'.join('    { ' + ', '.join(str(v) for v in row) + ' }' for row in AMBIENCE_DECAY))
     out.append('#define AMBIENCE_TONE_VALUES \\\n' + rows(AMBIENCE_TONE).replace('\n', ' \\\n'))
+    out.append(f'enum {{ VBOOST_TAPE_LOW = {VBOOST_TAPE_LOW}, VBOOST_THIRD = {VBOOST_THIRD} }};')
     return '\n'.join(out) + '\n'
 
 

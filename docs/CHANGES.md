@@ -4,6 +4,35 @@ What is new in each release of HyperRig for the TANK-MINI. To update a pedal tha
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
 
+## 1.4.0
+
+- **Voiced Boost.** A new block among the drives: a boost of 0 to 24 dB with a voice of its own, one of three. Treble lifts
+  the highs and leaves the lows as they are; Tape rounds early and evenly and softens the top; Preamp is the whole guitar on
+  a slightly uneven curve. A Tone for each voice and a Level of its own. It takes about 14 % of the pedal's time for blocks
+  beside a capture at the faster speed and 72 bytes of memory ([guide](guide/effects.md#voiced-boost)). Checked in the
+  simulator against its arithmetic, sample for sample, and played on one pedal with a development build, where it worked.
+- **A level for Chorus, Flanger, Phaser and Tremolo.** Each has a **Level** knob, -12 to +12 dB, so that a modulation
+  need not be softer or louder than the sound without it. At 0 dB the block is as it was, sample for sample, and a
+  preset from before reads 0; presets and scenes keep the level. Another level takes some 3 % of the pedal's time for
+  blocks while the block is on, twice that for a Chorus not set to mono and a Tremolo set to stereo
+  ([guide](guide/effects.md#the-level-of-chorus-flanger-phaser-and-tremolo)). Checked in the simulator: every level
+  sample for sample, both channels of a block that makes two, a level that moves, blocks switched off and on, stored
+  presets and scenes, and that an older build can have left nothing but 0 where the level is kept. Tried on one pedal
+  with a development build: the knob worked on the four.
+- **Shorter gaps when a sound changes.** A scene that brings its own capture, and a capture chosen from the library, no longer
+  mute the output: only the capture is held for a moment and the rest of the chain plays on, where 1.3.0 was silent for about
+  0.13 s. At the faster processor speed a preset that brings another capture or another cab IR mutes the output for about half
+  as long as before: another capture about 0.1 s (0.16 before), another cab IR 0.06 to 0.09 s (0.13), both 0.2 to 0.28 s
+  (0.43 to 0.48). At the standard speed those preset changes are as they were ([guide](guide/limits.md#changing-sounds-how-long-the-pedal-is-silent)).
+  Measured on one pedal by its own trace of each block, ten changes of each kind, and then played on it, where the changes
+  worked; not recorded at the output. Two things that were tried and measured did not go in: reads twice as large, which made the output run dry now and
+  then, and saves written in small pieces, which made a save slower.
+- **As much memory for presets as in 1.3.0.** The two additions took 0.9 KB of the pedal's RAM, and a preset that fills the
+  memory for effects then refused a cab block that went back to the pedal's own IR. The descriptions of HyperRig's own
+  effects are in the flash now, with only what the sound needs of them in the RAM, and the heap is as large as it was.
+  Tried on a pedal: with the preset that showed it, the same free memory as 1.3.0 and the cab block changed four times
+  without a refusal.
+
 ## 1.3.0
 
 - **One HyperRig.** 1.1.1 and 1.2.0 came as two firmwares, with and without Bluetooth audio, because the music's parts

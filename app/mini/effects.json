@@ -92,6 +92,16 @@
         "mezcla_pct": "Mix: up to 50 the repeats come in, from there the guitar goes out.",
         "sync": "Sync: the time as a note of the tap tempo, in place of Time. Free is the Time knob."
       }
+    },
+    "vboost": {
+      "name": "Voiced Boost",
+      "colour": "#d9a441",
+      "icon": "<path d=\"M4 18h16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.800\" stroke-linecap=\"round\" opacity=\".6\"/><path d=\"M4 15c5 0 6-9 9-9s2 5 7 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.200\" stroke-linecap=\"round\"/>",
+      "tips": {
+        "ganancia_db": "Gain: how much louder the voice makes the guitar. Low, it is a clean lift; high, the peaks are rounded.",
+        "voicing": "Voicing: Treble lifts the highs and leaves the lows as they are. Tape rounds early and softens the top. Preamp is the whole guitar, a little uneven.",
+        "tono_pct": "Tone: for Treble, where the lift begins, from 0.7 to 3 kHz. For Tape, how much of the top stays. For Preamp, from full and dark to tight and bright."
+      }
     }
   }
 }

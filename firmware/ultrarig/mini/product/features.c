@@ -41,6 +41,7 @@ enum { BACK_NONE, BACK_PEDAL, BACK_ASKED };               /* a restart that wait
 extern uint8_t L01c26890[], L01c1f180[];
 extern uint8_t L01c2685e[];                               /* the application's gesture of A and B: 0 when neither is down */
 extern void bond_records_and_prints_print_b(const char *format, ...);
+extern void hyperrig_effects_start(void);                 /* effects.c: what the sound needs of the effects comes into the RAM */
 extern void storage_coordination_irq_enter(void);
 extern void storage_coordination_irq_leave(void);
 extern void storage_coordination_notify(int event, int what, int value);
@@ -147,6 +148,7 @@ int hyperrig_bluetooth_wished(void)
 /* From main_task, once, before the effects' pool is made: what is wished takes its memory now. */
 void hyperrig_features_start(void)
 {
+    hyperrig_effects_start();
     read();
     features.now &= BLUETOOTH_OFF;
     if ((features.want & USB_AUDIO_ON) && hyperrig_uac_memory())
