@@ -35,6 +35,6 @@ Installing HyperRig replaces the firmware of the pedal, at your own risk and wit
 
 ## What this guide describes
 
-This guide is written for HyperRig 1.4.0, which is in development, and ships with that release: from 1.3.0 on, each release has it as `HyperRig-<version>-guide.zip`, to be read without a network from its `index.html`. Where a thing came with a certain version, the page says so. The list of changes of every release is in the project's [change list](https://github.com/danmigdev/hyperrig/blob/main/docs/CHANGES.md).
+This guide is written for HyperRig 1.4.0 and ships with that release: from 1.3.0 on, each release has it as `HyperRig-<version>-guide.zip`, to be read without a network from its `index.html`. Where a thing came with a certain version, the page says so. The list of changes of every release is in the project's [change list](https://github.com/danmigdev/hyperrig/blob/main/docs/CHANGES.md).
 
 The pictures and the short animations were made with the program itself and a **simulated pedal**. They show what the screen looks like; they are not a test of a pedal or of its sound. What was tried on a real pedal, and what was not, is in [platforms and what was tried](platforms.md).

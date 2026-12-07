@@ -43,20 +43,20 @@ How each of these is used is in the [guide](https://danmigdev.github.io/hyperrig
 
 ### Windows and the pedal's firmware
 
-1. Download [HyperRig-1.3.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Windows-x64.zip)
+1. Download [HyperRig-1.4.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.4.0/HyperRig-1.4.0-Windows-x64.zip)
    and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
 3. Follow the guide's [first run](https://danmigdev.github.io/hyperrig/first-run.html).
 
 ### Android
 
-The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.3.0: update the pedal with the
-Windows program first. Download [HyperRig-1.3.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.3.0/HyperRig-1.3.0-Android.apk);
+The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.4.0: update the pedal with the
+Windows program first. Download [HyperRig-1.4.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.4.0/HyperRig-1.4.0-Android.apk);
 what it does and does not is in the guide's [Android app](https://danmigdev.github.io/hyperrig/android.html), and how
 it is built and what was checked in the [Android guide](app/android/README.md).
 
 Everything of a version is in one release:
-[release v1.3.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.3.0) has the program, the app, the
+[release v1.4.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.4.0) has the program, the app, the
 firmware by itself, the guide to read without a network, `SHA256SUMS` and `provenance.json`. Earlier ones stay where
 they were: firmware and program 0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the
 Android app 1.0.0 for that firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
