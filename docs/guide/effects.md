@@ -111,7 +111,7 @@ Since 1.4.0. A boost with a voice of its own, among the drives: it makes the gui
 It takes about 14 % of the pedal's time for blocks beside a capture at the faster processor speed, and almost no memory. At the standard speed beside a capture it will often not fit. It has no oversampling: at a high gain a very bright, very loud sound can come out rough.
 
 ::: tried
-Checked in the simulator, where the firmware's samples are those of its arithmetic in every voicing, and by tests on tones: the lift of Treble, the gain of the knob for a small sound, Tape's even curve and Preamp's uneven one, and that a high tone does not fold back at the defaults. Not heard on a pedal.
+Checked in the simulator, where the firmware's samples are those of its arithmetic in every voicing, and by tests on tones: the lift of Treble, the gain of the knob for a small sound, Tape's even curve and Preamp's uneven one, and that a high tone does not fold back at the defaults. Played on one pedal on 7 December 2026 with a development build of 1.4.0, where it worked.
 :::
 
 ## The level of Chorus, Flanger, Phaser and Tremolo
@@ -119,6 +119,10 @@ Checked in the simulator, where the firmware's samples are those of its arithmet
 Since 1.4.0 each of the four has a **Level**, from -12 to +12 dB, for a modulation that comes out softer or louder than the sound without it. At 0 dB, where it starts, the block sounds as it always did, and so does every preset from before. It can be turned while you play, and presets and scenes keep it.
 
 A level other than 0 dB takes some 3 % of the pedal's time for blocks while the block is on, and twice that for a Chorus that is not set to mono and a Tremolo that is set to stereo. An older HyperRig plays the preset without the level, and stores it without it.
+
+::: tried
+Checked in the simulator: every level sample for sample, both channels of a block that makes two, a level that moves, blocks switched off and on, stored presets and scenes. Tried on one pedal on 7 December 2026 with a development build of 1.4.0: the knob worked on the four.
+:::
 
 ## One sound in stereo
 
