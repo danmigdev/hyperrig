@@ -4,6 +4,7 @@
 #
 #     make -C platform/rpi OUT=/some/build/folder          the library, hr_render and hr_rig, with the C compiler of the machine
 #     make -C platform/rpi OUT=... CC="clang --target=aarch64-linux-gnu -mcpu=cortex-a72" objects      for a Pi 4, compile only
+#     make -C platform/rpi OUT=... loop                    hr_loop, the sound card's two directions as one loop (needs libasound2-dev)
 #
 # OUT has to be given: nothing is built into the source tree.
 
@@ -37,6 +38,12 @@ $(OUT)/hr_render: tools/hr_render.c $(OUT)/libhrcore.a
 $(OUT)/hr_rig: tools/hr_rig.c $(OUT)/libhrcore.a
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(OUT)/libhrcore.a -lm
 
+# The sound card's loop needs the ALSA library (libasound2-dev): it is not part of `all`, which a PC without it can build.
+loop: $(OUT)/hr_loop
+
+$(OUT)/hr_loop: tools/hr_loop.c $(OUT)/libhrcore.a
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(OUT)/libhrcore.a -lasound -lm
+
 $(OUT)/obj/%.o: $(PRODUCT)/%.c | $(OUT)/obj
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 
@@ -46,4 +53,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects
+.PHONY: all objects loop

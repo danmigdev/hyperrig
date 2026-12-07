@@ -26,6 +26,13 @@ which is not part of this project's work.
 - `tools/hr_rig.c`: a whole rig over a WAV file: a preset, a file of two input channels in, a file of two outputs out.
 - `Makefile`: the library `libhrcore.a`, `hr_render` and `hr_rig`. The build goes to a folder given as `OUT`, never into the
   sources.
+- `tools/hr_loop.c`: the sound card's two directions as one loop, on the Pi. `hr_loop measure` sends a click out and says how
+  many frames later it comes in, with a cable from an output to an input: the round trip of the card and the loop.
+  `hr_loop through PRESET` plays the inputs through a rig to the outputs and says how long the blocks took to make. It
+  needs the ALSA library and is built with `make ... loop`. It builds on a PC; it has not run on a Pi or with a sound card.
+- `setup/setup.sh`: everything that is changed on the Pi, from a fresh Raspberry Pi OS Lite (64-bit): the packages, the
+  Pisound's overlay, the rights for real-time sound, the processor's governor, and Raspberry Pi's real-time kernel as a
+  step of its own. `sh setup.sh report` only says what the Pi is. Not run on a Pi yet.
 
 The cab, the limiter and the rig were written for this platform. The pedal's application is not in them.
 
