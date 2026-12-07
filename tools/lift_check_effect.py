@@ -31,7 +31,10 @@ from elftools.elf.elffile import ELFFile  # noqa: E402
 
 M = 0xFFFFFFFF
 RAM, SPAN = (0x01C00000, 0x02000000), (0x01C00000, 0x02100000)
-ALLOCATOR, HEAP, SAMPLES, BLOCK = 0x01C60000, 0x01C64000, 0x01C70000, 128
+# In the pedal's address space, behind what the application has of its RAM and before its flash, where nothing of the pedal is: the
+# address that stands for the allocator, the samples of a block, and the memory the effects ask for. Each request gets its own
+# piece, eight bytes the unit, and nothing is given back: tools/lift/hr_script.c and platform/rpi/core/hrbase.c do the same.
+ALLOCATOR, SAMPLES, HEAP, HEAP_END, BLOCK = 0x01C80000, 0x01C80100, 0x01C81000, 0x02000000, 128
 ENTRIES = ('effect_setup_create', 'effect_processing_dispatch')
 BY_HAND = {'console_helpers_now_ms': 10_000}               # services the simulated pedal answers with more than a fixed number
 
@@ -80,7 +83,17 @@ def pedal(build):
         for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():
             where.setdefault(symbol.name, symbol['st_value'])
     where['the_allocator'] = ALLOCATOR
-    harness.RECORDED['the_allocator'] = HEAP
+    free = [HEAP]
+
+    def give(a):
+        size = (a[0] + 7) & ~7
+        if size > HEAP_END - free[0]:
+            return 0
+        give.asked.append(a[0])
+        free[0] += size
+        return free[0] - size
+    give.asked = []
+    harness.RECORDED['the_allocator'] = give
     harness.sim.CPU = Traced                             # the simulator without the hardware test's word under the stack, and with its trace
     panel = harness.Panel(app, manifest['application_layout'], where)
     panel.cpu.mem.write(where['L01c32db0'] + 52, struct.pack('<I', ALLOCATOR))
@@ -110,7 +123,7 @@ def main(argv=None):
     elf = args.build / 'link/app.elf'
     program = lift_listing.Program(elf)
     stubs = [f'{name}={BY_HAND.get(name, answer or 0)}' for name, answer in harness.RECORDED.items() if name in program.functions]
-    argv_lift = [str(elf), str(args.out), *ENTRIES, '--stub-address', f'{ALLOCATOR:#x}={HEAP:#x}'] + [x for s in stubs for x in ('--stub', s)] + (['--trace'] if args.trace else []) + (['--watch', args.watch] if args.watch else [])
+    argv_lift = [str(elf), str(args.out), *ENTRIES] + [x for s in stubs for x in ('--stub', s)] + (['--trace'] if args.trace else []) + (['--watch', args.watch] if args.watch else [])
     lift_listing.main(argv_lift)
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
     shutil.copy(ROOT / 'tools/lift/hr_script.c', args.out / 'hr_script.c')
@@ -128,7 +141,7 @@ def main(argv=None):
         first = words_of(cpu.mem, SPAN)
         image = b''.join(struct.pack('<II', page << 12, 4096) + bytes(data) for page, data in sorted(cpu.mem.pages.items()) if SPAN[0] <= page << 12 < SPAN[1])
         (args.out / f'image-{kind}.bin').write_bytes(image)
-        script, wanted = [f'call {where["effect_setup_create"]:x} 3 0 63 {kind:x}'], []
+        script, wanted = [f'heap {ALLOCATOR:x} {HEAP:x} {HEAP_END:x}', f'call {where["effect_setup_create"]:x} 3 0 63 {kind:x}'], []
         if args.trace:
             cpu.lines, cpu.calls = [f'> {where["effect_setup_create"]:x} 0 63 {kind:x} {cpu.R[3]:x}'], []
             if args.watch:
@@ -224,7 +237,8 @@ def main(argv=None):
             print(f'type {kind}: DIFFERS: ' + '; '.join(why))
         else:
             print(f'type {kind}: made in place {slot}; {args.blocks} blocks of {BLOCK} samples, every sample the simulator\'s ({moved} blocks changed by the effect); '
-                  f'the RAM the same at the end ({len(want_ram)} words changed); {round(sum(steps) / len(steps))} instructions a block in the simulator')
+                  f'the RAM the same at the end ({len(want_ram)} words changed); {round(sum(steps) / len(steps))} instructions a block in the simulator; '
+                  f'memory asked for: {len(harness.RECORDED['the_allocator'].asked)} pieces, {sum(harness.RECORDED['the_allocator'].asked)} bytes')
     return 1 if bad else 0
 
 

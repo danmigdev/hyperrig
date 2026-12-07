@@ -22,6 +22,11 @@ which is not part of this project's work.
 - `core/hrlimit.c`: the limiter at the output. Nothing passes its ceiling; what is under the ceiling goes out as it came, a
   millisecond later. Both outputs get the same gain.
 - `core/hrwav.c`: WAV files of 16, 24 or 32 bits and of 32-bit floating point in, 24 bits out.
+- `core/hrbase.c`: the effects that the pedal's application has of its own (the chorus, the delays, the reverbs and the
+  rest of its list), for a rig. They are not written again: `tools/lift_base_effects.py` turns the application's code, as
+  it was built for the pedal, into C that does the same arithmetic step for step, and `hrbase.c` runs that C on a copy of
+  the pedal's memory. The C it writes is large, is not kept in Git and keeps the application's licence and notice. A build
+  has these effects only when `make` is given `BASE=FOLDER`, the folder that the tool wrote; any other build is as before.
 - `tools/hr_render.c`: one effect over a WAV file, with the same use as `tools/effects_reference.py`.
 - `tools/hr_rig.c`: a whole rig over a WAV file: a preset, a file of two input channels in, a file of two outputs out.
 - `Makefile`: the library `libhrcore.a`, `hr_render` and `hr_rig`. The build goes to a folder given as `OUT`, never into the
@@ -78,6 +83,10 @@ output
 
 - `effect NAME parameter=number ...`: one of HyperRig's effects, by the name and the parameters that `hr_render --list` gives,
   which are the pedal's console's. A parameter that is left out has its default.
+- `base NAME parameter=number ...`: one of the pedal's own effects, by the name and the parameters that the pedal's console
+  has for it (`FXT`), in a build that was given them (`BASE=FOLDER`). The parameters are whole numbers in the pedal's units.
+  The file `base-image.bin` of that folder is the pedal's memory at its start: the rig reads it from the folder it runs in,
+  or from the path in `HR_BASE_IMAGE`. The pedal's memory is one: a preset with such effects starts it anew.
 - `cab FILE ...`: a WAV file, looked for beside the preset unless its path begins with `/`. `low_cut` (10 to 2,000 Hz) and
   `high_cut` (1,000 to 20,000 Hz) are left out for no cut; `level` in dB; `taps` cuts the response to that many, with a
   short fade.

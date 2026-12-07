@@ -78,15 +78,21 @@ class Sources(unittest.TestCase):
     def test_the_layer_has_no_copy_of_the_firmwares_sound_code(self):
         # One source for the pedal and for the Pi: the effects are the firmware's files, and what is beside them was written for here.
         self.assertEqual(sorted(p.name for p in (PLATFORM / 'core').iterdir()),
-                         ['hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrlimit.c', 'hrlimit.h', 'hrrig.c', 'hrrig.h', 'hrwav.c', 'hrwav.h'])
+                         ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrlimit.c', 'hrlimit.h', 'hrrig.c', 'hrrig.h', 'hrwav.c', 'hrwav.h'])
         for name in ('hrcab.c', 'hrlimit.c', 'hrrig.c', 'hrwav.c'):
             text = (PLATFORM / 'core' / name).read_text(encoding='utf-8')
             self.assertNotIn('effects.h', text, name)                  # they know the effects only through hrcore.h
             self.assertNotRegex(text, r'L0[0-9a-f]{7}', name)          # and nothing of the pedal's application
+        # the pedal's own effects come through hrbase alone, which is in a build only when it is given them, and which has no address of its own
+        base = (PLATFORM / 'core' / 'hrbase.c').read_text(encoding='utf-8')
+        self.assertNotRegex(base, r'L0[0-9a-f]{7}')
+        self.assertIn('ifneq ($(BASE),)', (PLATFORM / 'Makefile').read_text(encoding='utf-8'))
+        for name in ('hrcab.c', 'hrlimit.c', 'hrwav.c', 'hrcore.c'):
+            self.assertNotIn('hrbase.h', (PLATFORM / 'core' / name).read_text(encoding='utf-8'), name)
 
     def test_the_readme_has_every_word_of_a_preset(self):
         readme = (PLATFORM / 'README.md').read_text(encoding='utf-8')
-        for word in ('hyperrig-rig 1', 'tempo', 'tuning', 'line', 'input', 'trim', 'effect', 'cab', 'low_cut', 'high_cut', 'taps', 'level', 'pan',
+        for word in ('hyperrig-rig 1', 'tempo', 'tuning', 'line', 'input', 'trim', 'effect', 'base NAME', 'cab', 'low_cut', 'high_cut', 'taps', 'level', 'pan',
                      'mute', 'output', 'limiter', 'ceiling', 'release', 'gain'):
             self.assertIn(word, readme, word)
 
@@ -219,7 +225,8 @@ class Rig(unittest.TestCase):
     def test_a_preset_with_a_fault_is_refused_with_its_line(self):
         for preset, line, word in (('line\neffect nothing\n', 3, 'nothing'), ('line\neffect vintage volume=3\n', 3, 'volume'), ('line\ncab missing.wav\n', 3, 'missing.wav'),
                                    ('line\nline\nline\n', 4, 'lines'), ('line\ncab x.wav bright=1\n', 3, 'bright'), ('line\npan 150\n', 3, 'pan'),
-                                   ('gain 3\n', 2, 'gain'), ('line\noutput\nlimiter on ceiling=3\n', 4, 'ceiling')):
+                                   ('gain 3\n', 2, 'gain'), ('line\noutput\nlimiter on ceiling=3\n', 4, 'ceiling'),
+                                   ('line\nbase chorus\n', 3, 'this build')):        # the pedal's own effects are in a build that was given them
             with self.subTest(preset=preset):
                 said = self.run_rig(preset, self.guitar[:256], fails=True)
                 self.assertTrue(said.startswith(f'line {line}: '), said)

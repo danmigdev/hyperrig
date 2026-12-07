@@ -122,7 +122,9 @@ class Panel:
             if service:
                 a = cpu.R[:4]
                 answer = RECORDED[service]
-                if service == 'preset_storage_available':
+                if callable(answer):                         # a service that a check answers itself, from the call's first four numbers
+                    answer = answer(a)
+                elif service == 'preset_storage_available':
                     answer = int(a[0] in self.presets)
                 elif service == 'phase3_p8_norflash_read':
                     cpu.mem.write(a[0], bytes(self.flash[a[2]:a[2] + a[1]]))

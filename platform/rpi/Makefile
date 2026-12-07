@@ -13,16 +13,23 @@ PRODUCT := ../../firmware/ultrarig/mini/product
 EFFECTS := $(shell sed -n 's/^\#define EFFECTS(X) //p' $(PRODUCT)/effects.c | tr -d 'X()' )
 FIRMWARE := $(PRODUCT)/effects.c $(foreach e,$(EFFECTS),$(PRODUCT)/fx_$(e).c) $(PRODUCT)/thirds.c $(PRODUCT)/harmonizer.c
 CORE := core/hrcore.c core/hrwav.c core/hrcab.c core/hrlimit.c core/hrrig.c
-SOURCES := $(FIRMWARE) $(CORE)
 CC ?= cc
 CFLAGS ?= -O2 -std=c11 -Wall -Wextra
 CPPFLAGS := -DHOST -D_DEFAULT_SOURCE -I$(PRODUCT) -Icore
+# BASE=FOLDER adds the effects of the pedal's application: the folder that tools/lift_base_effects.py wrote (the translated C, which
+# is not in Git). A preset can then say `base NAME`; the file base-image.bin of that folder is named by HR_BASE_IMAGE when a rig runs.
+ifneq ($(BASE),)
+CPPFLAGS += -DHR_BASE -DHR_MEMORY_DIRECT -I$(BASE)
+CORE += core/hrbase.c
+BASE_OBJECTS := $(OUT)/obj/lifted.o
+endif
+SOURCES := $(FIRMWARE) $(CORE)
 
 ifeq ($(OUT),)
 $(error OUT=FOLDER is needed: the build goes outside the source tree)
 endif
 
-OBJECTS := $(foreach s,$(SOURCES),$(OUT)/obj/$(notdir $(s:.c=.o)))
+OBJECTS := $(foreach s,$(SOURCES),$(OUT)/obj/$(notdir $(s:.c=.o))) $(BASE_OBJECTS)
 
 all: $(OUT)/hr_render $(OUT)/hr_rig
 
@@ -43,6 +50,10 @@ loop: $(OUT)/hr_loop
 
 $(OUT)/hr_loop: tools/hr_loop.c $(OUT)/libhrcore.a
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(OUT)/libhrcore.a -lasound -lm
+
+# the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
+$(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj
+	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing $(CPPFLAGS) -c $< -o $@
 
 $(OUT)/obj/%.o: $(PRODUCT)/%.c | $(OUT)/obj
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@

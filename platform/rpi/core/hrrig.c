@@ -8,6 +8,9 @@
 #include "hrcore.h"
 #include "hrlimit.h"
 #include "hrrig.h"
+#ifdef HR_BASE
+#include "hrbase.h"
+#endif
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -15,10 +18,10 @@
 
 enum { MOST = 128, WORDS = 24, LINE = 1024, FULL = 8388608, LOUDEST = (1 << 27) - 1 };
 enum { LEFT, RIGHT, SUM };
-enum { EFFECT, CAB };
+enum { EFFECT, CAB, BASE };                             /* BASE: an effect of the pedal's application (hrbase.h) */
 
 struct block {
-    int kind;
+    int kind, place;
     struct hr_block *effect;
     struct hr_cab *cab;
     struct hr_cut low, high;
@@ -134,13 +137,18 @@ void hr_rig_run(struct hr_rig *rig, const float *left, const float *right, float
             x[i] = (line->input == LEFT ? left[i] : line->input == RIGHT ? right[i] : 0.5f * (left[i] + right[i])) * line->trim;
         for (b = 0; b < line->count; ++b) {
             struct block *block = (struct block *)&line->blocks[b];
-            if (block->kind == EFFECT) {
-                /* HyperRig's effects work on whole numbers, 2^23 the full level, and take up to 2^27 */
+            if (block->kind == EFFECT || block->kind == BASE) {
+                /* the pedal's effects work on whole numbers, 2^23 the full level, and take up to 2^27 */
                 for (i = 0; i < n; ++i) {
                     float v = x[i] * (float)FULL;
                     rig->whole[i] = v >= (float)LOUDEST ? LOUDEST : v <= -(float)LOUDEST ? -LOUDEST : (int32_t)lrintf(v);
                 }
-                hr_block_run(block->effect, rig->whole, n);
+#ifdef HR_BASE
+                if (block->kind == BASE)
+                    hr_base_run(block->place, rig->whole, n);
+                else
+#endif
+                    hr_block_run(block->effect, rig->whole, n);
                 for (i = 0; i < n; ++i)
                     x[i] = (float)rig->whole[i] / (float)FULL;
             } else {
@@ -167,6 +175,9 @@ void hr_rig_run(struct hr_rig *rig, const float *left, const float *right, float
     if (s->limiter)
         hr_limiter_run(s->limiter, out_left, out_right, n);
     hr_core_tick();
+#ifdef HR_BASE
+    hr_base_tick();
+#endif
 }
 
 /* The words of a line of the file: split at blanks, a part in double quotes is one word, a # begins a note. */
@@ -239,6 +250,9 @@ int hr_rig_load(struct hr_rig *rig, const char *path, char *error, unsigned size
     struct line *line = 0;
     char text[LINE], folder[LINE], *words[WORDS];
     int row = 0, begun = 0, output = 0;
+#ifdef HR_BASE
+    int base_started = 0;
+#endif
     double v;
     memset(&s, 0, sizeof s);
     if (size)
@@ -334,6 +348,40 @@ int hr_rig_load(struct hr_rig *rig, const char *path, char *error, unsigned size
                 if (hr_block_set(block->effect, words[k], (int)v))
                     FAULT("line %d: %s has no parameter \"%s\"", row, words[1], words[k]);
             }
+        } else if (line && !strcmp(words[0], "base") && count >= 2) {
+#ifdef HR_BASE
+            /* An effect of the pedal's application. Its memory is the pedal's, of which there is one: a preset that has such
+             * effects starts that memory anew, so a rig has them from one load at a time. */
+            struct block *block;
+            const char *image = getenv("HR_BASE_IMAGE");
+            unsigned k;
+            int type = hr_base_type(words[1]), place;
+            if (type < 0)
+                FAULT("line %d: the pedal has no effect \"%s\"", row, words[1]);
+            if (line->count == HR_RIG_BLOCKS)
+                FAULT("line %d: a line has %d blocks at most", row, HR_RIG_BLOCKS);
+            if (!base_started) {
+                if (hr_base_start(image ? image : "base-image.bin"))
+                    FAULT("line %d: the pedal's memory is not at %s (HR_BASE_IMAGE names the file)", row, image ? image : "base-image.bin");
+                base_started = 1;
+            }
+            place = hr_base_new(type);
+            if (place < 0)
+                FAULT("line %d: the pedal's application does not make \"%s\" (%d)%s%s", row, words[1], place, hr_base_fault() ? ": " : "", hr_base_fault() ? hr_base_fault() : "");
+            block = &line->blocks[line->count++];
+            block->kind = BASE;
+            block->place = place;
+            for (k = 2; k < count; ++k) {
+                char *equals = strchr(words[k], '=');
+                if (!equals || !number(equals + 1, &v) || v != floor(v) || v < -32768.0 || v > 32767.0)
+                    FAULT("line %d: \"%s\" is not parameter=whole number", row, words[k]);
+                *equals = 0;
+                if (hr_base_set(place, words[k], (int)v))
+                    FAULT("line %d: %s has no parameter \"%s\"", row, words[1], words[k]);
+            }
+#else
+            FAULT("line %d: this build has not the pedal's own effects (\"base\")", row);
+#endif
         } else if (line && !strcmp(words[0], "cab") && count >= 2) {
             struct block *block;
             char file[2 * LINE];

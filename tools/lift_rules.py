@@ -117,6 +117,9 @@ def rule(ident, text):
     m = re.fullmatch(rf'{R} = psr', text)
     if m:                                               # the flags as a number: of the addition or subtraction that came last
         return ('set', [(m[1], 'HR_FLAGS(fr, fc, fv)')], None)
+    m = re.fullmatch(rf'{R} = rets', text)
+    if m:                                               # where the function goes back to, as its caller left it: the pedal's address
+        return ('set', [(m[1], 'rets')], None)
     if family in ('cli', 'sti', 'lockset', 'lockclr', 'rti', 'flush', 'flushinv', 'iflush', 'btbclr', 'trigger', 'sevg') or re.search(r'\b(psr|icfg|cnum|reti|rete|retx|usp|ssp)\b', text):
         return ('system', text)
 

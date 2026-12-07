@@ -9,6 +9,7 @@
  *                               them, sp and rets are the simulator's. Answers "call R0 FAULT" (FAULT is - when all went well)
  *     poke ADDRESS N WORD...    N words into the memory
  *     dump ADDRESS N            answers "dump WORD..."
+ *     heap ADDRESS FIRST END    a call of ADDRESS is a request for memory (r0 bytes), answered from FIRST up to END
  *     ram                       answers "ram ADDRESS:WORD..." for every word of the RAM that is other than in the image
  *     time ADDRESS N ARG... COUNT   the call COUNT times over, on the memory as it goes; answers "time NANOSECONDS" for one call
  * Numbers are hexadecimal. */
@@ -81,6 +82,9 @@ void hr_fault(struct hr_cpu *c, const char *why)
 }
 
 /* The processor's own instructions, as the checks' simulated pedal has them: one core, whose number is 0, and no interrupts. */
+/* The address that stands for the allocator, and the memory it gives: each request its own piece, nothing given back. */
+static uint32_t allocator, heap, heap_end;
+
 void hr_system(struct hr_cpu *c, const char *what)
 {
     unsigned n;
@@ -91,6 +95,18 @@ void hr_system(struct hr_cpu *c, const char *what)
 void hr_call(struct hr_cpu *c, uint32_t address)
 {
     unsigned lo = 0, hi = hr_function_count, k;
+    if (allocator && address == allocator) {            /* r0: the bytes that are asked for; the answer: where they are, or 0 */
+        uint32_t size = (c->r[0] + 7u) & ~7u;
+        hr_trace(c, address, 0);
+        if (size > heap_end - heap)
+            c->r[0] = 0;
+        else {
+            c->r[0] = heap;
+            heap += size;
+        }
+        hr_trace(c, address, 1);
+        return;
+    }
     for (k = 0; k < hr_stub_count; ++k)
         if (hr_stubs[k].address == address) {
             hr_trace(c, address, 0);
@@ -147,6 +163,9 @@ int main(int argc, char **argv)
             fault = 0;
             hr_call(&c, address);
             printf("call %x %s\n", c.r[0], fault ? fault : "-");
+        } else if (!strcmp(what, "heap")) {
+            if (fscanf(f, "%x %x %x", &allocator, &heap, &heap_end) != 3)
+                return 2;
         } else if (!strcmp(what, "time")) {
             uint32_t args[16], count, i;
             struct timespec a, b;
