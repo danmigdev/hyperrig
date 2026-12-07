@@ -30,7 +30,7 @@ int main(int argc, char **argv)
     float *out;
     double *took;
     long blocks, b, late = 0;
-    int mode = 2, path = 0, k, i;
+    int mode = 2, path = 0, switched_on = 0, k, i;
     if (argc == 2 && !strcmp(argv[1], "--list")) {
         unsigned n;
         for (n = 0; hr_pedal_name(n); ++n)
@@ -38,13 +38,15 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc < 4)
-        return fprintf(stderr, "usage: hr_pedal IMAGE IN.wav OUT.wav [--mode M] [--path P] [EFFECT[:parameter=number...] ...]\n"), 2;
-    for (k = 4; k + 1 < argc; ++k)
-        if (!strcmp(argv[k], "--mode"))
+        return fprintf(stderr, "usage: hr_pedal IMAGE IN.wav OUT.wav [--mode M | --on] [--path P] [EFFECT[:parameter=number...] ...]\n"), 2;
+    for (k = 4; k < argc; ++k)
+        if (!strcmp(argv[k], "--mode") && k + 1 < argc)
             mode = atoi(argv[k + 1]);
+        else if (!strcmp(argv[k], "--on"))             /* as a pedal that is switched on (hr_pedal_switch_on), not the checks' start */
+            switched_on = 1;
     if (hr_wav_read(argv[2], &in) || in.rate != 48000)
         return fprintf(stderr, "%s is no WAV file at 48 kHz\n", argv[2]), 1;
-    if (hr_pedal_start(argv[1], mode))
+    if (switched_on ? hr_pedal_switch_on(argv[1]) : hr_pedal_start(argv[1], mode))
         return fprintf(stderr, "the pedal does not start: %s\n", hr_pedal_fault()), 1;
     for (k = 4; k < argc; ++k) {
         char *name = argv[k], *rest, *next;
@@ -53,6 +55,8 @@ int main(int argc, char **argv)
             ++k;
             continue;
         }
+        if (!strcmp(name, "--on"))
+            continue;
         if (!strcmp(name, "--path") && k + 1 < argc) {
             path = atoi(argv[++k]);
             continue;

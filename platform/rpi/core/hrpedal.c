@@ -220,6 +220,28 @@ static void hook(struct hr_cpu *c, uint32_t address)
                 out.taken -= out.taken > 0;
         }
         c->r[0] = 0;                                    /* as the checks answer them: done, and the lock is free */
+    } else if (address == HR_PEDAL_SUBMIT) {
+        /* The last stage of the capture's network. The pedal hands it to an accelerator of its chip (r0: where the 64 results
+         * go), goes on, and finds the results there at its next half block. Here the stage is done at once by the
+         * application's own software form of it (capture_live_head), which the application keeps to compare the accelerator
+         * with and calls on the same numbers: the other half's place of work, its 192 values and its position. The
+         * accelerator's results are without the stage's last number, which the application adds itself behind it: for the
+         * call that number is taken out of the record, and put back. */
+        const uint32_t record = HR_PEDAL_RUNNER + 76u, place = HR_PEDAL_SLOTS + 1284u * (LD32(HR_PEDAL_RUNNER + 52u) ^ 1u);
+        const uint32_t low = LD32(record + 72u), high = LD32(record + 76u);
+        struct hr_cpu own = *c;
+        ST32(record + 72u, 0);
+        ST32(record + 76u, 0);
+        own.r[0] = record;
+        own.r[1] = place + 256u;
+        own.r[2] = LD32(place + 1280u);
+        own.r[3] = c->r[0];
+        own.sp = c->sp - 256u;                          /* below what the caller has on the pedal's stack */
+        own.rets = HR_PEDAL_RETURN;
+        f_capture_live_head(&own);
+        ST32(record + 72u, low);
+        ST32(record + 76u, high);
+        c->r[0] = 0;
     } else if (address == HR_PEDAL_RESUME) {            /* the pause's end runs: this is before its first instruction */
         if (running == LINE)
             out.paused = 0;
@@ -470,6 +492,9 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
         memset(right, 0, HR_PEDAL_FRAMES * sizeof *right);
         return;
     }
+#ifdef HR_PEDAL_CLOCK
+    ST32(HR_PEDAL_CLOCK, LD32(HR_PEDAL_CLOCK) + HR_PEDAL_CLOCK_STEP);     /* the pedal's clock goes on with the blocks: nothing else counts it here */
+#endif
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);

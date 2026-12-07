@@ -41,6 +41,16 @@ PAUSE, RESUME, HOLD, TAKE, GIVE = 'audio_pause_pause_audio', 'audio_pause_resume
 # What the program that runs the C has in a form of its own (platform/rpi/core/hrfast.c): the four layers of the capture's
 # network, where nine tenths of a block's time are. Their translation is written beside them, to compare with.
 NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_layer15', 'capture_live_layer15_shift')
+# The last stage of the capture's network (its head) is given by the application to an accelerator of the pedal's chip, which
+# writes the result into the pedal's memory by itself. No machine but the pedal has it. The program that runs the C is told
+# where the application hands that work over (SUBMIT), and does it with the application's own software form of the stage
+# (HEAD), which the application keeps to compare the accelerator with: RUNNER is the record of the capture's two halves,
+# SLOTS their two places of work.
+SUBMIT, HEAD, RUNNER, SLOTS = 'capture_async_submit', 'capture_live_head', 'L01c2bff0', 'L01c2b4e0'
+# The pedal's clock is a counter of its chip, read as a word at CLOCK, that counts a sixth of the processor's rate. Off the
+# pedal nothing counts there. The processor's rate in MHz stands in the application's settings (SETTINGS + 44), from which
+# the program that runs the C knows how far the counter goes in a block, and lets it go on with the blocks.
+CLOCK, SETTINGS = 0x10704, 'L01c1f180'
 
 
 def main(argv=None):
@@ -53,8 +63,8 @@ def main(argv=None):
     at = sound.places(lift_listing.Program(elf), where)
     starts = console.start_of(where)
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
-    more = MORE + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME])) + tuple(x for name in NATIVE for x in ('--native', name))
-    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE), by_hand=console.BY_HAND, flash=True):
+    more = MORE + (HEAD,) + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME])) + tuple(x for name in NATIVE for x in ('--native', name))
+    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -73,6 +83,9 @@ def main(argv=None):
         m = re.fullmatch(r'FXT\s+(\d+) (\S+) (-?\d+)\.\.(-?\d+) \((-?\d+)\)', line)
         if m and current is not None:
             current['rows'].append((int(m[1]), m[2], int(m[3]), int(m[4]), int(m[5])))
+    megahertz = int.from_bytes(cpu.mem.read(where[SETTINGS] + 44, 4), 'little')
+    clock = (["/* the pedal's clock: a counter of the chip, and how far it goes in a block of 128 frames (a sixth of the processor's rate) */",
+              f'#define HR_PEDAL_CLOCK {CLOCK:#x}u', f'#define HR_PEDAL_CLOCK_STEP {megahertz * 1000000 // 6 * effect.BLOCK // 48000}u'] if 100 <= megahertz <= 1000 else [])
     lines = ['/* Written by tools/lift_base_pedal.py: do not edit. */', '#ifndef HYPERRIG_PEDAL_TABLE_H', '#define HYPERRIG_PEDAL_TABLE_H',
              "/* Where the tasks take turns: the system's wait and post, the second task's semaphore, the place where the sound task spins",
              " * for the helper, the helper's word of work, the place where the helper looks for work, two counts that differ when a job",
@@ -89,6 +102,9 @@ def main(argv=None):
              '/* the pause of the sound and its end, the hold of the second processor (r0: on or off), the lock around the flash */',
              f'#define HR_PEDAL_PAUSE {where[PAUSE]:#x}u', f'#define HR_PEDAL_RESUME {where[RESUME]:#x}u', f'#define HR_PEDAL_HOLD {where[HOLD]:#x}u',
              f'#define HR_PEDAL_LOCK_TAKE {where[TAKE]:#x}u', f'#define HR_PEDAL_LOCK_GIVE {where[GIVE]:#x}u',
+             "/* where the capture's last stage is handed to the chip's accelerator; the record of the capture's two halves and their places of work */",
+             f'#define HR_PEDAL_SUBMIT {where[SUBMIT]:#x}u', f'#define HR_PEDAL_RUNNER {where[RUNNER]:#x}u', f'#define HR_PEDAL_SLOTS {where[SLOTS]:#x}u',
+             *clock,
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",
              '#define HR_PEDAL_SWITCH_ON(call) ' + ' '.join(f'call(f_{name}, {", ".join(str(n) for n in (tuple(numbers) + (0, 0, 0))[:3])});' for name, numbers in starts),
