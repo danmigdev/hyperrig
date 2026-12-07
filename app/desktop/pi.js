@@ -5,7 +5,10 @@
  * One link at a time. Nothing is sent anywhere but to the place that was named, and nothing is kept. */
 "use strict";
 const crypto = require("node:crypto");
+const dgram = require("node:dgram");
+const dns = require("node:dns");
 const net = require("node:net");
+const os = require("node:os");
 
 const PORT = 5155, OPENING = 5000, WAITING = 20000, ROOM = 1 << 20;
 class PiError extends Error {}
@@ -103,4 +106,51 @@ function link({ connect = net.connect } = {}) {
   };
 }
 
-module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link };
+/* The HyperRigs on the networks this computer is in. "HRPI?" goes to every machine of each network (UDP, the service's port),
+ * and who answers as the service does within `waiting` milliseconds is listed: its place, whether it asks for a key, the
+ * version it runs and the machine's name. Where the machine's name leads to the same address, the name is the place: an
+ * address can change, a name stays. Nothing else is sent, and what answers otherwise is passed over. */
+const ANSWER = /^HRPI! ([01]) ([0-9]{1,5}) ([0-9A-Za-z.+-]{1,39}) ([0-9A-Za-z.-]{1,63})[\r\n]*$/, MOST = 16;
+function everyoneOf(interfaces) {
+  const to = new Set(["255.255.255.255"]);
+  for (const list of Object.values(interfaces || {})) for (const one of list || []) {
+    if (!one || one.family !== "IPv4" || one.internal || typeof one.address !== "string" || typeof one.netmask !== "string") continue;
+    const a = one.address.split(".").map(Number), m = one.netmask.split(".").map(Number);
+    if (a.length === 4 && m.length === 4 && [...a, ...m].every(n => Number.isInteger(n) && n >= 0 && n <= 255)) to.add(a.map((n, k) => n | (~m[k] & 255)).join("."));
+  }
+  return [...to];
+}
+const named = (name, lookup, waiting) => new Promise(yes => {
+  const timer = setTimeout(() => yes(""), waiting);
+  try { lookup(name, { family: 4 }, (e, address) => { clearTimeout(timer); yes(e || typeof address !== "string" ? "" : address); }); } catch (e) { clearTimeout(timer); yes(""); }
+});
+function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.networkInterfaces, lookup = dns.lookup, waiting = 1200, port = PORT } = {}) {
+  return new Promise(yes => {
+    const found = new Map();
+    let socket;
+    const end = async () => {
+      try { socket.close(); } catch (e) {}
+      const list = [...found.values()];
+      await Promise.all(list.map(async one => {
+        if (!one.name || (await named(one.name + ".local", lookup, 800)) !== one.address) return;
+        one.place = labelOf({ host: one.name + ".local", port: one.port });
+      }));
+      yes(list.map(({ place, keyed, version, name, address }) => ({ place, keyed, version, name, address })));
+    };
+    try { socket = socketOf(); } catch (e) { yes([]); return; }
+    socket.on("error", () => {});
+    socket.on("message", (bytes, from) => {
+      const m = bytes.length <= 200 && from ? ANSWER.exec(bytes.toString("latin1")) : null;
+      const place = m && net.isIPv4(from.address) ? placeOf(from.address + ":" + m[2]) : null;
+      if (!place || found.has(labelOf(place)) || found.size >= MOST) return;
+      found.set(labelOf(place), { place: labelOf(place), address: from.address, port: place.port, keyed: m[1] === "1", version: m[3] === "-" ? "" : m[3], name: m[4] === "-" ? "" : m[4] });
+    });
+    socket.bind(0, () => {
+      try { socket.setBroadcast(true); } catch (e) {}
+      for (const to of everyoneOf(interfaces())) socket.send("HRPI?\n", port, to, () => {});
+      setTimeout(end, waiting);
+    });
+  });
+}
+
+module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link, find, everyoneOf };

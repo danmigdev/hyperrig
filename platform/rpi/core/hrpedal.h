@@ -21,9 +21,28 @@ int hr_pedal_flash(const char *path);
  * with a sound card gives its own; unless given, a block of silence goes by. */
 void hr_pedal_between(void (*block)(void *to), void *to);
 
+/* A line of the console can be long, and the sound must not wait for it. A program with a clock gives it here: it is called
+ * with 1 before a line goes on and with 0 behind it, and calls hr_pedal_due() (from another thread too) when the next block
+ * is about to be due; the line then gives way, a block goes by (hr_pedal_between), and the line goes on. Without a clock a line
+ * is done in one piece, but for the blocks it waits for itself. */
+void hr_pedal_slice(void (*clock)(int on, void *to), void *to);
+void hr_pedal_due(void);
+
+/* How often a line that was asked gave way to the sound (the first number), and how often it did not because the application
+ * keeps the sound out where the line was: its processor's lock, its interrupts off, the sound paused, the second processor
+ * held, the lock around the flash taken. Counted at each place where the line looked. */
+enum { HR_PEDAL_WAYS = 6 };
+void hr_pedal_ways(unsigned long counts[HR_PEDAL_WAYS]);
+
 /* The pedal's memory from the image that the translator wrote, the sound task up to its first wait, and the pedal's mode:
  * 2 is the one it plays in, 1 passes the input through. 0, or -1 with hr_pedal_fault() saying why. Once. */
 int hr_pedal_start(const char *image, int mode);
+
+/* The same, as a pedal that is switched on: before the mode it plays in, what the application's main task does at its start
+ * as far as it is the sound's and the kept things' (the default of the high-pass, the start of the sound's processing, the
+ * load of the kept settings, HyperRig's own start, the preset the pedal starts with: tools/lift_check_console.py, START).
+ * With hr_pedal_flash() before it, the pedal comes back with what it kept. Once, instead of hr_pedal_start. */
+int hr_pedal_switch_on(const char *image);
 
 /* One block: 128 samples in (whole numbers of 24 bits), 128 out for each of the two outputs. */
 void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right);

@@ -2,7 +2,7 @@
 
     python -B tools/hr_ask.py HOST[:PORT] [--key FILE] LINE [LINE ...] [--quiet SECONDS]
 
-Each LINE is sent as an editor sends it; what comes back is printed until nothing has come for --quiet seconds (0.3 unless
+Each LINE is sent as an editor sends it (one that begins with @ names a file with a line in each row); what comes back is printed until nothing has come for --quiet seconds (0.3 unless
 told). The port is 5155 unless given. The service greets a connection and, unless it was started open, wants the mark of its
 greeting under its key: --key names the file with that key (64 hexadecimal digits). The exit code is 1 when the connection
 fails, the key is not taken, or a line gets no answer at all."""
@@ -85,6 +85,7 @@ def main(argv=None):
     parser.add_argument('--quiet', type=float, default=0.3)
     parser.add_argument('--key', type=Path)
     args = parser.parse_args(argv)
+    args.lines = [row for line in args.lines for row in (Path(line[1:]).read_text(encoding='ascii').splitlines() if line.startswith('@') else [line]) if row]
     host, _, port = args.host.partition(':')
     try:
         key = bytes.fromhex(args.key.read_text(encoding='ascii').strip()) if args.key else None

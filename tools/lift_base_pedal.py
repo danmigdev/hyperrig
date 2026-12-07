@@ -31,8 +31,13 @@ import lift_check_effect as effect  # noqa: E402
 import lift_check_sound as sound  # noqa: E402
 import lift_listing  # noqa: E402
 
-MORE = ('effect_parameter_lifecycle_parameter_commit', console.LINE)   # beside the entries of the sound check: a parameter, and a line of the console
+MORE = ('effect_parameter_lifecycle_parameter_commit', console.LINE)   # beside the entries of the sound check: a parameter and a line of the console
 TEXT_ROOM = effect.HEAP - console.TEXT                 # a line stands behind the frames, up to where the effects' memory begins
+# Where the application itself keeps the sound out of what it is doing: the pause of the sound and its end, the hold of the second
+# processor, the taking and the giving back of the system's lock around the flash. The program that runs the C is told of each
+# (hr_hook), answers 0 as the checks do, and does not let a block go by inside them. The pause's end is a function that runs:
+# the program is told before its first instruction.
+PAUSE, RESUME, HOLD, TAKE, GIVE = 'audio_pause_pause_audio', 'audio_pause_resume_audio', 'dispatch_helpers_audio_hold', 'L02040614', 'L0204074c'
 
 
 def main(argv=None):
@@ -43,7 +48,10 @@ def main(argv=None):
     elf = args.build / 'link/app.elf'
     panel, where = effect.pedal(args.build)
     at = sound.places(lift_listing.Program(elf), where)
-    if sound.lift(elf, args.out, where, at, more=MORE, hooks=(console.SEND,), by_hand=console.BY_HAND, flash=True):
+    starts = console.start_of(where)
+    # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
+    more = MORE + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME]))
+    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -75,7 +83,12 @@ def main(argv=None):
              *[f'#define HR_PEDAL_FLASH_{word} {where[name]:#x}u' for word, name in zip(('START', 'READ', 'PROGRAM', 'ERASE', 'CONTROL'), sound.Flash.NAMES)],
              f'#define HR_PEDAL_FLASH_STATE {where[sound.Flash.STATE]:#x}u',
              f'#define HR_PEDAL_SEND {where[console.SEND]:#x}u               /* the console\'s send: an address and a count of bytes */',
+             '/* the pause of the sound and its end, the hold of the second processor (r0: on or off), the lock around the flash */',
+             f'#define HR_PEDAL_PAUSE {where[PAUSE]:#x}u', f'#define HR_PEDAL_RESUME {where[RESUME]:#x}u', f'#define HR_PEDAL_HOLD {where[HOLD]:#x}u',
+             f'#define HR_PEDAL_LOCK_TAKE {where[TAKE]:#x}u', f'#define HR_PEDAL_LOCK_GIVE {where[GIVE]:#x}u',
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
+             "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",
+             '#define HR_PEDAL_SWITCH_ON(call) ' + ' '.join(f'call(f_{name}, {", ".join(str(n) for n in (tuple(numbers) + (0, 0, 0))[:3])});' for name, numbers in starts),
              f'#define HR_PEDAL_ALLOCATOR {effect.ALLOCATOR:#x}u', f'#define HR_PEDAL_HEAP {effect.HEAP:#x}u', f'#define HR_PEDAL_HEAP_END {effect.HEAP_END:#x}u',
              f'#define HR_PEDAL_IN {sound.IN:#x}u                /* 128 frames in, two words each */', f'#define HR_PEDAL_OUT {sound.OUT:#x}u               /* 128 frames out */',
              f'#define HR_PEDAL_TASK_STACK {sound.TASK_STACK:#x}u', f'#define HR_PEDAL_SECOND_STACK {sound.SECOND_STACK:#x}u',

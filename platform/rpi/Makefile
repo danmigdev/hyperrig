@@ -71,7 +71,7 @@ SERVICE_LIBRARIES := -lasound
 endif
 
 $(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h $(OUT)/obj/pedal-lifted.o
-	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(SERVICE_LIBRARIES) -lm
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(SERVICE_LIBRARIES) -pthread -lm
 
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj

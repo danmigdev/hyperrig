@@ -2,7 +2,8 @@
  *
  * The page has no network. The desktop program holds the connection to the Pi and gives the page requests to its own origin:
  * pi/open, pi/write, pi/read and pi/close carry the pedal's lines; pi/status says which Pi is the port, if any; pi/choose takes a
- * name and, where the Pi asks for it, its key, and keeps them when HyperRig answers there; pi/forget goes back to a pedal.
+ * name and, where the Pi asks for it, its key, and keeps them when HyperRig answers there; pi/forget goes back to a pedal;
+ * pi/find lists the HyperRigs that answer on the networks the computer is in; pi/install puts HyperRig on a Pi.
  *
  * Here the first four are made into what the editor's serial transport wants of a port: open, a stream to read, a stream to
  * write, close. When a Pi is chosen, that port is the one the page is given when it asks for the pedal's, and the editor goes on
@@ -58,9 +59,20 @@
   /* For the page's own words: the name of the Pi that is the port, or "" when the port is a pedal's. */
   globalThis.hrPiPlace = () => is.place;
 
+  /* What is only a pedal's is not shown with a Pi as the port: its USB port as a sound card and for MIDI, Bluetooth at its start, the
+   * speed of its processor, its firmware. The Pi's HyperRig answers those lines as the pedal's does, and has none of that hardware. */
+  const PEDAL_ONLY = "#hrUac, #hrBtStart, #hrClock, #hrFirmware, .hrinst, #hrMidi .hrmport, #hrMidiSay";
+  let sheet = null;
+  function only() {
+    if (typeof CSSStyleSheet !== "function" || !("adoptedStyleSheets" in document)) return;
+    if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; }
+    sheet.replaceSync(is.place ? PEDAL_ONLY + " { display: none !important; }" : "");
+  }
+
   /* The choice, in the box that asks to connect: which Pi, its key where it asks for one, and the way back to a pedal. */
   const el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
   function show() {
+    only();
     const box = document.querySelector(".lockbox");
     if (!box || !is.here) return;
     let mine = document.getElementById("hrPi");
@@ -68,8 +80,9 @@
       const field = "width:100%;box-sizing:border-box;margin:4px 0;padding:6px 8px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px;font:inherit";
       mine = el("div", { id: "hrPi", className: "locksub" },
         el("span", { id: "hrPiSay" }), " ",
-        el("button", { id: "hrPiGo", type: "button", className: "btn mini", onclick: () => { const f = document.getElementById("hrPiForm"); f.hidden = !f.hidden; if (!f.hidden) document.getElementById("hrPiName").focus(); } }),
+        el("button", { id: "hrPiGo", type: "button", className: "btn mini", onclick: () => { const f = document.getElementById("hrPiForm"); f.hidden = !f.hidden; if (!f.hidden) { document.getElementById("hrPiName").focus(); find(); } } }),
         el("div", { id: "hrPiForm", hidden: true },
+          el("div", { id: "hrPiFound", role: "status" }),
           el("input", { id: "hrPiName", type: "text", spellcheck: false, autocomplete: "off", placeholder: "hyperrig.local", title: "The name or the address of the Raspberry Pi on this network" }),
           el("input", { id: "hrPiKey", type: "password", spellcheck: false, autocomplete: "off", placeholder: "Its key, when it asks for one", title: "The key that was made when HyperRig was installed on the Raspberry Pi: 64 digits and letters" }),
           el("button", { id: "hrPiUse", type: "button", className: "btn", onclick: choose }, "Use this Raspberry Pi"), " ",
@@ -94,6 +107,25 @@
     mine.querySelector("#hrPiNew").hidden = !is.carries;
     mine.querySelector("#hrPiNewSay").textContent = is.carries ? "No HyperRig on it yet, or an older one? This program puts HyperRig " + is.carries + " on it over the network. It takes about a minute." : "";
     words();
+  }
+  /* The HyperRigs that answer on the network, each as a button that puts its name into the field. */
+  let finding = false;
+  async function find() {
+    const box = document.getElementById("hrPiFound");
+    if (!box || finding) return;
+    finding = true;
+    box.textContent = "Looking for HyperRig on this network…";
+    let found = [];
+    try { const r = await post("find"); if (r.ok) found = (await r.json()).found || []; } catch (e) { found = []; }
+    finding = false;
+    const again = el("button", { type: "button", className: "btn mini", onclick: find }, "Look again");
+    if (!found.length) { box.replaceChildren("No HyperRig answered on this network. Type the Raspberry Pi's name or address, or install HyperRig on it below. ", again); return; }
+    box.replaceChildren("Found: ", ...found.flatMap(one => [el("button", { type: "button", className: "btn mini hrpifound",
+      title: (one.name || one.address) + " (" + one.address + ")" + (one.keyed ? ", asks for its key" : ", open to this network"),
+      onclick: () => { const name = document.getElementById("hrPiName"); name.value = one.place; document.getElementById(one.keyed ? "hrPiKey" : "hrPiUse").focus(); } },
+      (one.name || one.address) + (one.version ? ", HyperRig " + one.version : "")), " "]), again);
+    const name = document.getElementById("hrPiName");
+    if (found.length === 1 && !name.value) name.value = found[0].place;
   }
   async function install() {
     const name = document.getElementById("hrPiName"), user = document.getElementById("hrPiUser"), word = document.getElementById("hrPiWord"), err = document.getElementById("hrPiErr");

@@ -1,6 +1,9 @@
 """The application's console off the pedal, line for line: the translated C against the simulator, and against a pedal's record.
 
-    python -B tools/lift_check_console.py BUILD OUT_FOLDER [--c-only] [--mode M] LINE [LINE ...]
+    python -B tools/lift_check_console.py BUILD OUT_FOLDER [--c-only] [--mode M] [--start] [--flash-from FILE] [--flash-to FILE]
+                                          LINE [LINE ...]
+
+A LINE that begins with @ names a file with a line in each row (tools/lift_library_lines.py writes one).
 
 A line that the editor sends reaches the application at `tuner_and_control_records_console_line`, which cuts it at its first
 space and asks, in turn, the text commands, the console commands and the dispatcher. What the application answers goes through
@@ -15,7 +18,13 @@ Where the console's side lets others run while it waits for the sound task, a bl
 both sides, as sound goes on in a pedal (lift_check_sound.Tasks.poll, hr_script.c `between`).
 
 The pedal's flash chip is there, empty, on both sides (lift_check_sound.Flash, hr_script.c): the driver's start, read, program
-and erase are done on it, and the chip is compared at the end. Answered by hand and not run, besides the sound check's list:
+and erase are done on it, and the chip is compared at the end. --flash-to writes the chip as the simulator leaves it into a
+file, and --flash-from begins with the chip of such a file on both sides: a pedal that kept something and is switched on again.
+
+--start does, before the mode service, what the application's main task does when a pedal is switched on, in its order (START
+below): the default of the high-pass, the start of the sound's processing, the load of the kept settings, HyperRig's own start
+where the build has one, and the preset the pedal starts with. Left out of the main task's start: the registrations with the
+system, the processor's clock and its record, Bluetooth and the USB link, the memory pool taken from the system's heap. Answered by hand and not run, besides the sound check's list:
 see BY_HAND below. --c-only leaves the simulator out, which takes
 minutes for a long answer: then nothing is compared but the pedal's record, and it is a look, not a check.
 
@@ -41,6 +50,14 @@ LINE, SEND = 'tuner_and_control_records_console_line', 'command_services_console
 BY_HAND = ()                                             # the console's own additions to the sound check's list
 TEXT = sound.OUT + 0x400                                 # where a line stands, behind the frames
 STEADY = ('PING', 'FXT')                                 # commands of the record whose answer is the same on any pedal of this build
+# The main task's start, as far as it is the sound's and the kept things': each with its numbers; the last only where the build has it.
+START = (('butterworth_table_butterworth_table', (55,)), ('clock_record_and_usb_link_dsp_start', ()), ('settings_load_settings_load', ()),
+         ('hyperrig_features_start', ()), ('footswitch_events_startup_preset', ()))
+
+
+def start_of(where):
+    """The steps of START that this build has."""
+    return tuple((name, numbers) for name, numbers in START if name in where)
 
 
 def main(argv=None):
@@ -50,13 +67,18 @@ def main(argv=None):
     parser.add_argument('lines', nargs='+')
     parser.add_argument('--mode', type=int, default=2)
     parser.add_argument('--c-only', action='store_true')
+    parser.add_argument('--start', action='store_true')
+    parser.add_argument('--flash-from', type=Path)
+    parser.add_argument('--flash-to', type=Path)
     args = parser.parse_args(argv)
+    args.lines = [row for line in args.lines for row in (Path(line[1:]).read_text(encoding='ascii').splitlines() if line.startswith('@') else [line]) if row]
     elf = args.build / 'link/app.elf'
     program = lift_listing.Program(elf)
     panel, where = effect.pedal(args.build)
     cpu = panel.cpu
     at = sound.places(program, where)
-    if sound.lift(elf, args.out, where, at, more=(LINE,), hooks=(SEND,), by_hand=BY_HAND, flash=True):
+    starts = start_of(where) if args.start else ()
+    if sound.lift(elf, args.out, where, at, more=(LINE,) + tuple(name for name, _ in starts), hooks=(SEND,), by_hand=BY_HAND, flash=True):
         print('some function that the console reaches is not translated: see above')
         return 2
     harness.RECORDED.pop(SEND, None)
@@ -77,11 +99,18 @@ def main(argv=None):
     sent = []
     harness.RECORDED[SEND] = lambda a: sent.append(bytes(cpu.mem.read(a[0], min(a[1], 4096)))) or 0
     flash = sound.Flash(cpu, where)                      # empty: a pedal that never kept anything
+    kept = args.flash_from.read_bytes() if args.flash_from else None
+    if kept is not None and len(kept) != flash.SIZE:
+        raise SystemExit(f'{args.flash_from} is not a chip of {flash.SIZE} bytes')
     script = [f'heap {effect.ALLOCATOR:x} {effect.HEAP:x} {effect.HEAP_END:x}',
               'turns ' + ' '.join(f'{at[k]:x}' for k in ('wait', 'post', 'semaphore', 'spin', 'work', 'idle', 'work', 'first', 'second', 'poll')),
               f'between {where["ram_callbacks_input_block"]:x} {where["ram_callbacks_output_block"]:x} {sound.IN:x} {sound.OUT:x} {sound.BETWEEN_STACK:x} {sound.BETWEEN_RETURN:x}',
               f'sends {where[SEND]:x}', flash.script(where),
               f'task 0 {where["audio_task_task"]:x} {sound.TASK_STACK:x}', f'task 1 {where["flash_helpers_second_task"]:x} {sound.SECOND_STACK:x}']
+    if kept is not None:
+        flash.bytes[:] = kept
+        (args.out / 'flash-from.bin').write_bytes(kept)
+        script.insert(script.index(flash.script(where)) + 1, 'flashfrom flash-from.bin')
     tasks.make(0, where['audio_task_task'], sound.TASK_STACK)
     tasks.make(1, where['flash_helpers_second_task'], sound.SECOND_STACK)
 
@@ -93,12 +122,15 @@ def main(argv=None):
         script.append(f'resume {n:x}')
         if not args.c_only:
             tasks.turn(n, sound.ENTRIES[n])
+    for name, numbers in starts:
+        call(name, list(numbers), limit=400_000_000)
     call('mode_and_settings_mode_service', [args.mode])
     for _ in range(4):
         call('ram_callbacks_output_block', [0, sound.OUT, 8 * sound.FRAMES])
     wanted = []
     for line in args.lines:
-        raw = line.encode('ascii').ljust(128, bytes(1))  # a line and nothing of the line before it
+        raw = line.encode('ascii') + bytes(1)
+        raw = raw.ljust(max(256, len(raw) + 3 & ~3), bytes(1))    # a line and nothing of the line before it
         words = struct.unpack(f'<{len(raw) // 4}I', raw)
         if not args.c_only:
             cpu.mem.write(TEXT, raw)
@@ -109,7 +141,7 @@ def main(argv=None):
         wanted.append(b''.join(sent))
         script.append('dump 0 0')                        # an empty answer that marks the line's end
         if not args.c_only:
-            print(f'  {line}: {cpu.steps - steps} instructions in the simulator, {len(wanted[-1])} bytes answered', flush=True)
+            print(f'  {line[:60]}: {cpu.steps - steps} instructions in the simulator, {len(wanted[-1])} bytes answered', flush=True)
     script += ['flashsum', 'ram']
     (args.out / 'script.txt').write_bytes(('\n'.join(script) + '\n').encode('ascii'))
     functions.shell(f'cd {here} && timeout 120 ./hr_script image.bin script.txt > answers.txt; echo ran $?')
@@ -150,7 +182,7 @@ def main(argv=None):
             else:
                 at_line = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
                 notes.append(f'other than the pedal\'s record from line {at_line}: {mine[at_line][:70] if at_line < len(mine) else "nothing"!r}, the record {theirs[at_line][:70] if at_line < len(theirs) else "nothing"!r}')
-        print(f'{line!r}: {len(answers[k])} bytes: {shown}' + (' [' + '; '.join(notes) + ']' if notes else ''))
+        print(f'{line[:60]!r}: {len(answers[k])} bytes: {shown}' + (' [' + '; '.join(notes) + ']' if notes else ''))
     if not args.c_only:
         ram = {int(a, 16): int(v, 16) for a, v in (x.split(':') for x in ([x for x in lines if x.startswith('ram')] or ['ram'])[0].split()[1:])}
         after = effect.words_of(cpu.mem, effect.SPAN)
@@ -169,6 +201,8 @@ def main(argv=None):
             print(f'the flash differs at the end: {mine[0]} bytes written in the C, {theirs[0]} in the simulator')
         else:
             print(f'the flash the same at the end ({theirs[0]} bytes written)')
+        if args.flash_to:
+            args.flash_to.write_bytes(bytes(flash.bytes))
     return 1 if bad else 0
 
 

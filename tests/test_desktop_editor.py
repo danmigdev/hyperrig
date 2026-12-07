@@ -82,6 +82,16 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     page = (ROOT / 'app/mini/product-pi.js').read_text(encoding='utf-8')
     assert 'fetch("pi/" + what' in page and 'WebSocket' not in page and 'http' not in page
     assert "connect-src 'self'" in (ROOT / 'app/desktop/rules.js').read_text(encoding='utf-8')
+    # the search of the network is the person's doing (the box that chooses a Pi is opened, or "Look again"), says one word, and chooses nothing
+    assert MAIN.count('pi.find()') == 1 and 'if (what === "find" && !piFixed)' in MAIN
+    find = MAIN[MAIN.index('if (what === "find" && !piFixed)'):MAIN.index('if (what === "install" && !piFixed)')]
+    assert 'piKeep' not in find and 'piLink' not in find
+    link = (ROOT / 'app/desktop/pi.js').read_text(encoding='utf-8')
+    assert link.count('socket.send(') == 1 and 'socket.send("HRPI?\\n", port, to' in link
+    assert page.count('post("find")') == 1 and page.count('find();') == 1 and page.count('onclick: find') == 1   # called where the form opens, and by its button
+    # what is only a pedal's is not shown with a Pi as the port
+    for only in ('#hrUac', '#hrBtStart', '#hrClock', '#hrFirmware'):
+        assert only in page[page.index('const PEDAL_ONLY'):page.index('function only()')], only
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='no node')

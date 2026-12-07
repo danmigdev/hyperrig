@@ -138,6 +138,12 @@ async function piAnswer(what, request) {
       return json({ place: pi.labelOf(place), keyed: !!key });
     }
     if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); note("pi", { chosen: "" }); return done(); }
+    if (what === "find" && !piFixed) {
+      /* the HyperRigs that answer on the networks this computer is in: asked for by the person, in the box that chooses one */
+      const found = await pi.find();
+      note("pi", { found: found.length });
+      return json({ found });
+    }
     if (what === "install" && !piFixed) {
       /* HyperRig put on the Pi from the package this program carries (pi-install.js), with the name and the password of the Pi's
        * user, which are used for this and not kept; the key the Pi made comes back, and the Pi is then the chosen one */

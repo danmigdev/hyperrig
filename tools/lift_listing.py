@@ -270,6 +270,7 @@ class Function:
 
     watched = False                                       # every instruction says the registers before it (hr_watch)
     hooked = frozenset()                                  # addresses before whose instruction the running program is asked (hr_hook)
+    yields = False                                        # where a function begins, the running program may let something else go first (hr_due, hr_yield)
 
     def write(self, item, lines, pad='    '):
         what = item['what']
@@ -354,6 +355,10 @@ class Function:
             raise Refused(f'{self.name}: {fault}')
         lines = [f'void {self.p.c_name_of(self.start)}(struct hr_cpu *c)', '{',
                  '    uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, sp, fc, fz, rets, fv = 0u, fr = 1u;', f'    {IN}', '    (void)fv; (void)fr;']
+        if self.yields:
+            # where a function begins, the program that runs the C may let something more urgent go first: a look at one word. Not where a
+            # loop goes round: the sound's inner loops, which call nothing, stay as they are (a look there doubled a block's time)
+            lines.insert(3, '    if (__builtin_expect(hr_due != 0, 0)) hr_yield(c);')
         covered = set()
 
         def cover(item):
@@ -393,6 +398,8 @@ struct hr_cpu {{ uint32_t r[16], sp, fc, fz, rets; }};
 void hr_call(struct hr_cpu *c, uint32_t address);          /* a call through a register: by the table below, or the harness's own */
 void hr_fault(struct hr_cpu *c, const char *why);
 void hr_hook(struct hr_cpu *c, uint32_t address);           /* with --hook: a service that the program which runs this does itself */
+extern volatile int hr_due;                                 /* with --yield: set by that program when something more urgent is due */
+void hr_yield(struct hr_cpu *c);                            /* with --yield: called where a function begins while hr_due is set */
 void hr_system(struct hr_cpu *c, const char *what);         /* the processor's own instructions */
 void hr_trace(struct hr_cpu *c, uint32_t address, int out);  /* with --trace: a function begins (0) or ends (1) */
 void hr_watch(struct hr_cpu *c, uint32_t at);                /* with --watch: the registers before the instruction at this address */
@@ -419,6 +426,8 @@ def main(argv=None):
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     parser.add_argument('--hook', action='append', default=[], help='NAME: a function, or a label that is called, which the program that runs the C does itself (hr_hook)')
     parser.add_argument('--hook-at', action='append', default=[], help='ADDRESS: the program that runs the C is asked before the instruction there (hr_hook), as a place where a task waits for another')
+    parser.add_argument('--yield', dest='yields', action='store_true',
+                        help='where a function begins, the C looks at hr_due and calls hr_yield when it is set: a line of the console can be interrupted by the sound')
     parser.add_argument('--follow-data', action='store_true', help='also translate the functions whose address stands as a word in the image: tables of callbacks')
     parser.add_argument('--follow-addresses', action='store_true', help='also translate the functions whose address a translated function has as a number: callbacks')
     args = parser.parse_args(argv)
@@ -444,6 +453,7 @@ def main(argv=None):
                 function = Function(program, name, start)
                 function.watched = name in args.watch
                 function.hooked = hook_ats
+                function.yields = args.yields
                 done[start] = (function, function.c())
             except (Refused, rules.NoRule) as error:
                 refused[start] = f'{name}: {error}'

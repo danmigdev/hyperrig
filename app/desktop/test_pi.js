@@ -121,5 +121,37 @@ function service(key, sockets) {
   /* a place that takes the connection never: the opening gives up */
   const never = pi.link({ connect: () => { const s = new net.Socket(); s.destroy = () => {}; return s; } });
   await failsWith(never.open({ host: "nowhere", port: 1 }, null, 40), "did not answer");
+
+  /* the search: "HRPI?" to everyone on each network the computer is in, and who answers as the service does. A socket of this
+   * test's own: nothing is sent. */
+  assert.deepEqual(pi.everyoneOf({ a: [{ family: "IPv4", internal: false, address: "192.168.1.3", netmask: "255.255.255.0" }, { family: "IPv6", internal: false, address: "fe80::1", netmask: "ffff::" }],
+    lo: [{ family: "IPv4", internal: true, address: "127.0.0.1", netmask: "255.0.0.0" }], b: [{ family: "IPv4", internal: false, address: "10.20.30.40", netmask: "255.255.0.0" }],
+    odd: [{ family: "IPv4", internal: false, address: "x", netmask: "255.0.0.0" }, null] }), ["255.255.255.255", "192.168.1.255", "10.20.255.255"]);
+  assert.deepEqual(pi.everyoneOf(null), ["255.255.255.255"]);
+  const sent = [];
+  let heard = null, closed = 0;
+  const socketOf = () => ({
+    on(what, f) { if (what === "message") heard = f; },
+    bind(port, f) { assert.equal(port, 0); setImmediate(f); },
+    setBroadcast(on) { assert.equal(on, true); },
+    send(text, port, to, f) { sent.push([text, port, to]); f(); },
+    close() { closed++; },
+  });
+  const looking = pi.find({ socketOf, interfaces: () => ({ a: [{ family: "IPv4", internal: false, address: "192.168.1.3", netmask: "255.255.255.0" }] }), waiting: 60,
+    lookup: (name, options, f) => { assert.equal(options.family, 4); if (name === "hyperrig.local") f(null, "192.168.1.99"); else if (name === "other.local") f(null, "192.168.1.7"); else f(new Error("none")); } });
+  await new Promise(yes => setTimeout(yes, 15));
+  assert.deepEqual(sent, [["HRPI?\n", 5155, "255.255.255.255"], ["HRPI?\n", 5155, "192.168.1.255"]]);
+  heard(Buffer.from("HRPI! 1 5155 1.5.0 hyperrig\n"), { address: "192.168.1.99" });        // its name leads to it: the name is the place
+  heard(Buffer.from("HRPI! 1 5155 1.5.0 hyperrig\n"), { address: "192.168.1.99" });        // once
+  heard(Buffer.from("HRPI! 0 6000 - other\n"), { address: "192.168.1.50" });               // its name leads elsewhere: the address stays
+  heard(Buffer.from("HRPI! 0 5155 1.5.0 -\n"), { address: "192.168.1.60" });               // no name
+  for (const no of ["HRPI 1 5155 1.5.0 x\n", "HRPI! 2 5155 1.5.0 x\n", "HRPI! 1 0 1.5.0 x\n", "HRPI! 1 5155 1.5.0 x y\n", "HRPI! 1 5155 <b> x\n", "HRPI! 1 5155 1.5.0 x/..\n", "x".repeat(300)])
+    heard(Buffer.from(no), { address: "192.168.1.70" });
+  heard(Buffer.from("HRPI! 1 5155 1.5.0 six\n"), { address: "fe80::1" });                  // not an address of the kind that was asked
+  assert.deepEqual(await looking, [{ place: "hyperrig.local", keyed: true, version: "1.5.0", name: "hyperrig", address: "192.168.1.99" },
+    { place: "192.168.1.50:6000", keyed: false, version: "", name: "other", address: "192.168.1.50" },
+    { place: "192.168.1.60", keyed: false, version: "1.5.0", name: "", address: "192.168.1.60" }]);
+  assert.equal(closed, 1);
+  assert.deepEqual(await pi.find({ socketOf: () => { throw new Error("no socket"); } }), []);
   console.log("pi.js: ok");
 })().catch(e => { console.error(e); process.exit(1); });

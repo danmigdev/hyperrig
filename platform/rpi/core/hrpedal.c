@@ -26,12 +26,21 @@
 #include "hr_pedal_table.h"
 #include "hrpedal.h"
 
-enum { TASKS = 2, CALLER = TASKS, OWN_STACK = 16 << 20, PLACES = 16 };
+/* The sides that take turns: the two tasks, a line of the console, and the program that calls this. */
+enum { TASKS = 2, LINE = 2, SIDES = 3, CALLER = SIDES, OWN_STACK = 16 << 20, PLACES = 16 };
 
 uint8_t *hr_memory;
 static struct hr_cpu cpu, task_cpu[TASKS];
-static ucontext_t side[TASKS + 1];
-static int let_by[TASKS], waits[TASKS], idles[TASKS], running = CALLER;
+static ucontext_t side[SIDES + 1];
+static int let_by[SIDES], waits[SIDES], idles[SIDES], running = CALLER;
+/* A line of the console is done on a side of its own, so that the sound can come before it: where a translated function
+ * begins it looks at hr_due, and gives way to the caller when it is set; the caller lets a block go by and lets the line go
+ * on. The same when the line itself waits for the sound task. (The look is not where a loop goes round: the sound's inner
+ * loops would pay for it in every block; the loops of a line that call nothing are copies and sums of a few thousand bytes.) */
+volatile int hr_due;
+static int line_done;
+static void (*slice)(int on, void *to);                 /* the program's own clock for hr_due: on before a line goes on, off behind it */
+static void *slice_to;
 static uint32_t heap;
 static const char *fault;
 static int type_at[PLACES];
@@ -58,12 +67,36 @@ void hr_watch(struct hr_cpu *c, uint32_t at)
     (void)at;
 }
 
+/* Where the application keeps the sound out of what a line is doing, no block is let go by inside the line (hr_yield): between
+ * the processor's lock being set and cleared, while its interrupts are off (cli, until sti or until the interrupts' word is
+ * put back), while the sound is paused or the second processor held, and while the system's lock around the flash is taken.
+ * On a pedal the sound waits there too. Counted for the line that is being done, and from nothing at each line. */
+static struct { int locked, masked, paused, held, taken; } out;
+static int running_line(void);
+
 /* The processor's own instructions: one core, whose number is 0, and no interrupts. */
 void hr_system(struct hr_cpu *c, const char *what)
 {
     unsigned n;
     if (sscanf(what, "r%u = cnum", &n) == 1 && n < 16)
         c->r[n] = 0;
+    if (!running_line())
+        return;
+    if (!strcmp(what, "lockset"))
+        out.locked = 1;
+    else if (!strcmp(what, "lockclr"))
+        out.locked = 0;
+    else if (!strcmp(what, "cli"))
+        out.masked += out.masked < 8;
+    else if (!strcmp(what, "sti"))
+        out.masked = 0;
+    else if (!strncmp(what, "icfg = ", 7))
+        out.masked -= out.masked > 0;
+}
+
+static int running_line(void)
+{
+    return running == LINE;
 }
 
 static void go_on(int n)
@@ -159,15 +192,41 @@ static void (*between)(void *to) = silence_between;     /* what makes a block go
 static void *between_to;
 static int in_line;
 
-/* The places where the tasks take turns, the flash, the console's send and its "let others run". */
+static void hook(struct hr_cpu *c, uint32_t address);
+
+/* What the translated code leaves to this program. A line that was asked to give way does so behind any of them, too. */
 void hr_hook(struct hr_cpu *c, uint32_t address)
+{
+    hook(c, address);
+    if (hr_due)
+        hr_yield(c);
+}
+
+/* The places where the tasks take turns, the flash, the console's send and its "let others run", and where the application
+ * keeps the sound out. */
+static void hook(struct hr_cpu *c, uint32_t address)
 {
     if (flash_does(c, address))
         return;
-    if (address == HR_PEDAL_POLL) {
+    if (address == HR_PEDAL_PAUSE || address == HR_PEDAL_HOLD || address == HR_PEDAL_LOCK_TAKE || address == HR_PEDAL_LOCK_GIVE) {
+        if (running == LINE) {
+            if (address == HR_PEDAL_PAUSE)
+                out.paused = 1;
+            else if (address == HR_PEDAL_HOLD)
+                out.held = c->r[0] != 0;
+            else if (address == HR_PEDAL_LOCK_TAKE)
+                out.taken += out.taken < 8;
+            else
+                out.taken -= out.taken > 0;
+        }
+        c->r[0] = 0;                                    /* as the checks answer them: done, and the lock is free */
+    } else if (address == HR_PEDAL_RESUME) {            /* the pause's end runs: this is before its first instruction */
+        if (running == LINE)
+            out.paused = 0;
+    } else if (address == HR_PEDAL_POLL) {
         c->r[0] = 0;
-        if (running == CALLER && in_line)
-            between(between_to);
+        if (running == LINE)                            /* the console waits for the sound task: a block goes by before it goes on */
+            give_way();
     } else if (address == HR_PEDAL_WAIT) {
         if (running != CALLER) {
             waits[running] = 1;
@@ -234,6 +293,61 @@ static uint32_t call(void (*function)(struct hr_cpu *), uint32_t a, uint32_t b, 
     return cpu.r[0];
 }
 
+static unsigned long gave_way[HR_PEDAL_WAYS];
+
+void hr_yield(struct hr_cpu *c)
+{
+    (void)c;
+    if (running != LINE) {
+        if (!in_line)
+            hr_due = 0;                                 /* word that came when the line was already done: not for the sound */
+        return;
+    }
+    /* something more urgent is due: the line goes on behind it, unless the application keeps the sound out here */
+    if (out.locked)
+        ++gave_way[1];
+    else if (out.masked)
+        ++gave_way[2];
+    else if (out.paused)
+        ++gave_way[3];
+    else if (out.held)
+        ++gave_way[4];
+    else if (out.taken)
+        ++gave_way[5];
+    else {
+        ++gave_way[0];
+        give_way();
+    }
+}
+
+void hr_pedal_ways(unsigned long counts[HR_PEDAL_WAYS])
+{
+    memcpy(counts, gave_way, sizeof gave_way);
+}
+
+void hr_pedal_due(void)
+{
+    hr_due = 1;
+}
+
+void hr_pedal_slice(void (*clock)(int on, void *to), void *to)
+{
+    slice = clock;
+    slice_to = to;
+}
+
+static uint32_t call(void (*function)(struct hr_cpu *), uint32_t a, uint32_t b, uint32_t c);
+
+/* The console's side: a line, then word that it is done, again and again. */
+static void line_body(void)
+{
+    for (;;) {
+        call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+        line_done = 1;
+        give_way();
+    }
+}
+
 static void task_body(int n)
 {
     if (n)
@@ -268,7 +382,19 @@ void hr_pedal_between(void (*block)(void *to), void *to)
     between_to = to;
 }
 
+static int begin(const char *image, int mode, int switched_on);
+
 int hr_pedal_start(const char *image, int mode)
+{
+    return begin(image, mode, 0);
+}
+
+int hr_pedal_switch_on(const char *image)
+{
+    return begin(image, 2, 1);
+}
+
+static int begin(const char *image, int mode, int switched_on)
 {
     static const uint32_t top[TASKS] = { HR_PEDAL_TASK_STACK, HR_PEDAL_SECOND_STACK };
     FILE *f = fopen(image, "rb");
@@ -307,8 +433,27 @@ int hr_pedal_start(const char *image, int mode)
         side[k].uc_link = &side[CALLER];
         makecontext(&side[k], (void (*)(void))task_body, 1, k);
     }
-    go_on(0);                                           /* each to its first wait */
+    {
+        char *own = malloc(OWN_STACK);
+        if (!own) {
+            fault = "no room for the console";
+            return -1;
+        }
+        getcontext(&side[LINE]);
+        side[LINE].uc_stack.ss_sp = own;
+        side[LINE].uc_stack.ss_size = OWN_STACK;
+        side[LINE].uc_link = &side[CALLER];
+        makecontext(&side[LINE], line_body, 0);
+    }
+    go_on(0);                                           /* each task to its first wait */
     go_on(1);
+#ifdef HR_PEDAL_SWITCH_ON
+    if (switched_on) {                                  /* the main task's start, in its order (hr_pedal_table.h) */
+        HR_PEDAL_SWITCH_ON(call)
+    }
+#else
+    (void)switched_on;                                  /* a table of before the start was in it */
+#endif
     if (call(f_mode_and_settings_mode_service, (uint32_t)mode, 0, 0) && !fault)
         fault = "the application's mode service refuses the mode";
     /* the output callback gives frames only after it was asked five times: four are asked now, and a block comes out with itself */
@@ -398,7 +543,20 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
     said = hear;
     said_to = to;
     in_line = 1;
-    call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+    line_done = 0;
+    memset(&out, 0, sizeof out);
+    while (!line_done && !fault) {
+        hr_due = 0;
+        if (slice)
+            slice(1, slice_to);
+        go_on(LINE);
+        if (slice)
+            slice(0, slice_to);
+        hr_due = 0;                                     /* the block that goes by now is not asked to give way */
+        if (!line_done)
+            between(between_to);                        /* a block was due, or the line waits for one: it goes by, and the line goes on */
+    }
+    hr_due = 0;
     in_line = 0;
     said = 0;
     return fault ? -1 : 0;

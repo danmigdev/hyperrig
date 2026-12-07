@@ -28,6 +28,7 @@
  *     flash START READ PROGRAM ERASE CONTROL STATE
  *                               the pedal's flash chip, empty: the addresses of the driver's start, read, program, erase
  *                               and control call (a build with --hook of them) and of the driver's state
+ *     flashfrom FILE            the chip holds the bytes of FILE (a megabyte) instead of nothing
  *     flashsum                  answers "flash WRITTEN SUM": how many of the chip's bytes are not all ones, and a sum of all
  *     sends ADDRESS             the console's send (a build with --hook of it): every call answers "sent BYTES", the bytes in hexadecimal
  * Numbers are hexadecimal. */
@@ -393,6 +394,14 @@ int main(int argc, char **argv)
             if (fscanf(f, "%x %x %x %x %x %x", &flash_start, &flash_read, &flash_program, &flash_erase, &flash_control, &flash_state) != 6 || !flash)
                 return 2;
             memset(flash, 0xFF, FLASH);
+        } else if (!strcmp(what, "flashfrom")) {        /* what the chip holds at the start: a file of its bytes */
+            char name[256];
+            FILE *kept;
+            if (fscanf(f, "%255s", name) != 1 || !flash || !(kept = fopen(name, "rb")))
+                return 2;
+            if (fread(flash, 1, FLASH, kept) != FLASH)
+                return 2;
+            fclose(kept);
         } else if (!strcmp(what, "flashsum")) {         /* how many bytes of the chip are not all ones, and a sum of all of it */
             uint32_t sum = 2166136261u, written = 0, i;
             for (i = 0; flash && i < FLASH; ++i) {
