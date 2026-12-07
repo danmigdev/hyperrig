@@ -10,9 +10,12 @@
  *     poke ADDRESS N WORD...    N words into the memory
  *     dump ADDRESS N            answers "dump WORD..."
  *     ram                       answers "ram ADDRESS:WORD..." for every word of the RAM that is other than in the image
+ *     time ADDRESS N ARG... COUNT   the call COUNT times over, on the memory as it goes; answers "time NANOSECONDS" for one call
  * Numbers are hexadecimal. */
+#define _POSIX_C_SOURCE 199309L
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "hr_lift.h"
 #include "lifted.h"
 
@@ -144,6 +147,27 @@ int main(int argc, char **argv)
             fault = 0;
             hr_call(&c, address);
             printf("call %x %s\n", c.r[0], fault ? fault : "-");
+        } else if (!strcmp(what, "time")) {
+            uint32_t args[16], count, i;
+            struct timespec a, b;
+            if (fscanf(f, "%x %x", &address, &n) != 2 || n > 16)
+                return 2;
+            for (k = 0; k < n; ++k)
+                if (fscanf(f, "%x", &args[k]) != 1)
+                    return 2;
+            if (fscanf(f, "%x", &count) != 1 || !count)
+                return 2;
+            fault = 0;
+            clock_gettime(CLOCK_MONOTONIC, &a);
+            for (i = 0; i < count; ++i) {
+                for (k = 0; k < n; ++k)
+                    c.r[k] = args[k];
+                c.sp = STACK_TOP;
+                c.rets = RETURN;
+                hr_call(&c, address);
+            }
+            clock_gettime(CLOCK_MONOTONIC, &b);
+            printf("time %.1f %s\n", ((double)(b.tv_sec - a.tv_sec) * 1e9 + (double)(b.tv_nsec - a.tv_nsec)) / count, fault ? fault : "-");
         } else if (!strcmp(what, "poke")) {
             if (fscanf(f, "%x %x", &address, &n) != 2)
                 return 2;
