@@ -58,8 +58,18 @@ pedal: $(OUT)/hr_pedal
 $(OUT)/obj/pedal-lifted.o: $(PEDAL)/lifted.c | $(OUT)/obj
 	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -c $< -o $@
 
-$(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o
-	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o -lm
+# core/hrfast.c: the capture's layers as C of this machine's own, in place of their translation. FAST_CHECK=N does the first N
+# calls of each both ways and compares (a build for checking: every such call copies the pedal's RAM three times).
+FAST_FLAGS := -O3 -std=c11 -Wall -Wextra -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u
+ifneq ($(FAST_CHECK),)
+FAST_FLAGS += -DHR_FAST_CHECK=$(FAST_CHECK)
+endif
+
+$(OUT)/obj/pedal-fast.o: core/hrfast.c $(PEDAL)/lifted.h | $(OUT)/obj
+	$(CC) $(FAST_FLAGS) -I$(PEDAL) -c $< -o $@
+
+$(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) $(if $(FAST_CHECK),-DHR_FAST_CHECK=$(FAST_CHECK)) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o -lm
 
 # hr_service: HyperRig on a Raspberry Pi as a program: the pedal's console on a TCP port for an editor, behind a key, and the
 # pedal's sound through a sound card when it is built with ALSA=1 (the ALSA library, libasound2-dev). With PEDAL=FOLDER, like hr_pedal.
@@ -70,8 +80,8 @@ SERVICE_CARD := -DHR_ALSA
 SERVICE_LIBRARIES := -lasound
 endif
 
-$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h $(OUT)/obj/pedal-lifted.o
-	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(SERVICE_LIBRARIES) -pthread -lm
+$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o $(SERVICE_LIBRARIES) -pthread -lm
 
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj

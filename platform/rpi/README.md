@@ -1,8 +1,8 @@
 # HyperRig for a Raspberry Pi: the core
 
-The beginning of HyperRig as a platform of its own on a Raspberry Pi 4 with a Blokas Pisound. It is in development: what is
-here builds and is tested on a PC, and has been built and run on a Raspberry Pi 4 from files and from the Pisound's input with
-silent outputs; no sound of it has been listened to yet. It has nothing to do with the Raspberry Pi MIDI hub,
+HyperRig as a platform of its own on a Raspberry Pi 4 with a Blokas Pisound. It is in development: what is here builds and
+is tested on a PC, and has been built, installed and run on a Raspberry Pi 4, from files and from the Pisound's input with
+silent outputs, with the desktop editor connected to it; no sound of it has been listened to yet. It has nothing to do with the Raspberry Pi MIDI hub,
 which is not part of this project's work.
 
 ## What is here
@@ -30,19 +30,45 @@ which is not part of this project's work.
   and says what a block costs. `make PEDAL=FOLDER pedal` builds it, with the folder that the tool wrote; the C in that folder
   is large, is not kept in Git and keeps the application's licence and notice. It is a program of its own, apart from the
   rig below.
-- `tools/hr_service.c`: HyperRig on a Raspberry Pi as a program. It listens on a TCP port (5155), takes what one editor sends
-  line by line, gives each line to the pedal's own console (`hr_pedal_line`) and sends back what the pedal answers. An
-  editor has to show the Pi's key first (`core/hrkey.c`): the service greets a connection with a number it never used, and
-  lets the pedal's lines through after the mark that only the key makes of that number; the key itself does not go over the
-  network. That keeps other machines of the network from the pedal; it hides nothing of what is said afterwards. `--open`
-  leaves the key out, for a trial. `--flash FILE` is the pedal's flash chip, where presets and settings are kept. With
-  `--card DEVICE` (a build with `ALSA=1`) the card's input goes through the pedal's sound path to the card's outputs, block
-  for block; `--mute` sends silence out instead. Without a card the sound task gets blocks of silence at the pace of real
-  ones. `make PEDAL=FOLDER service` builds it; `tools/hr_ask.py HOST [--key FILE] LINE...` sends lines to it and prints the
+- `core/hrfast.c`: the four functions of the application where nine tenths of a block's time are, the layers of the capture's
+  network, as C of the machine's own instead of their translation. `lift_base_pedal.py` leaves them out of the translated C
+  (`lift_listing.py --native`) and writes the translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program
+  that does the first N calls of each both ways on the same memory and compares every byte of the pedal's RAM and every
+  register; that is how the file is checked. On a machine with NEON the sums are taken four values at a time.
+- `tools/hr_service.c`: HyperRig on a Raspberry Pi as a program.
+  - **The pedal.** It is switched on as a pedal is (`hr_pedal_switch_on`): its kept settings are loaded and it plays the
+    preset it was left with. `--flash FILE` is the pedal's flash chip, where presets, captures, cab responses and settings
+    are kept from one run to the next.
+  - **The console.** It listens on a TCP port (5155), takes what an editor sends line by line, gives each line to the pedal's
+    own console (`hr_pedal_line`) and sends back what the pedal answers. An editor has to show the Pi's key first
+    (`core/hrkey.c`): the service greets a connection with a number it never used, and lets the pedal's lines through after
+    the mark that only the key makes of that number; the key itself does not go over the network. That keeps other machines
+    of the network from the pedal; it hides nothing of what is said afterwards. `--open` leaves the key out, for a trial.
+    One editor has the console at a time.
+  - **The sound before a line.** A line of the console is done between two blocks and gives way when the next block is
+    due: the translated C looks at one word where each function begins, a thread of the service sets it shortly before
+    the card has its next block, the block goes by, and the line goes on. Where the application itself keeps the sound
+    out (its locks, its pause of the sound) a line does not give way, as on a pedal.
+  - **The sound card.** With a build that has ALSA (`ALSA=1`) the card's input goes through the pedal's sound path to the
+    card's two outputs, block for block of 128 frames at 48 kHz. Whether, with which card and from which of its two inputs
+    is said to the service itself and kept in its own file (`--settings FILE`): as installed the sound is off. A card that
+    fails is let go, and the service goes on without it and says why.
+  - **MIDI in.** What comes in at a chosen device's MIDI input is given to the pedal as its console takes it, so presets,
+    scenes and controllers work as over the pedal's own port.
+  - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [on|off] [card=hw:NAME]
+    [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`. One line answers each. A
+    connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
+    the console: the desktop program reads and sets the Pi's sound that way. What takes long (the lists of devices, the
+    opening of a MIDI input, the writing of the settings' file) is done by a thread of its own, not the sound's.
+  - **Found on the network.** A datagram `HRPI?` to the same port is answered with whether a key is asked for, the port, the
+    version and the machine's name; the desktop program asks every network the computer is in.
+  `make PEDAL=FOLDER service` builds it; `tools/hr_ask.py HOST [--key FILE] LINE...` sends lines to it and prints the
   answers.
 - `setup/setup.sh service FOLDER` installs it on the Pi: the program in `/opt/hyperrig`, a key in `/etc/hyperrig/key`, what
-  the pedal keeps in `/var/lib/hyperrig`, and a service of the system that starts it with the Pi. `sound on|mute|off` says
-  whether it uses the Pisound (it does not, as installed); `key` shows the key; `remove` takes the service away.
+  the pedal keeps and the service's own settings in `/var/lib/hyperrig`, and a service of the system that starts it with
+  the Pi. `sound on|mute|off` says whether it uses the Pisound (`mute`: with silent outputs, for a trial); `key` shows the
+  key; `remove` takes the service away. `tools/package_rpi.py` makes of the program, the pedal's memory and this script the
+  package that the desktop program carries and installs over SSH (`app/desktop/pi-install.js`).
 - `core/hrwav.c`: WAV files of 16, 24 or 32 bits and of 32-bit floating point in, 24 bits out.
 - `core/hrbase.c`: the effects that the pedal's application has of its own (the chorus, the delays, the reverbs and the
   rest of its list), for a rig. They are not written again: `tools/lift_base_effects.py` turns the application's code, as
@@ -132,8 +158,29 @@ that quiet sound comes back as it was; presets with faults.
 
 All of that is a run on a PC with x86-64 Linux: not a test on a Raspberry Pi, and not an audio test.
 
+## On a Raspberry Pi
+
+Tried on a Raspberry Pi 4 (4 GB, Raspberry Pi OS Lite 64-bit, the real-time kernel of `setup.sh rt`) with a Pisound, the
+card running and its outputs silent; nothing was listened to, and none of this is a test of the sound.
+
+- A block of 128 frames with the capture and an empty chain costs about 321 microseconds of the 2,667 it lasts, and
+  about 355 with a gate, a compressor, a chorus, a delay and a reverb. Before `core/hrfast.c` it was 477 and 518: the
+  capture's network is where the time is, an effect of the application's own adds 3 to 22 microseconds.
+- 122 lines of an editor's sessions (the long list of effects, saves, loads, a capture and a cab response uploaded) with the
+  card running: the card did not have to begin again once. Before lines gave way to the sound it did at every long list.
+- Switched off and on, the service comes back with its preset, its high-pass and its other kept settings.
+- A program change sent into a virtual MIDI device changed the pedal's preset.
+- The desktop program finds the Pi, installs HyperRig on it with the name and the password of the Pi's user, connects with
+  the key that install made, edits the chain, and reads and sets the Pi's sound card and MIDI input in its settings.
+
 ## What is not here yet
 
-The amp capture, the sound card, the console for the editor, presets as the pedal keeps them. HyperRig's effects work on
+The first listening, and a measure of the delay from input to output. USB as a link to the Pi. The Android app's way to a
+Pi. Of the pedal's main task only its start is run: its loop (the scan of the switches, MIDI's own turn, what the pedal
+tells an editor by itself) is not, so a preset that MIDI changes is seen by an editor when it next asks. The building of the
+Pi's program without a Pi.
+
+In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.
+HyperRig's effects work on
 whole numbers as on the pedal (full level is 2^23 in 32 bits); the rig around them works in floating point, 1.0 the full
 level, and gives each effect its whole numbers.

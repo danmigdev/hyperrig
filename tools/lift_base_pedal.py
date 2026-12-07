@@ -38,6 +38,9 @@ TEXT_ROOM = effect.HEAP - console.TEXT                 # a line stands behind th
 # (hr_hook), answers 0 as the checks do, and does not let a block go by inside them. The pause's end is a function that runs:
 # the program is told before its first instruction.
 PAUSE, RESUME, HOLD, TAKE, GIVE = 'audio_pause_pause_audio', 'audio_pause_resume_audio', 'dispatch_helpers_audio_hold', 'L02040614', 'L0204074c'
+# What the program that runs the C has in a form of its own (platform/rpi/core/hrfast.c): the four layers of the capture's
+# network, where nine tenths of a block's time are. Their translation is written beside them, to compare with.
+NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_layer15', 'capture_live_layer15_shift')
 
 
 def main(argv=None):
@@ -50,7 +53,7 @@ def main(argv=None):
     at = sound.places(lift_listing.Program(elf), where)
     starts = console.start_of(where)
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
-    more = MORE + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME]))
+    more = MORE + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME])) + tuple(x for name in NATIVE for x in ('--native', name))
     if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1

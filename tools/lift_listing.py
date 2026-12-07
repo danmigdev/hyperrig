@@ -425,6 +425,8 @@ def main(argv=None):
     parser.add_argument('--stub', action='append', default=[], help='NAME=VALUE: a function that is not translated and answers VALUE in r0')
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     parser.add_argument('--hook', action='append', default=[], help='NAME: a function, or a label that is called, which the program that runs the C does itself (hr_hook)')
+    parser.add_argument('--native', action='append', default=[],
+                        help="NAME: a function that the program which runs the C has in a form of its own, under the function's name; the translated one is written as NAME_translated, to compare with")
     parser.add_argument('--hook-at', action='append', default=[], help='ADDRESS: the program that runs the C is asked before the instruction there (hr_hook), as a place where a task waits for another')
     parser.add_argument('--yield', dest='yields', action='store_true',
                         help='where a function begins, the C looks at hr_due and calls hr_yield when it is set: a line of the console can be interrupted by the sound')
@@ -437,6 +439,7 @@ def main(argv=None):
     place = lambda n: program.functions.get(n, labels.get(n))
     stubs = {place(n): int(v, 0) for n, v in (s.split('=') for s in args.stub) if place(n) is not None}
     hooks = {place(n) for n in args.hook if place(n) is not None}
+    natives = {place(n) for n in args.native if place(n) is not None}
     hook_ats = frozenset(int(a, 0) for a in args.hook_at)
     stub_addresses = {int(a, 0): int(v, 0) for a, v in (s.split('=') for s in args.stub_address)}
     for name in args.functions:
@@ -484,7 +487,7 @@ def main(argv=None):
     wanted = sorted(set(done) | set(refused) | missing | set(stubs) | hooks)
     names = {a: program.c_name_of(a) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
-    declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
+    declarations = '\n'.join([f'void {names[a]}(struct hr_cpu *c);' for a in wanted] + [f'void {names[a]}_translated(struct hr_cpu *c);' for a in sorted(natives & set(done))])
     (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))
     body = ['/* Written by tools/lift_listing.py: do not edit. */', '#include "hr_lift.h"', '#include "lifted.h"', '']
     if args.trace:
@@ -497,7 +500,12 @@ def main(argv=None):
             body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_trace(c, {a:#x}u, 0); b{names[a]}(c); hr_trace(c, {a:#x}u, 1); }}\n')
     else:
         body += ['#define HR_TAIL(f) f', '']
-        body += [code + '\n' for _, (_, code) in sorted(done.items())]
+        for a, (_, code) in sorted(done.items()):
+            if a in natives:                            # the running program's own form has the name; this one is what it is compared with
+                head = f'void {names[a]}(struct hr_cpu *c)\n{{'
+                assert code.startswith(head)
+                code = f'void {names[a]}_translated(struct hr_cpu *c)\n{{' + code[len(head):]
+            body.append(code + '\n')
     for a in sorted((set(refused) | missing) - set(stubs) - hooks):
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_fault(c, "{names[a]} is not translated"); }}')
     for a in sorted(hooks - set(stubs)):

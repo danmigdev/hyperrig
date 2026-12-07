@@ -98,6 +98,15 @@ int main(int argc, char **argv)
             out[(size_t)(b * HR_PEDAL_FRAMES + i) * 2 + 1] = (float)right[i] / 8388608.0f;
         }
     }
+#ifdef HR_FAST_CHECK
+    {                                                   /* a build that does the capture's layers both ways (core/hrfast.c) */
+        void hr_fast_checked(unsigned long counts[4]);
+        unsigned long n[4];
+        hr_fast_checked(n);
+        printf("the capture's layers, this machine's own against the translation: %lu, %lu, %lu and %lu calls compared (six taps, six in the second form, fifteen, "
+               "fifteen in the second form): %s\n", n[0], n[1], n[2], n[3], hr_pedal_fault() ? "NOT the same" : "the same in every byte of the pedal's RAM and every register");
+    }
+#endif
     if (hr_pedal_fault())
         return fprintf(stderr, "the pedal's code stopped: %s\n", hr_pedal_fault()), 1;
     if (hr_wav_write(argv[3], out, blocks * HR_PEDAL_FRAMES, 2, 48000))
