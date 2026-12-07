@@ -57,6 +57,13 @@ WAIT, POST = 'L02040d34', 'L020403ee'                    # the system's wait and
 BY_HAND = ('L0203fdba', 'ram_callbacks_timer_start', 'phase3_p3_task_create', 'L02040804', 'hyperrig_mini_g_audio_pre_current_clock', 'hyperrig_mini_g_audio_post',
            'mode_and_settings_first_callbacks', 'mode_and_settings_second_callbacks', 'storage_platform_register', 'audio_link_start_link_start',
            'flash_helpers_move_interrupts', 'phase3_p4_cdc_ready', 'dispatch_helpers_audio_hold', 'audio_pause_pause_audio', 'L0203ea6e', 'L02040850')
+# Of what the checks' simulated pedal answers by hand (check_mini_panel.RECORDED, made for the checks of the switches and the
+# console), only these are the pedal's system or its hardware and stay answered here: the notification to the editor, the
+# interrupts' gate, Bluetooth, the time, the converter of the switches, the pins, the flash's read, the system's delay. The rest
+# of that list is the application's own doing, and here the application does it.
+SYSTEM = ('storage_coordination_notify', 'storage_coordination_irq_enter', 'storage_coordination_irq_leave', 'console_helpers_ble_advertise', 'console_helpers_ble_drop',
+          'L0204c744', 'console_helpers_now_ms', 'footswitch_events_adc_read', 'phase3_p5_gpio_set_die', 'L02004ad6', 'phase3_p5_gpio_set_pull_up',
+          'phase3_p5_gpio_set_pull_down', 'phase3_p8_norflash_read', 'L0203feb8')
 # Where the tasks take turns, and what is looked at there: (function, bytes into it, the instruction that must stand there).
 SPIN = ('capture_async_run', 190, 'r0 = [r13+8]')        # the sound task spins until the helper's word of work is 0
 IDLE = ('capture_async_worker', 222, 'r0 = [r6+8]')      # the helper looks for work
@@ -162,6 +169,9 @@ class Tasks:
 
 def lift(elf, out, where, at, more=()):
     """The translated C of the sound path for this check, with the tasks' turns left to the program that runs it."""
+    for name in list(harness.RECORDED):
+        if name not in SYSTEM and not callable(harness.RECORDED[name]):
+            del harness.RECORDED[name]
     for name in BY_HAND:
         if name not in where:
             raise SystemExit(f'{name} is no symbol of {elf}')
