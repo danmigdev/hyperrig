@@ -467,6 +467,12 @@ static int begin(const char *image, int mode, int switched_on)
         side[LINE].uc_link = &side[CALLER];
         makecontext(&side[LINE], line_body, 0);
     }
+#ifdef HR_PEDAL_ACCELERATED
+    /* No accelerator here: the application is told so, and does the capture's last stage itself, which it can; its result
+     * is then there 64 frames sooner than the accelerator's would be, and the same. (Were the word left as it is, the stage
+     * would be done where the application hands it over: HR_PEDAL_SUBMIT, below.) */
+    ST32(HR_PEDAL_ACCELERATED, 0);
+#endif
     go_on(0);                                           /* each task to its first wait */
     go_on(1);
 #ifdef HR_PEDAL_SWITCH_ON
@@ -501,6 +507,11 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
     }
     between_call(f_ram_callbacks_input_block, HR_PEDAL_IN);
     go_on(0);
+    /* On a pedal the second processor does what the sound task left to it while the first goes on. Here it does it behind
+     * the sound task's block, so that nothing that asks afterwards finds it still to do (a line that waits for it would
+     * count to four million first). */
+    if ((LD32(HR_PEDAL_WORK) || LD32(HR_PEDAL_FIRST) != LD32(HR_PEDAL_SECOND)) && idles[1])
+        go_on(1);
     memset(HR_AT(HR_PEDAL_OUT), 0, 8 * HR_PEDAL_FRAMES);
     between_call(f_ram_callbacks_output_block, HR_PEDAL_OUT);
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {             /* 24 bits in a word: the sign is brought up */

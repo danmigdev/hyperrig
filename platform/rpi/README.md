@@ -32,11 +32,13 @@ which is not part of this project's work.
   rig below.
   One thing of the pedal is not code: the last stage of the capture's network is given by the application to an accelerator
   of the pedal's chip, which writes its results into the pedal's memory by itself. Without it the amp gives a constant and
-  no sound, on any machine but a pedal. `hrpedal.c` does that stage where the application hands it over, with the
-  application's own software form of it (`capture_live_head`, which the application keeps to compare the accelerator with).
-  With that the amp's output is, sample for sample, what the application's own mode without the accelerator gives, 64 frames
-  later, as on a pedal. The same chip does the transform for the base application's own cab responses: that is not done
-  here, and such a block is not to be used; HyperRig's own cab block is software and works.
+  no sound, on any machine but a pedal. The application has a word that says whether the accelerator takes the stage;
+  `hrpedal.c` puts 0 there, and the application does the stage itself, in the half of its work that the pedal's second
+  processor does: the same samples, 64 frames sooner than through the accelerator. (Were the word left, `hrpedal.c` would do
+  the stage where the application hands it over, with the application's own software form of it, `capture_live_head`: that
+  was compared too, sample for sample.) The second processor's half is done here behind each block of the sound task.
+  The same chip does a transform for two effects of the base application (`pitchpro`, `spectral`) and for its own cab
+  responses: that is not done here, and those are not to be used on a Pi; HyperRig's own cab block is software and works.
 - `core/hrfast.c`: the four functions of the application where nine tenths of a block's time are, the layers of the capture's
   network, as C of the machine's own instead of their translation. `lift_base_pedal.py` leaves them out of the translated C
   (`lift_listing.py --native`) and writes the translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program
@@ -102,6 +104,17 @@ build/rpi-core/hr_render --list
 build/rpi-core/hr_render ambience in.wav out.wav decay_pct=80
 build/rpi-core/hr_rig my.rig in.wav out.wav
 ```
+
+**For a Pi, without a Pi.** `python -B tools/rpi_toolchain.py FOLDER` fetches a C compiler for the Pi's processor (Zig's
+`zig cc`, which carries the C library of its target) and the ALSA headers and library of Debian 13 for arm64 into FOLDER,
+each held to its SHA-256, and says the words for `make`:
+
+```
+make -C platform/rpi OUT=... PEDAL=... ALSA=1 CC="FOLDER/zig-.../zig cc -target aarch64-linux-gnu.2.36 ..." pedal service
+```
+
+Nothing is installed into the machine's system. A program built that way on a PC gave, on a Raspberry Pi 4, the same file
+out as one built on the Pi, three hundredths slower; it builds in a minute and a half where the Pi takes seven.
 
 On Windows the same lines run in WSL. For a Pi 4 the firmware's eleven files compile with
 `make -C platform/rpi OUT=... CC="clang --target=aarch64-linux-gnu -mcpu=cortex-a72" CFLAGS="-O2 -std=c11 -ffreestanding" objects`;
@@ -176,12 +189,13 @@ All of that is a run on a PC with x86-64 Linux: not a test on a Raspberry Pi, an
 Tried on a Raspberry Pi 4 (4 GB, Raspberry Pi OS Lite 64-bit, the real-time kernel of `setup.sh rt`) with a Pisound, the
 card running and its outputs silent; nothing was listened to, and none of this is a test of the sound.
 
-- A block of 128 frames with the capture and an empty chain costs about 351 microseconds of the 2,667 it lasts, and
-  about 382 with a gate, a compressor, a chorus, a delay and a reverb, the capture's last stage included. The capture's
+- A block of 128 frames with the capture and an empty chain costs about 360 microseconds of the 2,667 it lasts, and
+  about 400 with a gate, a compressor, a chorus, a delay and a reverb, the capture's last stage included (built on a PC for
+  the Pi; built on the Pi itself, 350 and 383). The capture's
   network is where the time is: an effect of the application's own adds 3 to 22 microseconds, and `core/hrfast.c` took a
   third off the network's four layers.
-- A tone of 1 kHz comes out of the amp 178 frames (3.7 ms) after it went in: that is the pedal's own path. The sound card
-  adds its two blocks and its converters to that; the whole was not measured.
+- A tone of 1 kHz comes out of the amp 113 frames (2.35 ms) after it went in (177 through the accelerator's way, as on a
+  pedal). The sound card adds its two blocks and its converters to that; the whole was not measured.
 - 122 lines of an editor's sessions (the long list of effects, saves, loads, a capture and a cab response uploaded) with the
   card running: the card did not have to begin again once. Before lines gave way to the sound it did at every long list.
 - Switched off and on, the service comes back with its preset, its high-pass and its other kept settings.
@@ -195,8 +209,7 @@ The first listening, and a measure of the delay from input to output. The pedal'
 what the application times with it (the tempo from MIDI clock, its own count of an effect's cost) does not work. USB as a
 link to the Pi. The Android app's way to a
 Pi. Of the pedal's main task only its start is run: its loop (the scan of the switches, MIDI's own turn, what the pedal
-tells an editor by itself) is not, so a preset that MIDI changes is seen by an editor when it next asks. The building of the
-Pi's program without a Pi.
+tells an editor by itself) is not, so a preset that MIDI changes is seen by an editor when it next asks.
 
 In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.
 HyperRig's effects work on

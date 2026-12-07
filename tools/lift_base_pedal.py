@@ -47,6 +47,10 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
 # (HEAD), which the application keeps to compare the accelerator with: RUNNER is the record of the capture's two halves,
 # SLOTS their two places of work.
 SUBMIT, HEAD, RUNNER, SLOTS = 'capture_async_submit', 'capture_live_head', 'L01c2bff0', 'L01c2b4e0'
+# The application has a word that says whether the accelerator takes that stage (ACCELERATED: read in one place, where the
+# sound task warms the capture up, and nowhere written). With 0 in it the application does the stage itself, in its second
+# half, and its result is there 64 frames sooner; the samples are the same. The program that runs the C puts 0 there.
+ACCELERATED = 'L01c1f7c8'
 # The pedal's clock is a counter of its chip, read as a word at CLOCK, that counts a sixth of the processor's rate. Off the
 # pedal nothing counts there. The processor's rate in MHz stands in the application's settings (SETTINGS + 44), from which
 # the program that runs the C knows how far the counter goes in a block, and lets it go on with the blocks.
@@ -104,6 +108,7 @@ def main(argv=None):
              f'#define HR_PEDAL_LOCK_TAKE {where[TAKE]:#x}u', f'#define HR_PEDAL_LOCK_GIVE {where[GIVE]:#x}u',
              "/* where the capture's last stage is handed to the chip's accelerator; the record of the capture's two halves and their places of work */",
              f'#define HR_PEDAL_SUBMIT {where[SUBMIT]:#x}u', f'#define HR_PEDAL_RUNNER {where[RUNNER]:#x}u', f'#define HR_PEDAL_SLOTS {where[SLOTS]:#x}u',
+             f'#define HR_PEDAL_ACCELERATED {where[ACCELERATED]:#x}u       /* not 0: the capture\'s last stage is the accelerator\'s */',
              *clock,
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",
