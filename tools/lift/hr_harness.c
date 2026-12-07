@@ -106,7 +106,7 @@ int main(int argc, char **argv)
         for (k = 0; k < RAM; k += 4)
             if (memcmp(hr_memory + k, first + k, 4))
                 printf(" %x:%x", BASE + k, LD32(BASE + k));
-        printf(" %s\n", fault ? fault : "-");
+        printf(" | %s\n", fault ? fault : "-");
     }
     return 0;
 }

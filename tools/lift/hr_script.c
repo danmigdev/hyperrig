@@ -1,0 +1,141 @@
+/* Runs translated functions of the application one after another on one memory, as a session on the pedal does: for the
+ * comparison of a whole effect with the simulator (tools/lift_check_effect.py). HyperRig code.
+ *
+ *     hr_script IMAGE.bin SCRIPT.txt
+ *
+ * IMAGE.bin: records of an address, a length and that many bytes: the memory as the simulator had it when the session began.
+ * SCRIPT.txt, a line each:
+ *     call ADDRESS N ARG...     the function at ADDRESS with N numbers in r0 on; the other registers stay as the call before left
+ *                               them, sp and rets are the simulator's. Answers "call R0 FAULT" (FAULT is - when all went well)
+ *     poke ADDRESS N WORD...    N words into the memory
+ *     dump ADDRESS N            answers "dump WORD..."
+ *     ram                       answers "ram ADDRESS:WORD..." for every word of the RAM that is other than in the image
+ * Numbers are hexadecimal. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "hr_lift.h"
+#include "lifted.h"
+
+enum { BASE = 0x01C00000u, RAM = 0x00080000u, SPAN = 0x00500000u, STACK_TOP = 0x01C7B000u, RETURN = 0x01C70000u };
+
+uint8_t *hr_memory;
+static uint8_t *first;
+static const char *fault;
+
+uint32_t HR_LD8(uint32_t address)
+{
+    if (address - BASE >= SPAN) {
+        if (!fault)
+            fault = "strayed";
+        return 0;
+    }
+    return hr_memory[address - BASE];
+}
+
+void HR_ST8(uint32_t address, uint32_t value)
+{
+    if (address - BASE >= RAM) {
+        if (!fault)
+            fault = "strayed";
+        return;
+    }
+    hr_memory[address - BASE] = (uint8_t)value;
+}
+
+void hr_fault(struct hr_cpu *c, const char *why)
+{
+    (void)c;
+    if (!fault)
+        fault = why;
+}
+
+/* The processor's own instructions, as the checks' simulated pedal has them: one core, whose number is 0, and no interrupts. */
+void hr_system(struct hr_cpu *c, const char *what)
+{
+    unsigned n;
+    if (sscanf(what, "r%u = cnum", &n) == 1 && n < 16)
+        c->r[n] = 0;
+}
+
+void hr_call(struct hr_cpu *c, uint32_t address)
+{
+    unsigned lo = 0, hi = hr_function_count, k;
+    for (k = 0; k < hr_stub_count; ++k)
+        if (hr_stubs[k].address == address) {
+            c->r[0] = hr_stubs[k].value;
+            return;
+        }
+    address &= ~1u;
+    while (lo < hi) {
+        unsigned mid = (lo + hi) / 2;
+        if (hr_functions[mid].address < address)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo < hr_function_count && hr_functions[lo].address == address)
+        hr_functions[lo].function(c);
+    else
+        hr_fault(c, "a call through a register to an address that is no translated function");
+}
+
+int main(int argc, char **argv)
+{
+    FILE *f;
+    uint32_t head[2], address, n, k, word;
+    struct hr_cpu c;
+    char what[16];
+    if (argc != 3)
+        return 2;
+    hr_memory = calloc(SPAN, 1);
+    first = calloc(SPAN, 1);
+    f = fopen(argv[1], "rb");
+    if (!f || !hr_memory || !first)
+        return 2;
+    while (fread(head, 4, 2, f) == 2)
+        if (head[0] < BASE || head[0] - BASE + head[1] > SPAN || fread(first + (head[0] - BASE), 1, head[1], f) != head[1])
+            return 2;
+    fclose(f);
+    memcpy(hr_memory, first, SPAN);
+    memset(&c, 0, sizeof c);
+    f = fopen(argv[2], "r");
+    if (!f)
+        return 2;
+    while (fscanf(f, "%15s", what) == 1) {
+        if (!strcmp(what, "call")) {
+            if (fscanf(f, "%x %x", &address, &n) != 2 || n > 16)
+                return 2;
+            for (k = 0; k < n; ++k)
+                if (fscanf(f, "%x", &c.r[k]) != 1)
+                    return 2;
+            c.sp = STACK_TOP;
+            c.rets = RETURN;
+            fault = 0;
+            hr_call(&c, address);
+            printf("call %x %s\n", c.r[0], fault ? fault : "-");
+        } else if (!strcmp(what, "poke")) {
+            if (fscanf(f, "%x %x", &address, &n) != 2)
+                return 2;
+            for (k = 0; k < n; ++k) {
+                if (fscanf(f, "%x", &word) != 1 || address + 4 * k - BASE >= RAM)
+                    return 2;
+                memcpy(hr_memory + (address + 4 * k - BASE), &word, 4);
+            }
+        } else if (!strcmp(what, "dump")) {
+            if (fscanf(f, "%x %x", &address, &n) != 2)
+                return 2;
+            printf("dump");
+            for (k = 0; k < n; ++k)
+                printf(" %x", LD32(address + 4 * k));
+            printf("\n");
+        } else if (!strcmp(what, "ram")) {
+            printf("ram");
+            for (k = 0; k < RAM; k += 4)
+                if (memcmp(hr_memory + k, first + k, 4))
+                    printf(" %x:%x", BASE + k, LD32(BASE + k));
+            printf("\n");
+        } else
+            return 2;
+    }
+    return 0;
+}

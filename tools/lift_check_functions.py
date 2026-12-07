@@ -40,16 +40,29 @@ def shell(command, timeout=1800):
 
 
 class Watched(sim.Memory):
-    """The memory, with the words that were written."""
+    """The memory, with the words that were written and the pages they are in, so that a case can be undone."""
 
     def __init__(self):
         super().__init__()
-        self.written = set()
+        self.written, self.first = set(), None
 
     def write(self, a, data):
         for k in range(len(data)):
             self.written.add((a + k) & ~3 & M)
         super().write(a, data)
+
+    def keep(self):
+        """From now on `undo` brings this memory back."""
+        self.first = {k: bytes(v) for k, v in self.pages.items()}
+        self.written.clear()
+
+    def undo(self):
+        for page in {a >> 12 for a in self.written} | (set(self.pages) - set(self.first)):
+            if page in self.first:
+                self.pages[page] = bytearray(self.first[page])
+            else:
+                self.pages.pop(page, None)
+        self.written.clear()
 
 
 class CPU(sim.CPU):
@@ -65,57 +78,69 @@ class CPU(sim.CPU):
         return result
 
 
-def number(rng, floats):
+def number(rng, floats, pointers=False):
     if floats:
         return struct.unpack('<I', struct.pack('<f', rng.choice((0.0, 1.0, -1.0, 0.5, 2.0, rng.uniform(-8, 8), rng.uniform(-1e3, 1e3), rng.uniform(0, 1)))))[0]
-    return rng.choice((0, 1, 2, 7, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, rng.getrandbits(32), rng.getrandbits(16), rng.getrandbits(8)))
+    if pointers and rng.random() < 0.6:
+        return 0x01C20000 + rng.randrange(0, 0x14000) * 4          # a word of the RAM, among the application's own
+    return rng.choice((0, 1, 2, 3, 4, 7, 8, 16, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, rng.getrandbits(32), rng.getrandbits(16), rng.getrandbits(8)))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('elf', type=Path)
     parser.add_argument('out', type=Path)
-    parser.add_argument('functions', nargs='+')
+    parser.add_argument('functions', nargs='*')
+    parser.add_argument('--all', action='store_true', help='every function that the translator takes')
     parser.add_argument('--cases', type=int, default=50)
     parser.add_argument('--floats', action='store_true')
+    parser.add_argument('--pointers', action='store_true', help='registers that are often addresses of the RAM; the harness then checks every address')
     parser.add_argument('--limit', type=int, default=400_000)
     args = parser.parse_args(argv)
-    if lift_listing.main([str(args.elf), str(args.out), *args.functions]):
-        print('not every function was translated: the comparison is of those that were')
     program = lift_listing.Program(args.elf)
-    data = args.elf.read_bytes()
+    names = list(args.functions)
+    if args.all:
+        for name, start in sorted(program.functions.items(), key=lambda x: x[1]):
+            try:
+                lift_listing.Function(program, name, start).c()
+                names.append(name)
+            except (lift_listing.Refused, lift_listing.rules.NoRule):
+                pass
+    if lift_listing.main([str(args.elf), str(args.out), *names] + (['--no-callees'] if args.all else [])):
+        print('not every function was translated: the comparison is of those that were')
+    cpu = CPU()
+    cpu.mem = Watched()
+    cpu.load_elf(args.elf.read_bytes())
+    cpu.mem.keep()
     rng = random.Random(5)
     lines, wanted, left_out = [], [], 0
-    for name in args.functions:
+    for name in names:
         address = program.functions[name]
         for _ in range(args.cases):
-            cpu = CPU()
-            cpu.mem = Watched()
-            cpu.load_elf(data)
-            cpu.mem.written.clear()
-            before = {}
-            R = [number(rng, args.floats and k < 4) for k in range(16)]
-            cpu.R, cpu.sp, cpu.rets, cpu.pc, cpu.flags = list(R), sim.STACK_TOP, sim.RETURN, address, 0
+            cpu.mem.undo()
+            R = [number(rng, args.floats and k < 4, args.pointers) for k in range(16)]
+            cpu.R, cpu.sp, cpu.rets, cpu.pc, cpu.flags, cpu.after_then = list(R), sim.STACK_TOP, sim.RETURN, address, 0, None
             try:
                 start = cpu.steps
                 while cpu.pc != sim.RETURN:
                     cpu.step()
                     if cpu.steps - start > args.limit:
                         raise RuntimeError('too many steps')
-            except (RuntimeError, sim.Misaligned, KeyError, ValueError, ZeroDivisionError, IndexError):
+            except (RuntimeError, sim.Misaligned, KeyError, ValueError, ZeroDivisionError, IndexError, TypeError, OverflowError):
                 left_out += 1
                 continue
-            words = {}
-            for a in sorted(cpu.mem.written):
-                if RAM[0] <= a < RAM[1]:
-                    words[a] = int.from_bytes(cpu.mem.read(a, 4), 'little')
+            if any(not RAM[0] <= a < RAM[1] for a in cpu.mem.written):
+                left_out += 1                                    # it wrote where the pedal has no RAM: nothing to compare
+                continue
+            words = {a: int.from_bytes(cpu.mem.read(a, 4), 'little') for a in sorted(cpu.mem.written)}
             lines.append(f'{address:x} ' + ' '.join(f'{v:x}' for v in R) + f' {sim.STACK_TOP:x} {sim.RETURN:x}')
             wanted.append((name, R, list(cpu.R), cpu.sp, words))
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
     shutil.copy(ROOT / 'tools/lift/hr_harness.c', args.out / 'hr_harness.c')
     (args.out / 'cases.txt').write_bytes(('\n'.join(lines) + '\n').encode('ascii'))
     here = linux(args.out)
-    built = shell(f'cd {here} && cc -O2 -std=c11 -DHR_MEMORY_DIRECT -ffp-contract=off -fno-strict-aliasing -w -o hr_harness hr_harness.c lifted.c -lm 2>&1 | head -30 && ./hr_harness image.bin cases.txt > answers.txt; echo done $?')
+    direct = '' if args.pointers else '-DHR_MEMORY_DIRECT'
+    built = shell(f'cd {here} && cc -O1 -std=c11 {direct} -ffp-contract=off -fno-strict-aliasing -w -o hr_harness hr_harness.c lifted.c -lm 2>&1 | head -30 && ./hr_harness image.bin cases.txt > answers.txt; echo done $?')
     said = built.stdout.decode('utf-8', 'replace')
     if 'error' in said or not (args.out / 'answers.txt').exists():
         print(said[:3000])
@@ -124,36 +149,40 @@ def main(argv=None):
     if len(answers) != len(wanted):
         print(f'{len(answers)} answers for {len(wanted)} cases: {said[-400:]}')
         return 2
-    first = lift_listing.Program(args.elf)
     image = {}
-    for base, section in first.sections:
+    for base, section in program.sections:
         for k in range(0, len(section) - 3, 4):
             image[base + k] = int.from_bytes(section[k:k + 4], 'little')
-    bad = {}
+    bad, tried, strayed, untranslated = {}, {}, 0, 0
     for line, (name, R, regs, sp, words) in zip(answers, wanted):
-        parts = line.split(' ')
+        head, _, fault = line.partition(' | ')
+        parts = head.split(' ')
         got = [int(x, 16) for x in parts[1:18]]
-        changed = {int(a, 16): int(v, 16) for a, v in (x.split(':') for x in parts[18:] if ':' in x and x[0] in '0123456789abcdef' and x.count(':') == 1 and ' ' not in x)}
-        fault = line.rsplit(' ', 1)[1] if not line.endswith(' -') else None
+        changed = {int(x.split(':')[0], 16): int(x.split(':')[1], 16) for x in parts[18:] if ':' in x}
+        if fault == 'strayed':
+            strayed += 1
+            continue
+        if 'is not translated' in fault or 'no translated function' in fault:
+            untranslated += 1
+            continue
+        tried[name] = tried.get(name, 0) + 1
         want = {a: v for a, v in words.items() if image.get(a, 0) != v}
         why = []
-        if fault or 'not translated' in line or 'fell off' in line or 'beyond its table' in line:
-            why.append('the C stopped: ' + line.split(' ', 18 + len(changed))[-1][:120])
+        if fault != '-':
+            why.append('the C stopped: ' + fault[:120])
         if got[:16] != regs:
             why.append('registers ' + ', '.join(f'r{k}: {got[k]:#x}, simulator {regs[k]:#x}' for k in range(16) if got[k] != regs[k]))
         if got[16] != sp:
             why.append(f'sp {got[16]:#x}, simulator {sp:#x}')
         if changed != want:
             keys = sorted(set(changed) ^ set(want) | {a for a in set(changed) & set(want) if changed[a] != want[a]})
-            why.append('memory ' + ', '.join(f'{a:#x}: {changed.get(a, "as it was") if a not in changed else hex(changed[a])}, simulator {hex(want[a]) if a in want else "as it was"}' for a in keys[:6]))
+            why.append('memory ' + ', '.join(f'{a:#x}: {hex(changed[a]) if a in changed else "as it was"}, simulator {hex(want[a]) if a in want else "as it was"}' for a in keys[:6]))
         if why:
-            bad.setdefault(name, []).append(f'in {[hex(x) for x in R[:6]]}...: ' + '; '.join(why))
-    tried = {}
-    for name, *_ in wanted:
-        tried[name] = tried.get(name, 0) + 1
-    print(f'{len(tried)} functions, {len(wanted)} cases compared ({left_out} left out, where the simulator stops): {len(tried) - len(bad)} functions agree in every case, {len(bad)} do not')
-    for name, cases in bad.items():
-        print(f'  {name}: {len(cases)} of {tried[name]} cases, e.g. {cases[0][:560]}')
+            bad.setdefault(name, []).append(f'in {[hex(x) for x in R]}: ' + '; '.join(why))
+    print(f'{len(tried)} functions compared in {sum(tried.values())} cases: {len(tried) - len(bad)} agree in every case, {len(bad)} do not')
+    print(f'left out: {left_out} cases where the simulator stops or writes outside the RAM, {strayed} where the C met an address outside the memory, {untranslated} that reach a function that is not translated')
+    for name, cases in sorted(bad.items(), key=lambda x: -len(x[1]))[:40]:
+        print(f'  {name}: {len(cases)} of {tried[name]} cases, e.g. {cases[0][:700]}')
     return 1 if bad else 0
 
 

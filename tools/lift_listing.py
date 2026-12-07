@@ -190,8 +190,8 @@ class Function:
             while least is None or end + n * width < least:
                 entry = int.from_bytes(self.p.bytes_at(end + n * width, width), 'little')
                 target = end + 2 * entry
-                if not self.start <= target < self.end:
-                    break
+                if not self.start <= target < self.end or target < end + (n + 1) * width:
+                    break                                # no way of the table: the byte that fills up to the code behind it
                 targets.append(target)
                 least = target if least is None else min(least, target)
                 n += 1
@@ -363,6 +363,9 @@ void hr_fault(struct hr_cpu *c, const char *why);
 void hr_system(struct hr_cpu *c, const char *what);         /* the processor's own instructions */
 {declarations}
 struct hr_function {{ uint32_t address; void (*function)(struct hr_cpu *); const char *name; }};
+struct hr_stub {{ uint32_t address, value; }};               /* an address that is called through a register and only answers a number */
+extern const struct hr_stub hr_stubs[];
+extern const unsigned hr_stub_count;
 extern const struct hr_function hr_functions[];
 extern const unsigned hr_function_count;
 #endif
@@ -375,16 +378,20 @@ def main(argv=None):
     parser.add_argument('out', type=Path)
     parser.add_argument('functions', nargs='+')
     parser.add_argument('--no-callees', action='store_true')
+    parser.add_argument('--stub', action='append', default=[], help='NAME=VALUE: a function that is not translated and answers VALUE in r0')
+    parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     args = parser.parse_args(argv)
     program = Program(args.elf)
     todo, done, refused, missing = [], {}, {}, set()
+    stubs = {program.functions[n]: int(v, 0) for n, v in (s.split('=') for s in args.stub) if n in program.functions}
+    stub_addresses = {int(a, 0): int(v, 0) for a, v in (s.split('=') for s in args.stub_address)}
     for name in args.functions:
         if name not in program.functions:
             raise SystemExit(f'{name} is no function of {args.elf}')
         todo.append(program.functions[name])
     while todo:
         start = todo.pop()
-        if start in done or start in refused:
+        if start in done or start in refused or start in stubs:
             continue
         name = program.named.get(start, f'{start:#x}')
         try:
@@ -399,15 +406,20 @@ def main(argv=None):
                     missing.add(target)
                 else:
                     todo.append(target)
-    wanted = sorted(set(done) | set(refused) | missing)
+    wanted = sorted(set(done) | set(refused) | missing | set(stubs))
     names = {a: c_name(program.named.get(a, f'{a:#x}')) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
     declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
     (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))
     body = ['/* Written by tools/lift_listing.py: do not edit. */', '#include "hr_lift.h"', '#include "lifted.h"', '']
     body += [code + '\n' for _, (_, code) in sorted(done.items())]
-    for a in sorted(set(refused) | missing):
+    for a in sorted((set(refused) | missing) - set(stubs)):
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_fault(c, "{names[a]} is not translated"); }}')
+    for a, value in sorted(stubs.items()):
+        body.append(f'void {names[a]}(struct hr_cpu *c) {{ c->r[0] = {value & 0xFFFFFFFF}u; }}        /* a service of the pedal: answered, not run */')
+    body.append('const struct hr_stub hr_stubs[] = {')
+    body += [f'    {{ {a:#x}u, {value & 0xFFFFFFFF}u }},' for a, value in sorted(stub_addresses.items())] + ['    { 0u, 0u }', '};']
+    body.append(f'const unsigned hr_stub_count = {len(stub_addresses)};')
     body.append('const struct hr_function hr_functions[] = {')
     body += [f'    {{ {a:#x}u, {names[a]}, "{program.named.get(a, hex(a))}" }},' for a in wanted]
     body += ['};', 'const unsigned hr_function_count = sizeof hr_functions / sizeof *hr_functions;', '']
@@ -417,6 +429,7 @@ def main(argv=None):
     print(f'{len(done)} functions translated, {sum(len(f.items) for f, _ in done.values())} instructions read; refused {len(refused)}; called but left out {len(missing)}')
     for why in list(refused.values())[:20]:
         print('  refused:', why[:300])
+    main.last = {'done': sorted(done), 'refused': dict(refused), 'names': names}
     return 0 if not refused else 1
 
 
