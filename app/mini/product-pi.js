@@ -11,9 +11,9 @@
 (() => {
   if (typeof navigator === "undefined" || !navigator.serial || typeof fetch !== "function") return;
   const post = (what, body) => fetch("pi/" + what, { method: "POST", cache: "no-store", body });
-  const is = { here: false, place: "", keyed: false, fixed: false };       // here: the desktop program answers; place: the Pi that is the port, or ""
+  const is = { here: false, place: "", keyed: false, fixed: false, carries: "" };       // here: the desktop program answers; place: the Pi that is the port, or ""
   const asked = post("status").then(r => (r.ok ? r.json() : null)).then(s => {
-    if (s) { is.here = true; is.place = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; }
+    if (s) { is.here = true; is.place = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; is.carries = typeof s.carries === "string" ? s.carries : ""; }
   }).catch(() => {});
   const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
   const failure = async (r, text) => {
@@ -74,8 +74,14 @@
           el("input", { id: "hrPiKey", type: "password", spellcheck: false, autocomplete: "off", placeholder: "Its key, when it asks for one", title: "The key that was made when HyperRig was installed on the Raspberry Pi: 64 digits and letters" }),
           el("button", { id: "hrPiUse", type: "button", className: "btn", onclick: choose }, "Use this Raspberry Pi"), " ",
           el("button", { id: "hrPiNo", type: "button", className: "btn", onclick: forget }, "Use a pedal"),
-          el("div", { id: "hrPiErr", role: "status" })));
-      for (const id of ["hrPiName", "hrPiKey"]) mine.querySelector("#" + id).style.cssText = field;
+          el("div", { id: "hrPiErr", role: "status" }),
+          /* HyperRig put on the Pi from here, with the name and the password of the Pi's user: they are used for that and not kept */
+          el("div", { id: "hrPiNew", hidden: true },
+            el("div", { id: "hrPiNewSay" }),
+            el("input", { id: "hrPiUser", type: "text", spellcheck: false, autocomplete: "off", placeholder: "The Raspberry Pi's user", title: "The user that was set when the Raspberry Pi's card was written" }),
+            el("input", { id: "hrPiWord", type: "password", autocomplete: "off", placeholder: "That user's password", title: "Used for this install and not kept" }),
+            el("button", { id: "hrPiInstall", type: "button", className: "btn", onclick: install }, "Install HyperRig on it"))));
+      for (const id of ["hrPiName", "hrPiKey", "hrPiUser", "hrPiWord"]) mine.querySelector("#" + id).style.cssText = field;
       const demo = box.querySelector(".lockdemo");
       if (demo) demo.before(mine); else box.append(mine);
     }
@@ -85,7 +91,28 @@
     go.hidden = is.fixed;
     mine.querySelector("#hrPiNo").hidden = !is.place;
     if (is.place && !mine.querySelector("#hrPiName").value) mine.querySelector("#hrPiName").value = is.place;
+    mine.querySelector("#hrPiNew").hidden = !is.carries;
+    mine.querySelector("#hrPiNewSay").textContent = is.carries ? "No HyperRig on it yet, or an older one? This program puts HyperRig " + is.carries + " on it over the network. It takes about a minute." : "";
     words();
+  }
+  async function install() {
+    const name = document.getElementById("hrPiName"), user = document.getElementById("hrPiUser"), word = document.getElementById("hrPiWord"), err = document.getElementById("hrPiErr");
+    const buttons = ["hrPiInstall", "hrPiUse", "hrPiNo"].map(id => document.getElementById(id));
+    if (!user.value.trim() || !word.value) { err.textContent = "The Raspberry Pi's user and password are needed for the install."; return; }
+    for (const b of buttons) b.disabled = true;
+    err.textContent = "Installing HyperRig on the Raspberry Pi…";
+    try {
+      const r = await post("install", JSON.stringify({ place: name.value.trim() || "hyperrig.local", user: user.value.trim(), password: word.value }));
+      const said = await r.json().catch(() => ({}));
+      word.value = "";                                    // whatever came of it, the password is not kept here
+      if (!r.ok) { err.textContent = sentence(said.error) || "The install did not go through."; return; }
+      is.place = said.place; is.keyed = !!said.keyed; err.textContent = "";
+      document.getElementById("hrPiForm").hidden = true;
+      if (typeof setLock === "function") setLock();
+      show();
+      if (typeof toast === "function") toast("HyperRig " + (said.version || "") + " is on the Raspberry Pi.", "ok");
+      if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
+    } catch (e) { word.value = ""; err.textContent = "The install did not go through."; } finally { for (const b of buttons) b.disabled = false; }
   }
   /* The box's own words speak of a pedal on a cable: with a Pi as the port they speak of the Pi. */
   function words() {

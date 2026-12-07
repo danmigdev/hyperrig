@@ -3,7 +3,8 @@
 # changed on the Pi is changed here, so that a blank card and this script give the same Pi again. It can be run more than once.
 #
 #     sh setup.sh report      what the Pi is: model, memory, system, kernel, sound cards. Changes nothing.
-#     sudo sh setup.sh base   the packages, the Pisound's overlay, the rights for real-time sound, the processor's governor
+#     sudo sh setup.sh base   the packages for building here, and what `prepare` does
+#     sudo sh setup.sh prepare   the Pisound's overlay, the rights for real-time sound, the processor's governor: no package
 #     sudo sh setup.sh rt     Raspberry Pi's real-time kernel, when the system has a package of it; the stock kernel stays installed
 #     sudo sh setup.sh stock  back to the stock kernel
 #     sudo sh setup.sh service FOLDER   HyperRig itself: the program hr_service and the pedal's memory base-image.bin of FOLDER go
@@ -46,6 +47,14 @@ base() {
     apt-get update
     # shellcheck disable=SC2086
     apt-get install -y --no-install-recommends $PACKAGES
+    prepare
+    say "done: restart the Pi, then 'sh setup.sh report' should list the card pisound"
+}
+
+# What any Pi that runs HyperRig needs, without a package: the Pisound as the one card, the rights for real-time sound, the
+# processor at its full clock. The installed package runs this; `base` runs it after the packages for building.
+prepare() {
+    need_root
     cp -n "$CONFIG" "$CONFIG.before-hyperrig"
     # a Pisound says what it is by itself and the system loads its overlay: the line is added only where the card is not there
     if grep -q pisound /proc/asound/cards 2>/dev/null; then say "the Pisound is there already: no overlay line added"; else line_in "$CONFIG" "dtoverlay=pisound"; fi
@@ -70,7 +79,6 @@ WantedBy=multi-user.target
 UNIT
     systemctl daemon-reload
     systemctl enable --now hyperrig-governor.service
-    say "done: restart the Pi, then 'sh setup.sh report' should list the card pisound"
 }
 
 rt() {
@@ -174,9 +182,10 @@ case "${1:-}" in
     base) base ;;
     rt) rt ;;
     stock) stock ;;
+    prepare) prepare ;;
     service) service "${2:-}" ;;
     sound) sound "${2:-}" ;;
     key) key ;;
     remove) remove ;;
-    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

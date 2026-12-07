@@ -21,6 +21,7 @@ import argparse
 import ctypes
 import hashlib
 import io
+import tarfile
 import json
 import os
 import re
@@ -43,7 +44,7 @@ ELECTRON = {
         'url': 'https://github.com/electron/electron/releases/download/v45.4.1/electron-v45.4.1-win32-x64.zip',
         'sha256': '2ba6223afa9121f42831fefe92c434334907540165294fc56697449d12e7cfe9'}}
 PROGRAM = 'HyperRig'
-SOURCES = ['main.js', 'rules.js', 'store.js', 'tone3000.js', 'patchstorage.js', 'pi.js']
+SOURCES = ['main.js', 'rules.js', 'store.js', 'tone3000.js', 'patchstorage.js', 'pi.js', 'pi-install.js']
 INSTALLER = ROOT / 'app/installer'
 INSTALLER_FILES = {**{n: n for n in ('wire.js', 'flash.js', 'pedal.js', 'views.js', 'flow.js', 'webmidi.js', 'serial.js')},
                    **{n: 'page/' + n for n in ('index.html', 'app.css', 'app.js', 'fonts/big-shoulders-display.woff2', 'fonts/public-sans.woff2', 'fonts/LICENSES.md')}}
@@ -254,7 +255,7 @@ def installer(firmware, loader, product, bluetooth=None, products=None):
     return out
 
 
-def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None, installer_preview=None, bluetooth=None):
+def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmware=None, loader=None, share=None, installer_preview=None, bluetooth=None, rpi=None):
     require(os.name == 'nt', 'the program file is finished with Windows')
     output = Path(output).resolve()
     require(output.is_relative_to(ROOT / 'build') and not output.exists(), 'use a fresh directory under build/')
@@ -303,6 +304,15 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
         manifest['installer'] = {name: sha(raw) for name, raw in more.items()}
         manifest['firmware_carried'] = json.loads(more['firmware/firmware.json'])
         files.update({inside + 'installer/' + name: raw for name, raw in more.items()})
+    if rpi:
+        # HyperRig for a Raspberry Pi (tools/package_rpi.py), which the program puts on a Pi: carried whole, by its sum, and only
+        # when it is of the firmware build that this editor is made for
+        packed = Path(rpi).read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(packed), mode='r:gz') as tar:
+            about = json.loads(tar.extractfile('hyperrig-rpi/package.json').read())
+        require(about.get('kind') == 'hyperrig-rpi' and about.get('build') == product['build_id'], "the package for the Raspberry Pi is not of this editor's firmware build")
+        manifest['rpi'] = {'file': 'rpi/hyperrig-rpi.tar.gz', 'sha256': sha(packed), 'version': about['version'], 'build': about['build']}
+        files[inside + 'rpi/hyperrig-rpi.tar.gz'] = packed
     for name in SOURCES:
         files[inside + name] = (APP / name).read_bytes()
     files[inside + 'icon.png'] = pictures[256]
@@ -411,6 +421,7 @@ def main(argv=None):
     parser.add_argument('--output', type=Path)
     parser.add_argument('--zip', action='store_true')
     parser.add_argument('--tone3000-key', type=Path, default=TONE_KEY, help='file with the publishable key; without it TONE3000 is left out')
+    parser.add_argument('--rpi', type=Path, help='the package of tools/package_rpi.py: the program carries it and puts it on a Raspberry Pi')
     parser.add_argument('--patchstorage-platform', type=int, help="the number of HyperRig's platform on Patchstorage; without it Patchstorage is left out")
     parser.add_argument('--firmware', type=Path, help='output directory of tools/build_hyperrig_mini_image.py --product')
     parser.add_argument('--loader', type=Path, help='output directory of tools/build_mini_stage.py')
@@ -424,7 +435,7 @@ def main(argv=None):
         if not (args.bundle and args.output) or bool(args.firmware) != bool(args.loader):
             parser.error('--bundle and --output, with --firmware and --loader together, or --check')
         result = build(args.bundle, args.output, make_zip=args.zip, key=tone_key(args.tone3000_key), firmware=args.firmware, loader=args.loader,
-                       share=args.patchstorage_platform, installer_preview=args.installer_preview, bluetooth=args.firmware_bt)
+                       share=args.patchstorage_platform, installer_preview=args.installer_preview, bluetooth=args.firmware_bt, rpi=args.rpi)
     print(json.dumps(result, indent=2))
     return 0
 

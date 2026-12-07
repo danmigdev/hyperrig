@@ -26,6 +26,7 @@ const rules = require("./rules.js");
 const { store: storeIn, SIZE: FLASH_SIZE } = require("./store.js");
 const t3k = require("./tone3000.js");
 const pi = require("./pi.js");
+const piInstall = require("./pi-install.js");
 const share = require("./patchstorage.js");
 
 const EDITOR = path.join(__dirname, "editor");
@@ -94,6 +95,7 @@ function describe(device, pedal) {
  * the system's own protection: where that is not there, the key lasts until the program ends. */
 const piFixed = pi.placeOf(app.commandLine.getSwitchValue("pi")), piFixedKey = pi.keyOf(app.commandLine.getSwitchValue("pi-key")), piLink = pi.link();
 let piKept = null;                                      // { place: "name", key: Buffer or null }, read once
+let piInstalling = false;
 function piChoice() {
   if (piFixed) return { place: piFixed, key: piFixedKey, fixed: true };
   if (piKept === null) {
@@ -119,7 +121,8 @@ function piKeep(choice) {
 async function piAnswer(what, request) {
   if (request.method !== "POST") return new Response("", { status: 404 });
   const chosen = piChoice(), done = () => new Response(null, { status: 204 });
-  if (what === "status") return json({ place: chosen ? pi.labelOf(chosen.place) : "", keyed: !!(chosen && chosen.key), fixed: !!(chosen && chosen.fixed) });
+  if (what === "status") return json({ place: chosen ? pi.labelOf(chosen.place) : "", keyed: !!(chosen && chosen.key), fixed: !!(chosen && chosen.fixed),
+    carries: manifest && manifest.rpi ? manifest.rpi.version : "" });
   try {
     if (what === "choose" && !piFixed) {
       /* a name and, where the Pi asks for it, its key: taken only when HyperRig answers there and takes the key */
@@ -135,6 +138,38 @@ async function piAnswer(what, request) {
       return json({ place: pi.labelOf(place), keyed: !!key });
     }
     if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); note("pi", { chosen: "" }); return done(); }
+    if (what === "install" && !piFixed) {
+      /* HyperRig put on the Pi from the package this program carries (pi-install.js), with the name and the password of the Pi's
+       * user, which are used for this and not kept; the key the Pi made comes back, and the Pi is then the chosen one */
+      const carried = manifest && manifest.rpi;
+      if (!carried || piInstalling) return json({ error: carried ? "an install is going on" : "this program carries no HyperRig for a Raspberry Pi" }, 409);
+      let said = {};
+      try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
+      const place = pi.placeOf(said.place);
+      if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
+      const pack = path.join(__dirname, ...carried.file.split("/"));
+      if (crypto.createHash("sha256").update(fs.readFileSync(pack)).digest("hex") !== carried.sha256) return json({ error: "the package this program carries is damaged" }, 500);
+      piInstalling = true;
+      try {
+        note("pi", { install: pi.labelOf(place), version: carried.version });
+        const got = await piInstall.installer({ folder: path.join(app.getPath("userData"), "pi") , pack }).install({ host: place.host, user: said.user, password: said.password });
+        const key = pi.keyOf(got.key);
+        /* the Pi answers with what was put on it: the service has just been started there and takes a moment to listen */
+        for (let tries = 0; ; tries++) {
+          try { await piLink.open(place, key); break; } catch (e) {
+            if (tries >= 20 || /key/.test(e.message)) throw e;
+            await new Promise(yes => setTimeout(yes, 500));
+          }
+        }
+        piLink.close();
+        piKeep({ place, key });
+        note("pi", { installed: pi.labelOf(place) });
+        return json({ place: pi.labelOf(place), keyed: true, version: carried.version });
+      } catch (e) {
+        note("pi", { failed: e instanceof piInstall.InstallError || e instanceof pi.PiError ? e.message : "other" });
+        return json({ error: e instanceof piInstall.InstallError || e instanceof pi.PiError ? e.message : "the install failed" }, 502);
+      } finally { piInstalling = false; }
+    }
     if (!chosen) return new Response("", { status: 404 });
     if (what === "open") { await piLink.open(chosen.place, chosen.key); note("pi", { open: pi.labelOf(chosen.place) }); return done(); }
     if (what === "write") { await piLink.write(Buffer.from(await request.arrayBuffer())); return done(); }

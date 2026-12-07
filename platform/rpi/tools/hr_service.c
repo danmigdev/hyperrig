@@ -163,6 +163,17 @@ static void silent_block(void *to)
     one_block(silence, left, right);
 }
 
+static double between_us;                               /* the time of the blocks that went by inside the line that is being done */
+static void (*a_block)(void *to) = silent_block;
+
+/* A block that goes by while a line of the console waits for the sound task: its time is not the line's. */
+static void block_between(void *to)
+{
+    long long from = now_ns();
+    a_block(to);
+    between_us += (double)(now_ns() - from) / 1e3;
+}
+
 /* --- the console --- */
 static int listener = -1, editor = -1, through;         /* through: the editor showed the key, or none is asked for */
 static uint8_t key[HR_KEY_BYTES], nonce[HR_KEY_NONCE];
@@ -171,6 +182,8 @@ static long long answer_by, quiet_until;
 static char line[LINE];
 static size_t have;
 static unsigned long lines, refused;
+static double longest_line_us;                          /* the line that took longest, without the blocks that went by in its waits */
+static char longest_line[16];
 
 static void say(const char *text)
 {
@@ -208,7 +221,15 @@ static void to_editor(const uint8_t *bytes, unsigned count, void *to)
 static void a_line(void)
 {
     if (through) {
+        long long from = now_ns();
+        double took;
+        between_us = 0;
         hr_pedal_line(line, to_editor, 0);
+        took = (double)(now_ns() - from) / 1e3 - between_us;
+        if (took > longest_line_us) {
+            longest_line_us = took;
+            snprintf(longest_line, sizeof longest_line, "%.*s", (int)strcspn(line, " "), line);
+        }
         ++lines;
         return;
     }
@@ -344,12 +365,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "the memory is not held in place (no right to): a block may come late when it is fetched\n");
         if (sched_setscheduler(0, SCHED_FIFO, &real_time))
             fprintf(stderr, "no real-time scheduler (no right to): other programs can hold a block up\n");
-        hr_pedal_between(card_block, 0);
+        a_block = card_block;
 #else
         return fprintf(stderr, "this build has no sound card in it (make ... ALSA=1)\n"), 2;
 #endif
-    } else
-        hr_pedal_between(silent_block, 0);
+    }
+    hr_pedal_between(block_between, 0);
     printf("hr_service: the pedal's console on port %d (%s), mode %d; %s%s%s\n", port, keyed ? "with its key" : "open to all", mode,
            card ? "the sound card " : "no sound card: blocks of silence at the pace of real ones", card ? card : "", card && muted ? ", its output silent" : "");
     fflush(stdout);
@@ -376,7 +397,8 @@ int main(int argc, char **argv)
     }
     if (hr_pedal_fault())
         fprintf(stderr, "the pedal's code stopped: %s\n", hr_pedal_fault());
-    printf("hr_service: %lu lines, %lu connections refused for their mark; %lu blocks, the longest %.0f microseconds, %lu longer than a block lasts; "
-           "the card began again %lu times; %d times far behind the blocks' pace\n", lines, refused, blocks, longest_us, late, again, skipping);
+    printf("hr_service: %lu lines, the longest (%s) %.0f microseconds of its own; %lu connections refused for their mark; %lu blocks, the longest %.0f microseconds, "
+           "%lu longer than a block lasts; the card began again %lu times; %d times far behind the blocks' pace\n", lines, longest_line[0] ? longest_line : "none",
+           longest_line_us, refused, blocks, longest_us, late, again, skipping);
     return hr_pedal_fault() ? 1 : 0;
 }

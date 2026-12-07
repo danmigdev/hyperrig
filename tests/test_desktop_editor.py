@@ -53,6 +53,23 @@ def test_pi():
     assert done.returncode == 0 and 'pi.js: ok' in done.stdout, done.stderr
 
 
+@pytest.mark.skipif(not shutil.which('node'), reason='no node')
+def test_pi_install():
+    # HyperRig put on a Raspberry Pi: with an scp and an ssh of the test's own, and the password's helper run for real
+    done = subprocess.run(['node', 'app/desktop/test_pi_install.js'], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and 'pi-install.js: ok' in done.stdout, done.stderr
+
+
+def test_the_install_is_of_the_package_the_program_carries_and_keeps_no_password():
+    install = MAIN[MAIN.index('if (what === "install" && !piFixed)'):MAIN.index('if (!chosen) return new Response')]
+    # the package by its sum, the password handed on and nowhere else, the Pi chosen only after it answered with its key
+    assert 'crypto.createHash("sha256").update(fs.readFileSync(pack)).digest("hex") !== carried.sha256' in install
+    assert install.count('said.password') == 1 and 'note(' in install and 'password' not in ''.join(x for x in install.splitlines() if 'note(' in x)
+    assert install.index('await piLink.open(place, key)') < install.index('piKeep({ place, key })')
+    page = (ROOT / 'app/mini/product-pi.js').read_text(encoding='utf-8')
+    assert page.count('word.value = ""') >= 2                          # the field is emptied whatever came of it
+
+
 def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     # the page has no network: it asks this process, which answers only when a switch named a Pi
     assert 'const piFixed = pi.placeOf(app.commandLine.getSwitchValue("pi"))' in MAIN
