@@ -13,10 +13,14 @@
 #     sudo sh setup.sh sound on|mute|off   whether the service uses the Pisound: its input through the pedal to its outputs, the
 #                             same with silent outputs (a trial that must not be heard), or not at all (as installed). An
 #                             editor says the same to the service itself, and which card and which of its inputs.
+#     sudo sh setup.sh usb on|off   the Pi's USB-C port as a network device: a computer that the Pi is plugged into sees a
+#                             network adapter, and reaches HyperRig over it as over any network (the port is also the
+#                             Pi's power: the computer's port has to feed the Pi, or the power has to come another way).
+#                             In force after a restart of the Pi.
 #     sudo sh setup.sh key    the key, which an editor needs once to reach this Pi
 #     sudo sh setup.sh remove the service and the program are taken away; the key and what the pedal keeps stay
 #
-# After `base` or `rt` the Pi has to be restarted. Each step says what it found and did.
+# After `base`, `rt` or `usb` the Pi has to be restarted. Each step says what it found and did.
 set -eu
 
 CONFIG=/boot/firmware/config.txt
@@ -182,6 +186,104 @@ sound() {
     say "the service was started again: $(tr '\n' ' ' < "$SETTINGS")"
 }
 
+# The USB-C port of a Pi 4 as a device, and on it a network adapter of the class CDC NCM, which Windows 11, macOS and Linux have
+# a driver for. The kernel has the parts (libcomposite, usb_f_ncm) and a small script puts them together at every start. The
+# two ends' addresses are made of the Pi's serial number, so that a computer knows the adapter again. No address is handed
+# out: both ends take one of the link's own (169.254.x.x), and the Pi answers by its name there too.
+USB_OVERLAY="dtoverlay=dwc2,dr_mode=peripheral"
+USB_MODULES=/etc/modules-load.d/hyperrig-usb.conf
+USB_SCRIPT=/etc/hyperrig/usb.sh
+USB_UNIT=/etc/systemd/system/hyperrig-usb.service
+USB_PROFILE=hyperrig-usb
+
+usb() {
+    need_root
+    case "${1:-}" in
+        on)
+            cp -n "$CONFIG" "$CONFIG.before-hyperrig"
+            # the line has to stand under [all]: the file's last section is made that one when it is another
+            [ "$(grep '^\[' "$CONFIG" | tail -1)" = "[all]" ] || printf '[all]\n' >> "$CONFIG"
+            line_in "$CONFIG" "$USB_OVERLAY"
+            printf 'libcomposite\n' > "$USB_MODULES"
+            rm -f /etc/modprobe.d/hyperrig-usb.conf          # of a first form of this step
+            install -d -m 755 /etc/hyperrig
+            cat > "$USB_SCRIPT" <<'GADGET'
+#!/bin/sh
+# HyperRig: the Pi's USB-C port as a network adapter (CDC NCM), put together of the kernel's parts. Written by setup.sh usb on.
+set -eu
+G=/sys/kernel/config/usb_gadget/hyperrig
+[ -d /sys/kernel/config/usb_gadget ] || { modprobe libcomposite; mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config; }
+[ -d "$G" ] && exit 0
+port=$(ls /sys/class/udc 2>/dev/null | head -1)
+[ -n "$port" ] || { echo "the USB port is no device: is the overlay in force (a restart after 'usb on')?"; exit 1; }
+serial=$(awk '/^Serial/ {print $3}' /proc/cpuinfo)
+tail=$(printf '%s' "${serial:-000001}" | tail -c 6 | sed 's/../&:/g; s/:$//')
+mkdir "$G"
+echo 0x1d6b > "$G/idVendor"                # the Linux Foundation's numbers for a gadget of several parts
+echo 0x0104 > "$G/idProduct"
+echo 0x0100 > "$G/bcdDevice"
+echo 0x0200 > "$G/bcdUSB"
+mkdir "$G/strings/0x409"
+echo "${serial:-0}" > "$G/strings/0x409/serialnumber"
+echo "HyperRig" > "$G/strings/0x409/manufacturer"
+echo "HyperRig on a Raspberry Pi" > "$G/strings/0x409/product"
+mkdir "$G/configs/c.1" "$G/configs/c.1/strings/0x409"
+echo "Network" > "$G/configs/c.1/strings/0x409/configuration"
+echo 250 > "$G/configs/c.1/MaxPower"
+mkdir "$G/functions/ncm.usb0"
+echo "02:48:52:$tail" > "$G/functions/ncm.usb0/host_addr"
+echo "06:48:52:$tail" > "$G/functions/ncm.usb0/dev_addr"
+ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
+echo "$port" > "$G/UDC"
+GADGET
+            chmod 755 "$USB_SCRIPT"
+            cat > "$USB_UNIT" <<UNIT
+[Unit]
+Description=HyperRig: the USB-C port as a network adapter
+After=systemd-modules-load.service sys-kernel-config.mount
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh $USB_SCRIPT
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+            systemctl daemon-reload
+            systemctl enable hyperrig-usb.service >/dev/null 2>&1
+            if command -v nmcli >/dev/null 2>&1; then
+                nmcli -t -f NAME connection show | grep -qx "$USB_PROFILE" && nmcli connection delete "$USB_PROFILE" >/dev/null
+                nmcli connection add type ethernet ifname usb0 con-name "$USB_PROFILE" ipv4.method link-local ipv6.method link-local connection.autoconnect yes >/dev/null
+                say "the network profile $USB_PROFILE is there for usb0"
+            else
+                say "no NetworkManager here: usb0 gets no address by itself"
+            fi
+            if [ -n "$(ls /sys/class/udc 2>/dev/null)" ]; then
+                systemctl restart hyperrig-usb.service && say "the port is a network adapter now: a computer on the Pi's USB-C port sees it"
+            else
+                say "done: restart the Pi; a computer on its USB-C port then sees a network adapter"
+            fi
+            ;;
+        off)
+            systemctl disable --now hyperrig-usb.service >/dev/null 2>&1 || true
+            G=/sys/kernel/config/usb_gadget/hyperrig
+            if [ -d "$G" ]; then
+                echo "" > "$G/UDC" 2>/dev/null || true
+                rm -f "$G/configs/c.1/ncm.usb0"
+                rmdir "$G/configs/c.1/strings/0x409" "$G/configs/c.1" "$G/functions/ncm.usb0" "$G/strings/0x409" "$G" 2>/dev/null || true
+            fi
+            sed -i "\\|^$USB_OVERLAY\$|d" "$CONFIG"
+            rm -f "$USB_MODULES" "$USB_SCRIPT" "$USB_UNIT" /etc/modprobe.d/hyperrig-usb.conf
+            systemctl daemon-reload
+            if command -v nmcli >/dev/null 2>&1 && nmcli -t -f NAME connection show | grep -qx "$USB_PROFILE"; then nmcli connection delete "$USB_PROFILE" >/dev/null; fi
+            say "the USB-C port is no network device any more; the port itself is as before after a restart of the Pi"
+            ;;
+        *) say "usb on or usb off"; exit 2 ;;
+    esac
+}
+
 key() {
     need_root
     [ -s "$KEY" ] || { say "no key yet: it is made when the service is installed"; exit 1; }
@@ -205,7 +307,8 @@ case "${1:-}" in
     prepare) prepare ;;
     service) service "${2:-}" ;;
     sound) sound "${2:-}" ;;
+    usb) usb "${2:-}" ;;
     key) key ;;
     remove) remove ;;
-    *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

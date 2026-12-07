@@ -38,7 +38,8 @@ which is not part of this project's work.
   the stage where the application hands it over, with the application's own software form of it, `capture_live_head`: that
   was compared too, sample for sample.) The second processor's half is done here behind each block of the sound task.
   The same chip does a transform for two effects of the base application (`pitchpro`, `spectral`) and for its own cab
-  responses: that is not done here, and those are not to be used on a Pi; HyperRig's own cab block is software and works.
+  responses: that is not done here; HyperRig's own cab block is software and works. The service does not give the pedal a
+  line that asks for one of the two effects, and answers it as the pedal answers what it cannot do.
 - `core/hrfast.c`: the four functions of the application where nine tenths of a block's time are, the layers of the capture's
   network, as C of the machine's own instead of their translation. `lift_base_pedal.py` leaves them out of the translated C
   (`lift_listing.py --native`) and writes the translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program
@@ -76,8 +77,11 @@ which is not part of this project's work.
 - `setup/setup.sh service FOLDER` installs it on the Pi: the program in `/opt/hyperrig`, a key in `/etc/hyperrig/key`, what
   the pedal keeps and the service's own settings in `/var/lib/hyperrig`, and a service of the system that starts it with
   the Pi. `sound on|mute|off` says whether it uses the Pisound (`mute`: with silent outputs, for a trial); `key` shows the
-  key; `remove` takes the service away. `tools/package_rpi.py` makes of the program, the pedal's memory and this script the
-  package that the desktop program carries and installs over SSH (`app/desktop/pi-install.js`).
+  key; `remove` takes the service away. `usb on|off` makes the Pi's USB-C port a network adapter (CDC NCM, put together of
+  the kernel's parts at every start): a computer that the Pi is plugged into then reaches HyperRig over the cable as over
+  any network, and the desktop program finds it there by its search. The port is also the Pi's power, so the computer's port
+  has to feed the Pi. `tools/package_rpi.py` makes of the program, the pedal's memory and this script the package that the
+  desktop program carries and installs over SSH (`app/desktop/pi-install.js`).
 - `core/hrwav.c`: WAV files of 16, 24 or 32 bits and of 32-bit floating point in, 24 bits out.
 - `core/hrbase.c`: the effects that the pedal's application has of its own (the chorus, the delays, the reverbs and the
   rest of its list), for a rig. They are not written again: `tools/lift_base_effects.py` turns the application's code, as
@@ -205,13 +209,16 @@ card running and its outputs silent; nothing was listened to, and none of this i
 
 ## What is not here yet
 
-The first listening, and a measure of the delay from input to output. The pedal's clock: off the pedal it stands still, so
-what the application times with it (the tempo from MIDI clock, its own count of an effect's cost) does not work. USB as a
-link to the Pi. The Android app's way to a
-Pi. Of the pedal's main task only its start is run: its loop (the scan of the switches, MIDI's own turn, what the pedal
-tells an editor by itself) is not, so a preset that MIDI changes is seen by an editor when it next asks.
+- The first listening, and a measure of the delay from input to output.
+- The pedal's clock goes on with the blocks, not inside one: the application's own count of what an effect costs stays 0.
+- USB: the Pi's side comes up (`setup.sh usb on`, the adapter is there after a start), but no computer was on the cable.
+- The Android app's way to a Pi.
+- Of the pedal's main task only its start is run. Its loop is not: the scan of the switches, which a Pi has none of, and
+  MIDI's own turn, so nothing is sent out by MIDI. A preset that MIDI changes is seen by an editor when it next asks, which
+  it does several times a second.
+- Two effects of the base application (`pitchpro`, `spectral`) and its own cab responses: they need the chip's transform.
+- The pedal's limits are the Pi's too: the memory for effects, and the count of what a chain costs.
 
 In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.
-HyperRig's effects work on
-whole numbers as on the pedal (full level is 2^23 in 32 bits); the rig around them works in floating point, 1.0 the full
-level, and gives each effect its whole numbers.
+HyperRig's effects work on whole numbers as on the pedal (full level is 2^23 in 32 bits); the rig around them works in
+floating point, 1.0 the full level, and gives each effect its whole numbers.

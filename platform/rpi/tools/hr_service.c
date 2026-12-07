@@ -39,6 +39,9 @@
  * silence at the pace of real ones. A card that fails is let go, and the service goes on without. MIDI that comes in at
  * --midi's device is given to the pedal as its console takes it ("MIDI >" and the bytes).
  *
+ * Two effects of the pedal's application (pitchpro, spectral) work with a transform of the pedal's chip, which no other
+ * machine has: a line that asks for one is told so ("ERR ..."), and not given to the pedal.
+ *
  * Lines are done between two blocks, and a line gives way to the sound (below). Stops at SIGINT or SIGTERM, and says what
  * it did. */
 #define _GNU_SOURCE
@@ -811,6 +814,21 @@ static void a_line(struct visitor *v)
     if (v->state != CONSOLE) {
         say(v, "HRPI ERR not a line for the service\n");
         return;
+    }
+    if (!strncmp(text, "FX", 2)) {
+        /* Two effects of the pedal's application do their work with a transform of the pedal's chip, which is not here: what
+         * they would give is not their sound. A line that asks for one is answered as the pedal answers what it cannot do. */
+        static const char *const chips[] = { "pitchpro", "spectral" };
+        size_t k, word = strcspn(text, " ");
+        for (k = 0; k < sizeof chips / sizeof *chips; ++k) {
+            const char *at = strstr(text + word, chips[k]);
+            if (at && at[-1] == ' ' && (!at[strlen(chips[k])] || at[strlen(chips[k])] == ' ')) {
+                char answer[160];
+                snprintf(answer, sizeof answer, "ERR %.*s %s needs the pedal's own chip: it is not on a Raspberry Pi\n", (int)word, text, chips[k]);
+                say(v, answer);
+                return;
+            }
+        }
     }
     {
         long long from = now_ns();
