@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import re
 import sys
+import types
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
+try:
+    import websocket  # noqa: F401
+except ImportError:                                     # websocket-client is needed only where a page is opened: not for the pedal's answers
+    sys.modules['websocket'] = types.ModuleType('websocket')
 import check_mini_dev_editor as page_check  # noqa: E402
 import check_mini_modlevel as check  # noqa: E402
 
