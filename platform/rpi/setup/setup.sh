@@ -40,7 +40,8 @@ base() {
     # shellcheck disable=SC2086
     apt-get install -y --no-install-recommends $PACKAGES
     cp -n "$CONFIG" "$CONFIG.before-hyperrig"
-    line_in "$CONFIG" "dtoverlay=pisound"
+    # a Pisound says what it is by itself and the system loads its overlay: the line is added only where the card is not there
+    if grep -q pisound /proc/asound/cards 2>/dev/null; then say "the Pisound is there already: no overlay line added"; else line_in "$CONFIG" "dtoverlay=pisound"; fi
     # the sound of the Pi's own jack and HDMI is not used: one card, the Pisound
     if grep -q '^dtparam=audio=on' "$CONFIG"; then sed -i 's/^dtparam=audio=on/dtparam=audio=off/' "$CONFIG"; say "the Pi's own sound is switched off in $CONFIG"; fi
     # the rights a sound program needs to run before everything else and to keep its memory in place
