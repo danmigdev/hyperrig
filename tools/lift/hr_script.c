@@ -20,6 +20,7 @@
  *                               looks for work, which there is when WORK is not 0 or FIRST and SECOND differ. A build with
  *                               --hook of the first two and --hook-at of the other two
  *     resume N                  task N goes on from where it gave way, until it gives way again; answers "resume FAULT"
+ *     sends ADDRESS             the console's send (a build with --hook of it): every call answers "sent BYTES", the bytes in hexadecimal
  * Numbers are hexadecimal. */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -117,6 +118,7 @@ static struct hr_cpu task_cpu[TASKS];
 static uint32_t task_entry[TASKS];
 static int let_by[TASKS], made[TASKS], waits[TASKS], idles[TASKS], over[TASKS], running = SCRIPT;
 static uint32_t wait_at, post_at, helper_semaphore, spin_at, spin_word, idle_at, idle_word, idle_first, idle_second;
+static uint32_t send_at;                                /* the console's send, when a script says where it is */
 
 static void task_body(int n)
 {
@@ -163,6 +165,13 @@ void hr_hook(struct hr_cpu *c, uint32_t address)
             idles[1] = 1;
             give_way();
         }
+    } else if (address == send_at && send_at) {         /* the console sends r1 bytes at r0: they are said, and nothing goes anywhere */
+        uint32_t k;
+        printf("sent ");
+        for (k = 0; k < c->r[1] && k < 4096u; ++k)
+            printf("%02x", LD8U(c->r[0] + k));
+        printf("\n");
+        c->r[0] = 0;
     } else
         hr_fault(c, "a service that this program does not do");
 }
@@ -224,6 +233,7 @@ int main(int argc, char **argv)
     if (argc != 3 && argc != 4)
         return 2;
     trace = argc == 4 ? fopen(argv[3], "w") : 0;
+    setvbuf(stdout, 0, _IOLBF, 0);                      /* what was answered is there when a call does not come back */
     hr_memory = calloc(SPAN, 1);
     first = calloc(SPAN, 1);
     registers = calloc(REGISTERS, 1);
@@ -270,6 +280,9 @@ int main(int argc, char **argv)
             made[n] = 1;
         } else if (!strcmp(what, "turns")) {
             if (fscanf(f, "%x %x %x %x %x %x %x %x %x", &wait_at, &post_at, &helper_semaphore, &spin_at, &spin_word, &idle_at, &idle_word, &idle_first, &idle_second) != 9)
+                return 2;
+        } else if (!strcmp(what, "sends")) {
+            if (fscanf(f, "%x", &send_at) != 1)
                 return 2;
         } else if (!strcmp(what, "resume")) {
             uint32_t n;

@@ -167,17 +167,20 @@ class Tasks:
         return False
 
 
-def lift(elf, out, where, at, more=()):
-    """The translated C of the sound path for this check, with the tasks' turns left to the program that runs it."""
+def lift(elf, out, where, at, more=(), hooks=(), by_hand=()):
+    """The translated C of the sound path for this check, with the tasks' turns left to the program that runs it. more: entries
+    beside the sound's; hooks: functions left to that program too; by_hand: more that answers 0."""
     for name in list(harness.RECORDED):
         if name not in SYSTEM and not callable(harness.RECORDED[name]):
             del harness.RECORDED[name]
-    for name in BY_HAND:
+    for name in BY_HAND + tuple(by_hand):
         if name not in where:
             raise SystemExit(f'{name} is no symbol of {elf}')
         harness.RECORDED[name] = 0
     stubs = [f'{name}={effect.BY_HAND.get(name, answer or 0)}' for name, answer in harness.RECORDED.items() if name in where and not callable(answer)]
+    stubs = [s for s in stubs if s.split('=')[0] not in hooks]
     return lift_listing.main([str(elf), str(out), *ENTRIES, *more, '--follow-addresses', '--hook', WAIT, '--hook', POST, '--hook-at', hex(at['spin']), '--hook-at', hex(at['idle'])]
+                             + [x for h in hooks for x in ('--hook', h)]
                              + [x for s in stubs for x in ('--stub', s)])
 
 
