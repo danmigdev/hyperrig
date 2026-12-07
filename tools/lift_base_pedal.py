@@ -1,5 +1,6 @@
-"""The application's whole sound path as C for another machine: the sound task and the second task with the capture's helper,
-the two callbacks, the mode service, and the making and setting of effects, with the memory at the start and a table of addresses.
+"""The application's sound path and its console as C for another machine: the sound task and the second task with the capture's
+helper, the two callbacks, the mode service, the making and setting of effects, and the console's line, with the memory at the
+start and a table of addresses.
 
     python -B tools/lift_base_pedal.py BUILD OUT_FOLDER
 
@@ -11,7 +12,7 @@ BUILD is a built application (tools/build_hyperrig_mini_image.py, without --prod
 - hr_pedal_table.h: the addresses a program needs, and the pedal's list of effects with their parameters.
 
 platform/rpi/core/hrpedal.c runs this (`make PEDAL=OUT_FOLDER`). What it gives is compared with the simulator by
-tools/lift_check_sound.py. The C is the application's code in another form: it is not kept in Git."""
+tools/lift_check_sound.py and tools/lift_check_console.py. The C is the application's code in another form: it is not kept in Git."""
 from __future__ import annotations
 
 import argparse
@@ -25,11 +26,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import check_mini_panel as harness  # noqa: E402
+import lift_check_console as console  # noqa: E402
 import lift_check_effect as effect  # noqa: E402
 import lift_check_sound as sound  # noqa: E402
 import lift_listing  # noqa: E402
 
-MORE = ('effect_parameter_lifecycle_parameter_commit',)   # beside the entries of the sound check
+MORE = ('effect_parameter_lifecycle_parameter_commit', console.LINE)   # beside the entries of the sound check: a parameter, and a line of the console
+TEXT_ROOM = effect.HEAP - console.TEXT                 # a line stands behind the frames, up to where the effects' memory begins
 
 
 def main(argv=None):
@@ -40,7 +43,7 @@ def main(argv=None):
     elf = args.build / 'link/app.elf'
     panel, where = effect.pedal(args.build)
     at = sound.places(lift_listing.Program(elf), where)
-    if sound.lift(elf, args.out, where, at, more=MORE):
+    if sound.lift(elf, args.out, where, at, more=MORE, hooks=(console.SEND,), by_hand=console.BY_HAND):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -66,6 +69,8 @@ def main(argv=None):
              f'#define HR_PEDAL_WAIT {at["wait"]:#x}u', f'#define HR_PEDAL_POST {at["post"]:#x}u', f'#define HR_PEDAL_SEMAPHORE {at["semaphore"]:#x}u',
              f'#define HR_PEDAL_SPIN {at["spin"]:#x}u', f'#define HR_PEDAL_WORK {at["work"]:#x}u', f'#define HR_PEDAL_IDLE {at["idle"]:#x}u',
              f'#define HR_PEDAL_FIRST {at["first"]:#x}u', f'#define HR_PEDAL_SECOND {at["second"]:#x}u',
+             f'#define HR_PEDAL_SEND {where[console.SEND]:#x}u               /* the console\'s send: an address and a count of bytes */',
+             f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              f'#define HR_PEDAL_ALLOCATOR {effect.ALLOCATOR:#x}u', f'#define HR_PEDAL_HEAP {effect.HEAP:#x}u', f'#define HR_PEDAL_HEAP_END {effect.HEAP_END:#x}u',
              f'#define HR_PEDAL_IN {sound.IN:#x}u                /* 128 frames in, two words each */', f'#define HR_PEDAL_OUT {sound.OUT:#x}u               /* 128 frames out */',
              f'#define HR_PEDAL_TASK_STACK {sound.TASK_STACK:#x}u', f'#define HR_PEDAL_SECOND_STACK {sound.SECOND_STACK:#x}u',

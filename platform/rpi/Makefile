@@ -61,6 +61,12 @@ $(OUT)/obj/pedal-lifted.o: $(PEDAL)/lifted.c | $(OUT)/obj
 $(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o
 	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o -lm
 
+# hr_service: the pedal's console on a TCP port, for an editor on the network. With PEDAL=FOLDER, like hr_pedal.
+service: $(OUT)/hr_service
+
+$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h $(OUT)/obj/pedal-lifted.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c $(OUT)/obj/pedal-lifted.o -lm
+
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj
 	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing $(CPPFLAGS) -c $< -o $@
@@ -74,4 +80,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects loop pedal
+.PHONY: all objects loop pedal service

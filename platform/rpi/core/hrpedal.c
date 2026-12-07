@@ -33,6 +33,8 @@ static int let_by[TASKS], waits[TASKS], idles[TASKS], running = CALLER;
 static uint32_t heap;
 static const char *fault;
 static int type_at[PLACES];
+static void (*said)(const uint8_t *bytes, unsigned count, void *to);    /* who hears what the console answers to the line it has now */
+static void *said_to;
 
 void hr_fault(struct hr_cpu *c, const char *why)
 {
@@ -100,6 +102,11 @@ void hr_hook(struct hr_cpu *c, uint32_t address)
             idles[1] = 1;
             give_way();
         }
+    } else if (address == HR_PEDAL_SEND) {              /* the console sends r1 bytes at r0: to whoever gave the line */
+        uint32_t at = c->r[0], count = c->r[1];
+        if (said && count <= HR_PEDAL_END && at <= HR_PEDAL_END - count)
+            said(HR_AT(at), count, said_to);
+        c->r[0] = 0;
     } else
         hr_fault(c, "a service of the pedal's system that this program does not do");
 }
@@ -267,6 +274,21 @@ int hr_pedal_set(int place, const char *name, int value)
             return fault ? -1 : 0;
         }
     return -1;
+}
+
+int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+{
+    size_t length = strlen(text);
+    if (!hr_memory || fault || length >= HR_PEDAL_TEXT_ROOM)
+        return -1;
+    /* the line in a clean buffer: the application cuts it at its first space, and reads what stands behind its end */
+    memset(HR_AT(HR_PEDAL_TEXT), 0, HR_PEDAL_TEXT_ROOM);
+    memcpy(HR_AT(HR_PEDAL_TEXT), text, length);
+    said = hear;
+    said_to = to;
+    call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+    said = 0;
+    return fault ? -1 : 0;
 }
 
 uint32_t hr_pedal_word(uint32_t address)

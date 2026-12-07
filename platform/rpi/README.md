@@ -29,6 +29,12 @@ which is not part of this project's work.
   and says what a block costs. `make PEDAL=FOLDER pedal` builds it, with the folder that the tool wrote; the C in that folder
   is large, is not kept in Git and keeps the application's licence and notice. It is a program of its own, apart from the
   rig below.
+- `tools/hr_service.c`: the pedal's console on the network. It listens on a TCP port (5155), takes what one editor sends
+  line by line, gives each line to the pedal's own console (`hr_pedal_line`) and sends back what the pedal answers:
+  `PING`, the list of effects, the chain's commands, as a pedal answers them. It has no sound card yet: the pedal's sound
+  task gets blocks of silence at the pace of real ones. Nothing asks who connects, so it is for one's own network, and it
+  is started by hand: nothing installs it yet. `make PEDAL=FOLDER service` builds it; `tools/hr_ask.py HOST LINE...` sends
+  lines to it and prints the answers.
 - `core/hrwav.c`: WAV files of 16, 24 or 32 bits and of 32-bit floating point in, 24 bits out.
 - `core/hrbase.c`: the effects that the pedal's application has of its own (the chorus, the delays, the reverbs and the
   rest of its list), for a rig. They are not written again: `tools/lift_base_effects.py` turns the application's code, as

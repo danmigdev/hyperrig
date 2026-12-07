@@ -1,8 +1,9 @@
-/* The pedal's whole sound path off the pedal: its sound task with the chain of its own effects, the capture and what stands
- * behind it, as the application has them. Nothing of it is written again: tools/lift_base_pedal.py turns the application's code,
- * as it was built for the pedal, into C that does the same arithmetic step for step, and hrpedal.c runs that C on a copy of the
- * pedal's memory, block for block, as the pedal's converter and its system drive it. What comes out is compared with the checks'
- * simulator by tools/lift_check_sound.py.
+/* The pedal's whole sound path and its console off the pedal: its sound task with the chain of its own effects, the capture and
+ * what stands behind it, and the lines that an editor sends, as the application has them. Nothing of it is written again:
+ * tools/lift_base_pedal.py turns the application's code, as it was built for the pedal, into C that does the same arithmetic
+ * step for step, and hrpedal.c runs that C on a copy of the pedal's memory, block for block, as the pedal's converter and its
+ * system drive it. What comes out is compared with the checks' simulator by tools/lift_check_sound.py and
+ * tools/lift_check_console.py.
  *
  * This file and hrpedal.c are HyperRig's; the translated code keeps the application's licence and notice and is not in Git.
  * In a build only when the Makefile is given PEDAL=FOLDER. One thread. Linux (it uses the contexts of ucontext.h). */
@@ -26,6 +27,11 @@ const char *hr_pedal_name(unsigned index);              /* the names of the list
 int hr_pedal_effect(int path, int type);
 /* A parameter by the name the pedal's console has for it. 0, or -1 when the effect has none of that name. */
 int hr_pedal_set(int place, const char *name, int value);
+
+/* A line of the pedal's console, as the editor sends it, without its end of line; between two blocks. What the application
+ * answers is given to hear, in the pieces the application sends it in, before this returns. 0, or -1 when the line is too
+ * long or the translated code stopped. */
+int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to);
 
 uint32_t hr_pedal_word(uint32_t address);               /* a word of the pedal's memory, for a program that looks */
 const char *hr_pedal_fault(void);                       /* 0, or why the translated code stopped: then nothing of it can be trusted */
