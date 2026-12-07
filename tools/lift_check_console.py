@@ -11,7 +11,12 @@ callback four times), then each LINE is given, one after the other, on the same 
 and every word of the RAM at the end. An answer is also compared with the lines recorded from a pedal
 (tests/data/pedal_answers.json) for the commands that are there and whose answer does not depend on what the pedal holds.
 
-Answered by hand and not run, besides the sound check's list: see BY_HAND below. --c-only leaves the simulator out, which takes
+Where the console's side lets others run while it waits for the sound task, a block of silence goes through the sound path on
+both sides, as sound goes on in a pedal (lift_check_sound.Tasks.poll, hr_script.c `between`).
+
+The pedal's flash chip is there, empty, on both sides (lift_check_sound.Flash, hr_script.c): the driver's start, read, program
+and erase are done on it, and the chip is compared at the end. Answered by hand and not run, besides the sound check's list:
+see BY_HAND below. --c-only leaves the simulator out, which takes
 minutes for a long answer: then nothing is compared but the pedal's record, and it is a look, not a check.
 
 Runs on a PC (the C through WSL on Windows): not a test on a pedal or a Raspberry Pi."""
@@ -51,7 +56,7 @@ def main(argv=None):
     panel, where = effect.pedal(args.build)
     cpu = panel.cpu
     at = sound.places(program, where)
-    if sound.lift(elf, args.out, where, at, more=(LINE,), hooks=(SEND,), by_hand=BY_HAND):
+    if sound.lift(elf, args.out, where, at, more=(LINE,), hooks=(SEND,), by_hand=BY_HAND, flash=True):
         print('some function that the console reaches is not translated: see above')
         return 2
     harness.RECORDED.pop(SEND, None)
@@ -68,11 +73,14 @@ def main(argv=None):
     image = b''.join(struct.pack('<II', page << 12, 4096) + bytes(data) for page, data in sorted(cpu.mem.pages.items()) if effect.SPAN[0] <= page << 12 < effect.SPAN[1])
     (args.out / 'image.bin').write_bytes(image)
     tasks = sound.Tasks(panel, at)
+    tasks.where = where                                  # blocks of silence go by where the console's side lets others run
     sent = []
     harness.RECORDED[SEND] = lambda a: sent.append(bytes(cpu.mem.read(a[0], min(a[1], 4096)))) or 0
+    flash = sound.Flash(cpu, where)                      # empty: a pedal that never kept anything
     script = [f'heap {effect.ALLOCATOR:x} {effect.HEAP:x} {effect.HEAP_END:x}',
-              'turns ' + ' '.join(f'{at[k]:x}' for k in ('wait', 'post', 'semaphore', 'spin', 'work', 'idle', 'work', 'first', 'second')),
-              f'sends {where[SEND]:x}',
+              'turns ' + ' '.join(f'{at[k]:x}' for k in ('wait', 'post', 'semaphore', 'spin', 'work', 'idle', 'work', 'first', 'second', 'poll')),
+              f'between {where["ram_callbacks_input_block"]:x} {where["ram_callbacks_output_block"]:x} {sound.IN:x} {sound.OUT:x} {sound.BETWEEN_STACK:x} {sound.BETWEEN_RETURN:x}',
+              f'sends {where[SEND]:x}', flash.script(where),
               f'task 0 {where["audio_task_task"]:x} {sound.TASK_STACK:x}', f'task 1 {where["flash_helpers_second_task"]:x} {sound.SECOND_STACK:x}']
     tasks.make(0, where['audio_task_task'], sound.TASK_STACK)
     tasks.make(1, where['flash_helpers_second_task'], sound.SECOND_STACK)
@@ -102,7 +110,7 @@ def main(argv=None):
         script.append('dump 0 0')                        # an empty answer that marks the line's end
         if not args.c_only:
             print(f'  {line}: {cpu.steps - steps} instructions in the simulator, {len(wanted[-1])} bytes answered', flush=True)
-    script.append('ram')
+    script += ['flashsum', 'ram']
     (args.out / 'script.txt').write_bytes(('\n'.join(script) + '\n').encode('ascii'))
     functions.shell(f'cd {here} && timeout 120 ./hr_script image.bin script.txt > answers.txt; echo ran $?')
     lines = (args.out / 'answers.txt').read_text(encoding='ascii').splitlines()
@@ -154,6 +162,13 @@ def main(argv=None):
                 f'{a:#x}: {hex(ram[a]) if a in ram else "as it was"}, simulator {hex(want_ram[a]) if a in want_ram else "as it was"}' for a in keys[:4]))
         else:
             print(f'the RAM the same at the end ({len(want_ram)} words changed)')
+        theirs = flash.summary()
+        mine = tuple(int(v, 16) for v in ([x for x in lines if x.startswith('flash ')] or ['flash 0 0'])[0].split()[1:])
+        if mine != theirs:
+            bad += 1
+            print(f'the flash differs at the end: {mine[0]} bytes written in the C, {theirs[0]} in the simulator')
+        else:
+            print(f'the flash the same at the end ({theirs[0]} bytes written)')
     return 1 if bad else 0
 
 

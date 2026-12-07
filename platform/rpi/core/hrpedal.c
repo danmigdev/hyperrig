@@ -15,10 +15,12 @@
  *   - the place where the sound task spins for the helper: if the word of work is not 0 and the helper idles, the helper goes on;
  *   - the place where the helper looks for work: if there is none, it gives way. */
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ucontext.h>
+#include <unistd.h>
 #include "hr_lift.h"
 #include "lifted.h"
 #include "hr_pedal_table.h"
@@ -80,10 +82,93 @@ static void give_way(void)
     swapcontext(&side[me], &side[let_by[me]]);
 }
 
-/* The four places where the tasks take turns. */
+/* The pedal's flash chip: a megabyte, every bit 1 where nothing was written; a file when the program names one. Of the
+ * application's own driver five doings are done here instead of on a chip's bus, as in the checks (tools/lift_check_sound.py,
+ * Flash): the driver's start (what the chip says it is, and its size, into the driver's state), a read, a program (a bit that
+ * is 0 stays 0), an erase (200: a sector of 4,096, 201: a block of 65,536, 202: the chip, 204: a page of 256; none at the chip's
+ * end), and the driver's control call, which is an erase when its kind is one and is acknowledged otherwise. */
+enum { FLASH = 0x100000u, FLASH_SAYS = 0xEB6014u };
+static uint8_t *flash;
+static int flash_file = -1;
+
+static void flash_kept(uint32_t from, uint32_t count)
+{
+    if (flash_file >= 0 && pwrite(flash_file, flash + from, count, (off_t)from) != (ssize_t)count)
+        hr_fault(0, "the flash's file cannot be written");
+}
+
+static int flash_does(struct hr_cpu *c, uint32_t address)
+{
+    uint32_t k;
+    if (address == HR_PEDAL_FLASH_START) {
+        ST32(HR_PEDAL_FLASH_STATE + 28u, FLASH_SAYS);
+        ST32(HR_PEDAL_FLASH_STATE + 24u, FLASH);
+        ST16(HR_PEDAL_FLASH_STATE + 16u, 1u);
+        c->r[0] = 0;
+    } else if (address == HR_PEDAL_FLASH_READ) {        /* r0: where to, r1: the place in the chip, r2: how many */
+        for (k = 0; k < c->r[2]; ++k)
+            ST8(c->r[0] + k, c->r[1] + k < FLASH ? flash[c->r[1] + k] : 0xFFu);
+        c->r[0] = c->r[2];
+    } else if (address == HR_PEDAL_FLASH_PROGRAM) {     /* r0: the bytes, r1: the place, r2: how many */
+        uint32_t place = c->r[1], count = place < FLASH ? (c->r[2] < FLASH - place ? c->r[2] : FLASH - place) : 0u;
+        for (k = 0; k < count; ++k)
+            flash[place + k] &= (uint8_t)LD8U(c->r[0] + k);
+        if (count)
+            flash_kept(place, count);
+        c->r[0] = 0;
+    } else if (address == HR_PEDAL_FLASH_ERASE || address == HR_PEDAL_FLASH_CONTROL) {
+        int control = address == HR_PEDAL_FLASH_CONTROL;
+        uint32_t kind = control ? c->r[1] : c->r[0], place = control ? c->r[2] : c->r[1];
+        uint32_t size = kind == 200u ? 4096u : kind == 201u ? 65536u : kind == 202u ? FLASH : kind == 204u ? 256u : 0u;
+        uint32_t from = size ? place & ~(size - 1u) : 0u;
+        c->r[0] = control && (kind < 200u || kind > 204u) ? 0u : 0xFFFFFFFFu;
+        if (size && from != (LD32(HR_PEDAL_FLASH_STATE + 24u) & ~(size - 1u))) {
+            if (from < FLASH) {
+                memset(flash + from, 0xFF, size);
+                flash_kept(from, size);
+            }
+            c->r[0] = 0;
+        }
+    } else
+        return 0;
+    return 1;
+}
+
+/* A block's two callbacks run as the converter's interrupt runs them: with registers of their own and on a stack of their
+ * own, so that a block can go by while a line of the console is in the middle of its doing. */
+static void between_call(void (*function)(struct hr_cpu *), uint32_t frames)
+{
+    struct hr_cpu own;
+    memset(&own, 0, sizeof own);
+    own.r[1] = frames;
+    own.r[2] = 8 * HR_PEDAL_FRAMES;
+    own.sp = HR_PEDAL_BETWEEN_STACK;
+    own.rets = HR_PEDAL_BETWEEN_RETURN;
+    function(&own);
+}
+
+static void silence_between(void *to)
+{
+    static const int32_t silence[HR_PEDAL_FRAMES];
+    int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES];
+    (void)to;
+    hr_pedal_block(silence, left, right);
+}
+
+static void (*between)(void *to) = silence_between;     /* what makes a block go by while the console waits for the sound task */
+static void *between_to;
+static int in_line;
+
+/* The places where the tasks take turns, the flash, the console's send and its "let others run". */
 void hr_hook(struct hr_cpu *c, uint32_t address)
 {
-    if (address == HR_PEDAL_WAIT) {
+    if (flash_does(c, address))
+        return;
+    if (address == HR_PEDAL_POLL) {
+        c->r[0] = 0;
+        if (running == CALLER && in_line)
+            between(between_to);
+    } else if (address == HR_PEDAL_WAIT) {
         if (running != CALLER) {
             waits[running] = 1;
             give_way();
@@ -159,6 +244,30 @@ static void task_body(int n)
     swapcontext(&side[n], &side[let_by[n]]);
 }
 
+int hr_pedal_flash(const char *path)
+{
+    ssize_t have;
+    if (hr_memory || flash || !(flash = malloc(FLASH)))
+        return -1;
+    memset(flash, 0xFF, FLASH);
+    flash_file = open(path, O_RDWR | O_CREAT, 0600);
+    if (flash_file < 0)
+        return -1;
+    have = pread(flash_file, flash, FLASH, 0);
+    if (have < 0 || (have != (ssize_t)FLASH && (memset(flash + have, 0xFF, FLASH - (size_t)have), pwrite(flash_file, flash, FLASH, 0) != (ssize_t)FLASH))) {
+        close(flash_file);
+        flash_file = -1;
+        return -1;
+    }
+    return 0;
+}
+
+void hr_pedal_between(void (*block)(void *to), void *to)
+{
+    between = block ? block : silence_between;
+    between_to = to;
+}
+
 int hr_pedal_start(const char *image, int mode)
 {
     static const uint32_t top[TASKS] = { HR_PEDAL_TASK_STACK, HR_PEDAL_SECOND_STACK };
@@ -168,7 +277,9 @@ int hr_pedal_start(const char *image, int mode)
     if (hr_memory)
         return -1;
     hr_memory = calloc(HR_PEDAL_END, 1);
-    if (!f || !hr_memory) {
+    if (!flash && (flash = malloc(FLASH)))
+        memset(flash, 0xFF, FLASH);                     /* no file was named: a chip that forgets when the program ends */
+    if (!f || !hr_memory || !flash) {
         fault = "the pedal's memory is not there (the image, or room for it)";
         return -1;
     }
@@ -218,10 +329,10 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);
     }
-    call(f_ram_callbacks_input_block, 0, HR_PEDAL_IN, 8 * HR_PEDAL_FRAMES);
+    between_call(f_ram_callbacks_input_block, HR_PEDAL_IN);
     go_on(0);
     memset(HR_AT(HR_PEDAL_OUT), 0, 8 * HR_PEDAL_FRAMES);
-    call(f_ram_callbacks_output_block, 0, HR_PEDAL_OUT, 8 * HR_PEDAL_FRAMES);
+    between_call(f_ram_callbacks_output_block, HR_PEDAL_OUT);
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {             /* 24 bits in a word: the sign is brought up */
         left[i] = (int32_t)(LD32(HR_PEDAL_OUT + 8u * (uint32_t)i) << 8) >> 8;
         right[i] = (int32_t)(LD32(HR_PEDAL_OUT + 8u * (uint32_t)i + 4u) << 8) >> 8;
@@ -286,7 +397,9 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
     memcpy(HR_AT(HR_PEDAL_TEXT), text, length);
     said = hear;
     said_to = to;
+    in_line = 1;
     call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+    in_line = 0;
     said = 0;
     return fault ? -1 : 0;
 }

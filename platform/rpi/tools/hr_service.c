@@ -1,6 +1,9 @@
 /* The pedal's console on the network: what an editor reaches on a Raspberry Pi over Ethernet or Wi-Fi (core/hrpedal.c).
  *
- *     hr_service IMAGE [--port N] [--bind ADDRESS] [--mode M]
+ *     hr_service IMAGE [--port N] [--bind ADDRESS] [--mode M] [--flash FILE]
+ *
+ * --flash names the file that is the pedal's flash chip: what the pedal keeps (presets, settings) is kept there from one run
+ * to the next. Without it the pedal forgets when the program ends.
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote. The program listens on a TCP port (5155 unless
  * told another; on every address of the machine unless --bind names one). One editor at a time: what it sends is taken line
@@ -73,9 +76,9 @@ int main(int argc, char **argv)
     long long due;
     unsigned long lines = 0, blocks = 0;
     int port = 5155, mode = 2, listener, editor = -1, one = 1, k, skipping = 0;
-    const char *bind_to = 0;
+    const char *bind_to = 0, *flash = 0;
     if (argc < 2)
-        return fprintf(stderr, "usage: hr_service IMAGE [--port N] [--bind ADDRESS] [--mode M]\n"), 2;
+        return fprintf(stderr, "usage: hr_service IMAGE [--port N] [--bind ADDRESS] [--mode M] [--flash FILE]\n"), 2;
     for (k = 2; k + 1 < argc; k += 2)
         if (!strcmp(argv[k], "--port"))
             port = atoi(argv[k + 1]);
@@ -83,8 +86,12 @@ int main(int argc, char **argv)
             bind_to = argv[k + 1];
         else if (!strcmp(argv[k], "--mode"))
             mode = atoi(argv[k + 1]);
+        else if (!strcmp(argv[k], "--flash"))
+            flash = argv[k + 1];
         else
             return fprintf(stderr, "%s is no option\n", argv[k]), 2;
+    if (flash && hr_pedal_flash(flash))
+        return fprintf(stderr, "%s cannot be the pedal's flash: %s\n", flash, strerror(errno)), 1;
     if (hr_pedal_start(argv[1], mode))
         return fprintf(stderr, "the pedal does not start: %s\n", hr_pedal_fault()), 1;
     memset(&where, 0, sizeof where);

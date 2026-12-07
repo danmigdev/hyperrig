@@ -43,7 +43,7 @@ def main(argv=None):
     elf = args.build / 'link/app.elf'
     panel, where = effect.pedal(args.build)
     at = sound.places(lift_listing.Program(elf), where)
-    if sound.lift(elf, args.out, where, at, more=MORE, hooks=(console.SEND,), by_hand=console.BY_HAND):
+    if sound.lift(elf, args.out, where, at, more=MORE, hooks=(console.SEND,), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -69,6 +69,11 @@ def main(argv=None):
              f'#define HR_PEDAL_WAIT {at["wait"]:#x}u', f'#define HR_PEDAL_POST {at["post"]:#x}u', f'#define HR_PEDAL_SEMAPHORE {at["semaphore"]:#x}u',
              f'#define HR_PEDAL_SPIN {at["spin"]:#x}u', f'#define HR_PEDAL_WORK {at["work"]:#x}u', f'#define HR_PEDAL_IDLE {at["idle"]:#x}u',
              f'#define HR_PEDAL_FIRST {at["first"]:#x}u', f'#define HR_PEDAL_SECOND {at["second"]:#x}u',
+             f'#define HR_PEDAL_POLL {at["poll"]:#x}u               /* where the console lets others run while it waits */',
+             f'#define HR_PEDAL_BETWEEN_STACK {sound.BETWEEN_STACK:#x}u', f'#define HR_PEDAL_BETWEEN_RETURN {sound.BETWEEN_RETURN:#x}u',
+             '/* the start, read, program, erase and control call of the flash driver, and its state */',
+             *[f'#define HR_PEDAL_FLASH_{word} {where[name]:#x}u' for word, name in zip(('START', 'READ', 'PROGRAM', 'ERASE', 'CONTROL'), sound.Flash.NAMES)],
+             f'#define HR_PEDAL_FLASH_STATE {where[sound.Flash.STATE]:#x}u',
              f'#define HR_PEDAL_SEND {where[console.SEND]:#x}u               /* the console\'s send: an address and a count of bytes */',
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              f'#define HR_PEDAL_ALLOCATOR {effect.ALLOCATOR:#x}u', f'#define HR_PEDAL_HEAP {effect.HEAP:#x}u', f'#define HR_PEDAL_HEAP_END {effect.HEAP_END:#x}u',

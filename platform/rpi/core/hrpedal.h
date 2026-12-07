@@ -13,6 +13,14 @@
 
 enum { HR_PEDAL_FRAMES = 128 };                          /* a block of the pedal */
 
+/* Before the start: the pedal's flash chip is this file, a megabyte, made with every bit 1 when it is not there; what the pedal
+ * keeps (presets, settings) is kept in it. Without this the chip is in memory only and forgets. 0, or -1. */
+int hr_pedal_flash(const char *path);
+
+/* What makes a block go by while a line of the console waits for the sound task (it calls hr_pedal_block once): a program
+ * with a sound card gives its own; unless given, a block of silence goes by. */
+void hr_pedal_between(void (*block)(void *to), void *to);
+
 /* The pedal's memory from the image that the translator wrote, the sound task up to its first wait, and the pedal's mode:
  * 2 is the one it plays in, 1 passes the input through. 0, or -1 with hr_pedal_fault() saying why. Once. */
 int hr_pedal_start(const char *image, int mode);

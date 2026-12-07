@@ -419,6 +419,7 @@ def main(argv=None):
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     parser.add_argument('--hook', action='append', default=[], help='NAME: a function, or a label that is called, which the program that runs the C does itself (hr_hook)')
     parser.add_argument('--hook-at', action='append', default=[], help='ADDRESS: the program that runs the C is asked before the instruction there (hr_hook), as a place where a task waits for another')
+    parser.add_argument('--follow-data', action='store_true', help='also translate the functions whose address stands as a word in the image: tables of callbacks')
     parser.add_argument('--follow-addresses', action='store_true', help='also translate the functions whose address a translated function has as a number: callbacks')
     args = parser.parse_args(argv)
     program = Program(args.elf)
@@ -433,25 +434,41 @@ def main(argv=None):
         if name not in program.functions:
             raise SystemExit(f'{name} is no function of {args.elf}')
         todo.append(program.functions[name])
-    while todo:
-        start = todo.pop()
-        if start in done or start in refused or start in stubs or start in hooks:
-            continue
-        name = program.named.get(start, f'{start:#x}')
-        try:
-            function = Function(program, name, start)
-            function.watched = name in args.watch
-            function.hooked = hook_ats
-            done[start] = (function, function.c())
-        except (Refused, rules.NoRule) as error:
-            refused[start] = f'{name}: {error}'
-            continue
-        for target in sorted(function.calls | function.tail | (function.taken if args.follow_addresses else set())):
-            if target in program.starts or program.bytes_at(target, 2) is not None:
-                if args.no_callees:
-                    missing.add(target)
-                else:
-                    todo.append(target)
+    def reach(todo):
+        while todo:
+            start = todo.pop()
+            if start in done or start in refused or start in stubs or start in hooks:
+                continue
+            name = program.named.get(start, f'{start:#x}')
+            try:
+                function = Function(program, name, start)
+                function.watched = name in args.watch
+                function.hooked = hook_ats
+                done[start] = (function, function.c())
+            except (Refused, rules.NoRule) as error:
+                refused[start] = f'{name}: {error}'
+                continue
+            for target in sorted(function.calls | function.tail | (function.taken if args.follow_addresses else set())):
+                if target in program.starts or program.bytes_at(target, 2) is not None:
+                    if args.no_callees:
+                        missing.add(target)
+                    else:
+                        todo.append(target)
+
+    reach(todo)
+    asked = set(refused)                                # refused among what the entries reach: the caller is told
+    tabled = set()
+    if args.follow_data:
+        # A function whose address stands as a word in the image is called through a table (an effect's description, a list of
+        # callbacks): it is taken in too. Such a word may be chance, and such a function may be one of the lowest layer that
+        # has no rule: one that is refused here stays a function that says so when it is called, and the run is not failed.
+        for base, data in program.sections:
+            for k in range((-base) % 4, len(data) - 3, 4):
+                address = int.from_bytes(data[k:k + 4], 'little') & ~1
+                if address in program.start_set:
+                    tabled.add(address)
+        tabled -= set(done) | set(refused) | set(stubs) | hooks
+        reach(sorted(tabled))
     wanted = sorted(set(done) | set(refused) | missing | set(stubs) | hooks)
     names = {a: program.c_name_of(a) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
@@ -476,6 +493,8 @@ def main(argv=None):
     for a, value in sorted(stubs.items()):
         marks = (f'hr_trace(c, {a:#x}u, 0); ', f' hr_trace(c, {a:#x}u, 1);') if args.trace else ('', '')
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ {marks[0]}c->r[0] = {value & 0xFFFFFFFF}u;{marks[1]} }}        /* a service of the pedal: answered, not run */')
+    if args.trace:                                      # a jump into a function that is only answered goes to its answer
+        body += [f'void b{names[a]}(struct hr_cpu *c) {{ {names[a]}(c); }}' for a in sorted(set(wanted) - set(done))]
     body.append('const struct hr_stub hr_stubs[] = {')
     body += [f'    {{ {a:#x}u, {value & 0xFFFFFFFF}u }},' for a, value in sorted(stub_addresses.items())] + ['    { 0u, 0u }', '};']
     body.append(f'const unsigned hr_stub_count = {len(stub_addresses)};')
@@ -485,11 +504,12 @@ def main(argv=None):
     (args.out / 'lifted.c').write_bytes('\n'.join(body).encode('utf-8'))
     image = b''.join(struct.pack('<II', base, len(data)) + data for base, data in program.sections)
     (args.out / 'image.bin').write_bytes(image)
-    print(f'{len(done)} functions translated, {sum(len(f.items) for f, _ in done.values())} instructions read; refused {len(refused)}; called but left out {len(missing)}')
-    for why in list(refused.values())[:20]:
+    print(f'{len(done)} functions translated, {sum(len(f.items) for f, _ in done.values())} instructions read; refused {len(asked)}; called but left out {len(missing)}'
+          + (f'; {len(tabled)} more were taken in for their address in the image\'s data, {len(set(refused) - asked)} of those refused' if args.follow_data else ''))
+    for why in [refused[a] for a in sorted(asked)][:20]:
         print('  refused:', why[:300])
     main.last = {'done': sorted(done), 'refused': dict(refused), 'names': names}
-    return 0 if not refused else 1
+    return 0 if not asked else 1
 
 
 if __name__ == '__main__':

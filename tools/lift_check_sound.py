@@ -16,6 +16,8 @@ below):
 - the system's post of the second task's semaphore: that task, if it waits, goes on at once, until it gives way;
 - the place where the sound task spins for the helper: if the word of work is not 0 and the helper idles, the helper goes on;
 - the place where the helper looks for work: if there is none, it gives way.
+A fifth place is for the console (tools/lift_check_console.py): where the console's side lets others run while it waits for the
+sound task (the system's "let others run"), a block of silence goes through the sound path, as sound goes on in a pedal.
 A block is: the input callback, the sound task from its wait to its next wait (with the helper's turns inside), the output
 callback. Before the first block the mode service (`mode_and_settings_mode_service`) is run, as the pedal's start runs it, with
 the pedal's system and the sound hardware answered by hand (BY_HAND below: each answers 0 and does nothing).
@@ -48,15 +50,15 @@ import lift_listing  # noqa: E402
 
 ENTRIES = ('audio_task_task', 'flash_helpers_second_task', 'ram_callbacks_input_block', 'ram_callbacks_output_block', 'mode_and_settings_mode_service',
            'effect_setup_create')
-WAIT, POST = 'L02040d34', 'L020403ee'                    # the system's wait and post of a semaphore
+WAIT, POST, POLL = 'L02040d34', 'L020403ee', 'L0203ea6e'  # the system's wait, its post of a semaphore, and its "let others run"
 # The pedal's system and its sound hardware, answered with 0: making a semaphore, starting a timer, making a task, the
 # semaphore's reset, the clock of the converter before and after, the two registrations of the callbacks, the interrupt's
 # registration, the start of the converter's link, the moving of the interrupts, the serial link's "is there a listener", the
 # hold and the pause of the sound (which wait for the sound task to answer: here it is always between two blocks when they
-# are asked), the system's "let others run" and its "which task is this".
+# are asked), the system's "which task is this".
 BY_HAND = ('L0203fdba', 'ram_callbacks_timer_start', 'phase3_p3_task_create', 'L02040804', 'hyperrig_mini_g_audio_pre_current_clock', 'hyperrig_mini_g_audio_post',
            'mode_and_settings_first_callbacks', 'mode_and_settings_second_callbacks', 'storage_platform_register', 'audio_link_start_link_start',
-           'flash_helpers_move_interrupts', 'phase3_p4_cdc_ready', 'dispatch_helpers_audio_hold', 'audio_pause_pause_audio', 'L0203ea6e', 'L02040850')
+           'flash_helpers_move_interrupts', 'phase3_p4_cdc_ready', 'dispatch_helpers_audio_hold', 'audio_pause_pause_audio', 'L02040850')
 # Of what the checks' simulated pedal answers by hand (check_mini_panel.RECORDED, made for the checks of the switches and the
 # console), only these are the pedal's system or its hardware and stay answered here: the notification to the editor, the
 # interrupts' gate, Bluetooth, the time, the converter of the switches, the pins, the flash's read, the system's delay. The rest
@@ -72,6 +74,9 @@ WORK = ('L01c2bff0', 8, 16, 24)                          # the word of work, and
 SEMAPHORE = ('L01c26890', 3588)                          # the second task's
 IN, OUT, FRAMES = effect.SAMPLES, effect.SAMPLES + 0x400, 128
 TASK_STACK, SECOND_STACK = 0x01C7F000, 0x01C7D000        # the tops; the callbacks have the simulator's own stack under them
+# A block of sound that goes by while the console's side waits is made as the converter's interrupt makes it: with registers of
+# its own, on a stack of its own, and with a place of its own that its two callbacks return to.
+BETWEEN_STACK, BETWEEN_RETURN = 0x01C80000, harness.sim.RETURN + 16
 M = 0xFFFFFFFF
 
 
@@ -90,7 +95,7 @@ def places(program, where):
             raise SystemExit(f'{name}: `{text}` before `{then}` stands there {len(found)} times, not once: this build is not like the one the turns were read from')
         out[key] = found[0]
     base = where[WORK[0]]
-    out.update(wait=where[WAIT], post=where[POST], semaphore=where[SEMAPHORE[0]] + SEMAPHORE[1], work=base + WORK[1], first=base + WORK[2], second=base + WORK[3])
+    out.update(wait=where[WAIT], post=where[POST], poll=where[POLL], semaphore=where[SEMAPHORE[0]] + SEMAPHORE[1], work=base + WORK[1], first=base + WORK[2], second=base + WORK[3])
     return out
 
 
@@ -100,7 +105,9 @@ class Tasks:
     def __init__(self, panel, at):
         self.panel, self.cpu, self.at = panel, panel.cpu, at
         self.kept, self.let_by, self.waits, self.idles, self.running, self.top = {}, {}, set(), set(), 'script', None
-        panel.at = {at['wait']: self.wait, at['post']: self.post, at['spin']: self.spin, at['idle']: self.idle}
+        panel.at = {at['wait']: self.wait, at['post']: self.post, at['spin']: self.spin, at['idle']: self.idle, at['poll']: self.poll,
+                    BETWEEN_RETURN: self.between}
+        self.where, self.stage, self.blocks_between = None, 0, 0       # where: the build's symbols, once blocks may go by at the poll
 
     def word(self, address):
         return int.from_bytes(self.cpu.mem.read(address, 4), 'little')
@@ -115,7 +122,7 @@ class Tasks:
         k = self.kept[to]
         c.R, c.flags, c.sp, c.rets, c.pc, c.after_then, c.seq = list(k[0]), *k[1:]
         self.running = to
-        if c.pc in self.panel.at:
+        if c.pc in self.panel.at and c.pc != BETWEEN_RETURN:
             self.panel.skip = c.pc                      # it was asked there before it gave way: the instruction itself comes now
 
     def make(self, n, entry, stack):
@@ -165,6 +172,38 @@ class Tasks:
             return True
         return False
 
+    def poll(self, panel):
+        """The system's "let others run". From the console's side, with `where` given: a block of silence goes by."""
+        c = self.cpu
+        c.R[0], c.pc = 0, c.rets
+        if self.running == 'script' and self.where is not None:
+            self.kept['script'] = self.keep()
+            self.let_by['between'], self.running, self.stage = 'script', 'between', 0
+            self.blocks_between += 1
+            c.mem.write(IN, bytes(8 * FRAMES))
+            self.enter('ram_callbacks_input_block', [0, IN, 8 * FRAMES])
+        return True
+
+    def enter(self, name, numbers):
+        """A callback of the block between, begun with registers that are all its own."""
+        c = self.cpu
+        c.R = [0] * 16
+        c.R[:len(numbers)] = numbers
+        c.flags, c.after_then, c.seq = 0, None, 0
+        c.sp, c.rets, c.pc = BETWEEN_STACK, BETWEEN_RETURN, self.where[name]
+
+    def between(self, panel):
+        """A step of the block between is over: the input callback, then the sound task's turn, then the output callback."""
+        self.stage += 1
+        if self.stage == 1:
+            self.go_on(0)                               # it comes back to this same place when the task waits again
+        elif self.stage == 2:
+            self.cpu.mem.write(OUT, bytes(8 * FRAMES))
+            self.enter('ram_callbacks_output_block', [0, OUT, 8 * FRAMES])
+        else:
+            self.switch(self.let_by['between'])         # the console's side goes on behind its "let others run"
+        return True
+
     def idle(self, panel):
         if self.running == 1 and not self.word(self.at['work']) and self.word(self.at['first']) == self.word(self.at['second']):
             self.idles.add(1)
@@ -173,9 +212,70 @@ class Tasks:
         return False
 
 
-def lift(elf, out, where, at, more=(), hooks=(), by_hand=()):
+class Flash:
+    """The pedal's flash chip for the simulator: a megabyte, every bit 1 where nothing was written. Of the application's own driver
+    five doings are done here instead of on a chip's bus, the same way as tools/lift/hr_script.c does them for the C."""
+    SIZE, SAYS, STATE = 0x100000, 0xEB6014, 'L01c3743c'
+    NAMES = ('storage_control_initialize', 'storage_control_device_read', 'storage_control_device_program', 'storage_control_device_erase', 'storage_control_ioctl')
+
+    def __init__(self, cpu, where):
+        self.mem, self.state, self.bytes = cpu.mem, where[self.STATE], bytearray([255]) * self.SIZE
+        for name, does in zip(self.NAMES, (self.start, self.read, self.program, self.erase, self.control)):
+            harness.RECORDED[name] = does
+
+    def start(self, a):
+        """The driver's start: what the chip says it is, and its size, into the driver's state."""
+        self.mem.write(self.state + 28, self.SAYS.to_bytes(4, 'little'))
+        self.mem.write(self.state + 24, self.SIZE.to_bytes(4, 'little'))
+        self.mem.write(self.state + 16, (1).to_bytes(2, 'little'))
+        return 0
+
+    def read(self, a):
+        to, place, count = a[:3]
+        self.mem.write(to, bytes(self.bytes[place + k] if place + k < self.SIZE else 255 for k in range(count)))
+        return count
+
+    def program(self, a):
+        data, place, count = a[:3]
+        for k, byte in enumerate(self.mem.read(data, count)):
+            if place + k < self.SIZE:
+                self.bytes[place + k] &= byte           # a bit that is 0 stays 0
+        return 0
+
+    def erase(self, a):
+        size = {200: 4096, 201: 65536, 202: self.SIZE, 204: 256}.get(a[0])
+        if not size:
+            return -1
+        start = a[1] & ~(size - 1)
+        if start == int.from_bytes(self.mem.read(self.state + 24, 4), 'little') & ~(size - 1):
+            return -1                                   # none at the chip's end, as the driver has it
+        if start < self.SIZE:
+            self.bytes[start:start + size] = bytearray([255]) * size
+        return 0
+
+    def control(self, a):
+        """The driver's control call: an erase when its kind is one (the kind and the place are its second and third numbers);
+        its other kinds, the chip's mode and protection, are acknowledged and do nothing."""
+        return self.erase(a[1:3]) if 200 <= a[1] <= 204 else 0
+
+    def summary(self):
+        """How many bytes are not all ones, and a sum of the whole chip: what hr_script.c's `flashsum` answers."""
+        total = 2166136261
+        for byte in self.bytes:
+            total = ((total ^ byte) * 16777619) & 0xFFFFFFFF
+        return sum(1 for byte in self.bytes if byte != 255), total
+
+    def script(self, where):
+        return 'flash ' + ' '.join(f'{where[name]:x}' for name in self.NAMES) + f' {self.state:x}'
+
+
+def lift(elf, out, where, at, more=(), hooks=(), by_hand=(), flash=False):
     """The translated C of the sound path for this check, with the tasks' turns left to the program that runs it. more: entries
-    beside the sound's; hooks: functions left to that program too; by_hand: more that answers 0."""
+    beside the sound's; hooks: functions left to that program too; by_hand: more that answers 0; flash: the flash chip's four
+    doings are left to that program, and the kit's read of the flash, which goes through them, runs."""
+    if flash:
+        hooks = tuple(hooks) + Flash.NAMES
+        harness.RECORDED.pop('phase3_p8_norflash_read', None)
     for name in list(harness.RECORDED):
         if name not in SYSTEM and not callable(harness.RECORDED[name]):
             del harness.RECORDED[name]
@@ -185,7 +285,7 @@ def lift(elf, out, where, at, more=(), hooks=(), by_hand=()):
         harness.RECORDED[name] = 0
     stubs = [f'{name}={effect.BY_HAND.get(name, answer or 0)}' for name, answer in harness.RECORDED.items() if name in where and not callable(answer)]
     stubs = [s for s in stubs if s.split('=')[0] not in hooks]
-    return lift_listing.main([str(elf), str(out), *ENTRIES, *more, '--follow-addresses', '--hook', WAIT, '--hook', POST, '--hook-at', hex(at['spin']), '--hook-at', hex(at['idle'])]
+    return lift_listing.main([str(elf), str(out), *ENTRIES, *more, '--follow-addresses', '--follow-data', '--hook', WAIT, '--hook', POST, '--hook', POLL, '--hook-at', hex(at['spin']), '--hook-at', hex(at['idle'])]
                              + [x for h in hooks for x in ('--hook', h)]
                              + [x for s in stubs for x in ('--stub', s)])
 
@@ -221,7 +321,7 @@ def main(argv=None):
     (args.out / 'image.bin').write_bytes(image)
     tasks = Tasks(panel, at)
     script = [f'heap {effect.ALLOCATOR:x} {effect.HEAP:x} {effect.HEAP_END:x}',
-              'turns ' + ' '.join(f'{at[k]:x}' for k in ('wait', 'post', 'semaphore', 'spin', 'work', 'idle', 'work', 'first', 'second')),
+              'turns ' + ' '.join(f'{at[k]:x}' for k in ('wait', 'post', 'semaphore', 'spin', 'work', 'idle', 'work', 'first', 'second', 'poll')),
               f'task 0 {where["audio_task_task"]:x} {TASK_STACK:x}', f'task 1 {where["flash_helpers_second_task"]:x} {SECOND_STACK:x}']
     tasks.make(0, where['audio_task_task'], TASK_STACK)
     tasks.make(1, where['flash_helpers_second_task'], SECOND_STACK)

@@ -14,20 +14,31 @@
  *     time ADDRESS N ARG... COUNT   the call COUNT times over, on the memory as it goes; answers "time NANOSECONDS" for one call
  *     task N ADDRESS STACK      task N (0 or 1) of the application: the function at ADDRESS, which does not return, with
  *                               registers and a stack of its own (STACK is its top)
- *     turns WAIT POST SEMAPHORE SPIN WORD IDLE WORK FIRST SECOND
+ *     turns WAIT POST SEMAPHORE SPIN WORD IDLE WORK FIRST SECOND POLL
  *                               where the tasks take turns (see below, at the tasks): the system's wait and post, the
  *                               semaphore of task 1, the place where a task spins until WORD is 0, the place where task 1
  *                               looks for work, which there is when WORK is not 0 or FIRST and SECOND differ. A build with
  *                               --hook of the first two and --hook-at of the other two
+ *                               POLL is the system's "let others run" (--hook of it too)
+ *     between INPUT OUTPUT FRAMES_IN FRAMES_OUT STACK RETURN
+ *                               where a call of the script's side reaches POLL, a block of silence goes through the sound
+ *                               path: the input callback, task 0 to its next wait, the output callback; the callbacks
+ *                               with registers of their own, on STACK, returning to RETURN
  *     resume N                  task N goes on from where it gave way, until it gives way again; answers "resume FAULT"
+ *     flash START READ PROGRAM ERASE CONTROL STATE
+ *                               the pedal's flash chip, empty: the addresses of the driver's start, read, program, erase
+ *                               and control call (a build with --hook of them) and of the driver's state
+ *     flashsum                  answers "flash WRITTEN SUM": how many of the chip's bytes are not all ones, and a sum of all
  *     sends ADDRESS             the console's send (a build with --hook of it): every call answers "sent BYTES", the bytes in hexadecimal
  * Numbers are hexadecimal. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <time.h>
 #include <ucontext.h>
+#include <unistd.h>
 #include "hr_lift.h"
 #include "lifted.h"
 
@@ -119,6 +130,34 @@ static uint32_t task_entry[TASKS];
 static int let_by[TASKS], made[TASKS], waits[TASKS], idles[TASKS], over[TASKS], running = SCRIPT;
 static uint32_t wait_at, post_at, helper_semaphore, spin_at, spin_word, idle_at, idle_word, idle_first, idle_second;
 static uint32_t send_at;                                /* the console's send, when a script says where it is */
+/* The system's "let others run", and what goes by there when the script's side asks it (`between`): a block of silence through
+ * the sound path, made as the converter's interrupt makes it, with registers and a stack of its own. */
+static uint32_t poll_at, between_in, between_out, between_frames_in, between_frames_out, between_stack, between_return;
+
+static void between_call(uint32_t function, uint32_t frames)
+{
+    struct hr_cpu own;
+    memset(&own, 0, sizeof own);
+    own.r[1] = frames;
+    own.r[2] = 8u * 128u;
+    own.sp = between_stack;
+    own.rets = between_return;
+    hr_call(&own, function);
+}
+
+static void go_on(int n);
+
+static void block_between(void)
+{
+    uint32_t k;
+    for (k = 0; k < 8u * 128u; k += 4u)
+        ST32(between_frames_in + k, 0);
+    between_call(between_in, between_frames_in);
+    go_on(0);
+    for (k = 0; k < 8u * 128u; k += 4u)
+        ST32(between_frames_out + k, 0);
+    between_call(between_out, between_frames_out);
+}
 
 static void task_body(int n)
 {
@@ -144,8 +183,55 @@ static void give_way(void)
 }
 
 /* What a build with --hook or --hook-at leaves to this program. */
+/* The pedal's flash chip: a megabyte, every bit 1 where nothing was written. Of the application's own driver five
+ * doings are done here instead of on a chip's bus (a build with --hook of them), the same way as tools/lift_check_sound.py does
+ * them for the simulator: the driver's start (what the chip says it is, and its size, into the driver's state), a read, a
+ * program (a bit that is 0 stays 0), an erase (200: a sector of 4,096, 201: a block of 65,536, 202: the chip, 204: a page of
+ * 256; none at the chip's end, as the driver has it). */
+enum { FLASH = 0x100000u, FLASH_SAYS = 0xEB6014u };
+static uint8_t *flash;
+static uint32_t flash_start, flash_read, flash_program, flash_erase, flash_control, flash_state;
+
+static int flash_does(struct hr_cpu *c, uint32_t address)
+{
+    uint32_t k;
+    if (!flash)
+        return 0;
+    if (address == flash_start) {
+        ST32(flash_state + 28u, FLASH_SAYS);
+        ST32(flash_state + 24u, FLASH);
+        ST16(flash_state + 16u, 1u);
+        c->r[0] = 0;
+    } else if (address == flash_read) {                 /* r0: where to, r1: the place in the chip, r2: how many */
+        for (k = 0; k < c->r[2]; ++k)
+            ST8(c->r[0] + k, c->r[1] + k < FLASH ? flash[c->r[1] + k] : 0xFFu);
+        c->r[0] = c->r[2];
+    } else if (address == flash_program) {              /* r0: the bytes, r1: the place, r2: how many */
+        for (k = 0; k < c->r[2]; ++k)
+            if (c->r[1] + k < FLASH)
+                flash[c->r[1] + k] &= (uint8_t)LD8U(c->r[0] + k);
+        c->r[0] = 0;
+    } else if (address == flash_erase || address == flash_control) {
+        /* An erase: r0 which kind, r1 a place in what is erased. The driver's control call has the kind in r1 and the place
+         * in r2; its other kinds (the chip's mode and protection) are acknowledged and do nothing. */
+        uint32_t kind = address == flash_erase ? c->r[0] : c->r[1], place = address == flash_erase ? c->r[1] : c->r[2];
+        uint32_t size = kind == 200u ? 4096u : kind == 201u ? 65536u : kind == 202u ? FLASH : kind == 204u ? 256u : 0u;
+        uint32_t from = size ? place & ~(size - 1u) : 0u;
+        c->r[0] = address == flash_control && (kind < 200u || kind > 204u) ? 0u : 0xFFFFFFFFu;
+        if (size && from != (LD32(flash_state + 24u) & ~(size - 1u))) {
+            if (from < FLASH)
+                memset(flash + from, 0xFF, size);
+            c->r[0] = 0;
+        }
+    } else
+        return 0;
+    return 1;
+}
+
 void hr_hook(struct hr_cpu *c, uint32_t address)
 {
+    if (flash_does(c, address))
+        return;
     if (address == wait_at && wait_at) {
         if (running != SCRIPT) {
             waits[running] = 1;
@@ -165,6 +251,10 @@ void hr_hook(struct hr_cpu *c, uint32_t address)
             idles[1] = 1;
             give_way();
         }
+    } else if (address == poll_at && poll_at) {         /* "let others run": from the script's side a block of sound goes by */
+        c->r[0] = 0;
+        if (running == SCRIPT && between_in && made[0])
+            block_between();
     } else if (address == send_at && send_at) {         /* the console sends r1 bytes at r0: they are said, and nothing goes anywhere */
         uint32_t k;
         printf("sent ");
@@ -224,6 +314,15 @@ void hr_call(struct hr_cpu *c, uint32_t address)
     }
 }
 
+/* Stopped from outside because a call does not come back: what was traced so far is written first. */
+static void stopped(int number)
+{
+    (void)number;
+    if (trace)
+        fflush(trace);
+    _exit(124);
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
@@ -233,6 +332,7 @@ int main(int argc, char **argv)
     if (argc != 3 && argc != 4)
         return 2;
     trace = argc == 4 ? fopen(argv[3], "w") : 0;
+    signal(SIGTERM, stopped);
     setvbuf(stdout, 0, _IOLBF, 0);                      /* what was answered is there when a call does not come back */
     hr_memory = calloc(SPAN, 1);
     first = calloc(SPAN, 1);
@@ -279,11 +379,27 @@ int main(int argc, char **argv)
             makecontext(&side[n], (void (*)(void))task_body, 1, (int)n);
             made[n] = 1;
         } else if (!strcmp(what, "turns")) {
-            if (fscanf(f, "%x %x %x %x %x %x %x %x %x", &wait_at, &post_at, &helper_semaphore, &spin_at, &spin_word, &idle_at, &idle_word, &idle_first, &idle_second) != 9)
+            if (fscanf(f, "%x %x %x %x %x %x %x %x %x %x", &wait_at, &post_at, &helper_semaphore, &spin_at, &spin_word, &idle_at, &idle_word, &idle_first, &idle_second,
+                       &poll_at) != 10)
+                return 2;
+        } else if (!strcmp(what, "between")) {
+            if (fscanf(f, "%x %x %x %x %x %x", &between_in, &between_out, &between_frames_in, &between_frames_out, &between_stack, &between_return) != 6)
                 return 2;
         } else if (!strcmp(what, "sends")) {
             if (fscanf(f, "%x", &send_at) != 1)
                 return 2;
+        } else if (!strcmp(what, "flash")) {
+            flash = malloc(FLASH);
+            if (fscanf(f, "%x %x %x %x %x %x", &flash_start, &flash_read, &flash_program, &flash_erase, &flash_control, &flash_state) != 6 || !flash)
+                return 2;
+            memset(flash, 0xFF, FLASH);
+        } else if (!strcmp(what, "flashsum")) {         /* how many bytes of the chip are not all ones, and a sum of all of it */
+            uint32_t sum = 2166136261u, written = 0, i;
+            for (i = 0; flash && i < FLASH; ++i) {
+                sum = (sum ^ flash[i]) * 16777619u;
+                written += flash[i] != 0xFF;
+            }
+            printf("flash %x %x\n", written, sum);
         } else if (!strcmp(what, "resume")) {
             uint32_t n;
             if (fscanf(f, "%x", &n) != 1 || n >= TASKS || !made[n] || over[n])
