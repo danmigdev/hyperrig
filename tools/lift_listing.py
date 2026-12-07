@@ -454,6 +454,8 @@ def main(argv=None):
                         missing.add(target)
                     else:
                         todo.append(target)
+                else:
+                    missing.add(target)                 # a call to where the image has nothing (a function that was left out of the build): it says so when it is called
 
     reach(todo)
     asked = set(refused)                                # refused among what the entries reach: the caller is told

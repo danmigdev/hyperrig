@@ -10,7 +10,11 @@
  *
  * Switches, for checks: --no-pedal gives the page no port and no Bluetooth device, --off-screen opens the window outside the screens, --profile=FOLDER
  * keeps the settings and the log there, and with --off-screen --tone3000=ADDRESS is a simulated TONE3000 and --patchstorage=ADDRESS
- * a simulated Patchstorage. */
+ * a simulated Patchstorage.
+ *
+ * --pi=NAME (or NAME:PORT) makes the editor's port a HyperRig on a Raspberry Pi of this network instead of a pedal on a cable:
+ * this process holds the connection (pi.js), and the page, which has no network, sends and takes the pedal's lines through
+ * requests to its own origin (pi/open, pi/write, pi/read, pi/close). Without the switch those requests answer that there is none. */
 "use strict";
 const { app, BrowserWindow, Menu, dialog, protocol, safeStorage, screen, session, shell } = require("electron");
 const crypto = require("node:crypto");
@@ -19,6 +23,7 @@ const path = require("node:path");
 const rules = require("./rules.js");
 const { store: storeIn, SIZE: FLASH_SIZE } = require("./store.js");
 const t3k = require("./tone3000.js");
+const pi = require("./pi.js");
 const share = require("./patchstorage.js");
 
 const EDITOR = path.join(__dirname, "editor");
@@ -80,6 +85,24 @@ function describe(device, pedal) {
   described.add(text);
   const instance = String((device && (device.deviceInstanceId || device.device_instance_id)) || "");
   note("port", { pedal, keys: Object.keys(device || {}), instance: instance.split("\\").slice(0, 2).join("\\"), vendor: device && (device.vendorId ?? device.vendor_id) });
+}
+
+/* A HyperRig on a Raspberry Pi, when the switch names one. */
+const piPlace = pi.placeOf(app.commandLine.getSwitchValue("pi")), piLink = pi.link();
+async function piAnswer(what, request) {
+  if (request.method !== "POST") return new Response("", { status: 404 });
+  if (what === "status") return json({ place: pi.labelOf(piPlace) });
+  if (!piPlace) return new Response("", { status: 404 });
+  try {
+    if (what === "open") { await piLink.open(piPlace); note("pi", { open: pi.labelOf(piPlace) }); return new Response(null, { status: 204 }); }
+    if (what === "write") { await piLink.write(Buffer.from(await request.arrayBuffer())); return new Response(null, { status: 204 }); }
+    if (what === "read") return new Response(await piLink.read(), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+    if (what === "close") { piLink.close(); return new Response(null, { status: 204 }); }
+  } catch (e) {
+    if (what === "open") note("pi", { failed: e instanceof pi.PiError ? e.message : "other" });
+    return json({ error: e instanceof pi.PiError ? e.message : "the link to the Raspberry Pi failed" }, 502);
+  }
+  return new Response("", { status: 404 });
 }
 
 /* TONE3000. The sign-in is kept with the system's own protection, and only for this user of this computer. */
@@ -243,6 +266,7 @@ async function answer(request) {
     return new Response(null, { status: 204 });
   }
   if (name && name.startsWith("web/tone3000/")) return toneAnswer(name.slice("web/tone3000/".length), request);
+  if (name && name.startsWith("web/pi/")) return piAnswer(name.slice("web/pi/".length), request);
   if (name && name.startsWith("web/patchstorage/")) return shareAnswer(name.slice("web/patchstorage/".length), request);
   if (request.method === "POST" && name === "web/log") {
     writeLog(rules.logRows(await request.text()));

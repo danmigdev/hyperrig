@@ -72,6 +72,7 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-options.js',       # HyperRig's own settings for every preset: the input's low-pass, a preset at the press
                  'product-clock.js',         # the processor's speed and the pedal's test of it, in the settings
                  'product-settings.css', 'product-settings.js',      # settings grouped without changing their actions
+                 'product-pi.js',            # a HyperRig on a Raspberry Pi as the port, in the desktop program
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
                  'patchstorage/patchstorage-logo.png',      # Patchstorage's logo, on its button
                  'factory/HyperRig-Factory.hyperrig.json']      # the presets to start with, after a first install
@@ -734,6 +735,8 @@ PRODUCT_PAGE += [
 # Organize settings after the product scripts have added their controls; asynchronous desktop sections are observed too.
 PRODUCT_PAGE += [
     ('<script src="product-globals.js"></script>', '<script src="product-globals.js"></script>\n<script src="product-settings.js"></script>'),
+    # the port that is a Raspberry Pi stands before everything that asks for a port
+    ('<script src="mini-ui.js"></script>', '<script src="product-pi.js"></script>\n<script src="mini-ui.js"></script>'),
     ('<link rel="stylesheet" href="product-profiles.css">', '<link rel="stylesheet" href="product-profiles.css">\n<link rel="stylesheet" href="product-settings.css">'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.

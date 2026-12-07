@@ -43,7 +43,7 @@ ELECTRON = {
         'url': 'https://github.com/electron/electron/releases/download/v45.4.1/electron-v45.4.1-win32-x64.zip',
         'sha256': '2ba6223afa9121f42831fefe92c434334907540165294fc56697449d12e7cfe9'}}
 PROGRAM = 'HyperRig'
-SOURCES = ['main.js', 'rules.js', 'store.js', 'tone3000.js', 'patchstorage.js']
+SOURCES = ['main.js', 'rules.js', 'store.js', 'tone3000.js', 'patchstorage.js', 'pi.js']
 INSTALLER = ROOT / 'app/installer'
 INSTALLER_FILES = {**{n: n for n in ('wire.js', 'flash.js', 'pedal.js', 'views.js', 'flow.js', 'webmidi.js', 'serial.js')},
                    **{n: 'page/' + n for n in ('index.html', 'app.css', 'app.js', 'fonts/big-shoulders-display.woff2', 'fonts/public-sans.woff2', 'fonts/LICENSES.md')}}

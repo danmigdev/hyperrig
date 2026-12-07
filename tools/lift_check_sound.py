@@ -55,10 +55,12 @@ WAIT, POST, POLL = 'L02040d34', 'L020403ee', 'L0203ea6e'  # the system's wait, i
 # semaphore's reset, the clock of the converter before and after, the two registrations of the callbacks, the interrupt's
 # registration, the start of the converter's link, the moving of the interrupts, the serial link's "is there a listener", the
 # hold and the pause of the sound (which wait for the sound task to answer: here it is always between two blocks when they
-# are asked), the system's "which task is this".
+# are asked), the system's "which task is this", and the taking and the giving back of a lock of the system (one thing runs
+# at a time here: a lock is always free).
 BY_HAND = ('L0203fdba', 'ram_callbacks_timer_start', 'phase3_p3_task_create', 'L02040804', 'hyperrig_mini_g_audio_pre_current_clock', 'hyperrig_mini_g_audio_post',
            'mode_and_settings_first_callbacks', 'mode_and_settings_second_callbacks', 'storage_platform_register', 'audio_link_start_link_start',
-           'flash_helpers_move_interrupts', 'phase3_p4_cdc_ready', 'dispatch_helpers_audio_hold', 'audio_pause_pause_audio', 'L02040850')
+           'flash_helpers_move_interrupts', 'phase3_p4_cdc_ready', 'dispatch_helpers_audio_hold', 'audio_pause_pause_audio', 'L02040850',
+           'L02040614', 'L0204074c')
 # Of what the checks' simulated pedal answers by hand (check_mini_panel.RECORDED, made for the checks of the switches and the
 # console), only these are the pedal's system or its hardware and stay answered here: the notification to the editor, the
 # interrupts' gate, Bluetooth, the time, the converter of the switches, the pins, the flash's read, the system's delay. The rest

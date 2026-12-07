@@ -47,6 +47,22 @@ def test_patchstorage_is_only_read():
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='no node')
+def test_pi():
+    # the link to a HyperRig on a Raspberry Pi, against a service of the test's own on this computer
+    done = subprocess.run(['node', 'app/desktop/test_pi.js'], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and 'pi.js: ok' in done.stdout, done.stderr
+
+
+def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
+    # the page has no network: it asks this process, which answers only when a switch named a Pi
+    assert 'const piPlace = pi.placeOf(app.commandLine.getSwitchValue("pi"))' in MAIN
+    assert 'if (!piPlace) return new Response("", { status: 404 });' in MAIN
+    page = (ROOT / 'app/mini/product-pi.js').read_text(encoding='utf-8')
+    assert 'fetch("pi/" + what' in page and 'WebSocket' not in page and 'http' not in page
+    assert "connect-src 'self'" in (ROOT / 'app/desktop/rules.js').read_text(encoding='utf-8')
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='no node')
 def test_store():
     done = subprocess.run(['node', 'app/desktop/test_store.js'], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0 and 'tests passed' in done.stdout, done.stderr
