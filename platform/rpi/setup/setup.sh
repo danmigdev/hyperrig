@@ -6,8 +6,15 @@
 #     sudo sh setup.sh base   the packages, the Pisound's overlay, the rights for real-time sound, the processor's governor
 #     sudo sh setup.sh rt     Raspberry Pi's real-time kernel, when the system has a package of it; the stock kernel stays installed
 #     sudo sh setup.sh stock  back to the stock kernel
+#     sudo sh setup.sh service FOLDER   HyperRig itself: the program hr_service and the pedal's memory base-image.bin of FOLDER go
+#                             to /opt/hyperrig, a key is made in /etc/hyperrig/key when there is none, what the pedal keeps goes
+#                             to /var/lib/hyperrig, and a service of the system starts it now and at every start of the Pi
+#     sudo sh setup.sh sound on|mute|off   whether the service uses the Pisound: its input through the pedal to its outputs, the
+#                             same with silent outputs (a trial that must not be heard), or not at all (as installed)
+#     sudo sh setup.sh key    the key, which an editor needs once to reach this Pi
+#     sudo sh setup.sh remove the service and the program are taken away; the key and what the pedal keeps stay
 #
-# After `base` or `rt` the Pi has to be restarted. Nothing here has been run on a Pi yet: each step says what it found and did.
+# After `base` or `rt` the Pi has to be restarted. Each step says what it found and did.
 set -eu
 
 CONFIG=/boot/firmware/config.txt
@@ -87,10 +94,89 @@ stock() {
     say "the stock kernel is chosen again: restart the Pi"
 }
 
+PROGRAM=/opt/hyperrig
+KEY=/etc/hyperrig/key
+OPTIONS=/etc/hyperrig/options
+KEPT=/var/lib/hyperrig
+UNIT=/etc/systemd/system/hyperrig.service
+
+service() {
+    need_root
+    from=${1:?the folder with hr_service and base-image.bin}
+    owner=${SUDO_USER:-$(id -un)}
+    [ -x "$from/hr_service" ] && [ -r "$from/base-image.bin" ] || { say "$from has no hr_service and base-image.bin"; exit 1; }
+    systemctl stop hyperrig.service 2>/dev/null || true
+    install -d -m 755 "$PROGRAM"
+    install -m 755 "$from/hr_service" "$PROGRAM/hr_service"
+    install -m 644 "$from/base-image.bin" "$PROGRAM/base-image.bin"
+    install -d -m 750 -o root -g "$owner" /etc/hyperrig
+    if [ ! -s "$KEY" ]; then
+        ( umask 027; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$KEY"; echo >> "$KEY" )
+        chown root:"$owner" "$KEY"
+        say "a key was made: $KEY"
+    fi
+    [ -e "$OPTIONS" ] || { : > "$OPTIONS"; chmod 644 "$OPTIONS"; }
+    install -d -m 750 -o "$owner" -g "$owner" "$KEPT"
+    cat > "$UNIT" <<EOF
+[Unit]
+Description=HyperRig: the pedal's sound and its console for an editor
+After=network.target sound.target
+
+[Service]
+User=$owner
+ExecStart=/bin/sh -c 'exec $PROGRAM/hr_service $PROGRAM/base-image.bin --key $KEY --flash $KEPT/flash.bin \$\$(cat $OPTIONS)'
+Restart=on-failure
+RestartSec=2
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$KEPT
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable --now hyperrig.service
+    say "HyperRig runs as the service hyperrig, for the user $owner, and starts with the Pi; an editor reaches it at port 5155 with the key (sudo sh setup.sh key)"
+}
+
+sound() {
+    need_root
+    case "${1:-}" in
+        on) echo "--card hw:pisound" > "$OPTIONS" ;;
+        mute) echo "--card hw:pisound --mute" > "$OPTIONS" ;;
+        off) : > "$OPTIONS" ;;
+        *) say "sound on, sound mute or sound off"; exit 2 ;;
+    esac
+    systemctl restart hyperrig.service
+    say "the service was started again: $(cat "$OPTIONS" | grep . || echo 'no sound card')"
+}
+
+key() {
+    need_root
+    [ -s "$KEY" ] || { say "no key yet: it is made when the service is installed"; exit 1; }
+    cat "$KEY"
+}
+
+remove() {
+    need_root
+    systemctl disable --now hyperrig.service 2>/dev/null || true
+    rm -f "$UNIT"
+    systemctl daemon-reload
+    rm -rf "$PROGRAM"
+    say "the service and the program are gone; the key ($KEY) and what the pedal keeps ($KEPT) stay"
+}
+
 case "${1:-}" in
     report) report ;;
     base) base ;;
     rt) rt ;;
     stock) stock ;;
-    *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    service) service "${2:-}" ;;
+    sound) sound "${2:-}" ;;
+    key) key ;;
+    remove) remove ;;
+    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

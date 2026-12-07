@@ -1,19 +1,25 @@
 /* A HyperRig on a Raspberry Pi as the editor's port, in the desktop program.
  *
- * The page has no network. The desktop program holds the connection to the Pi and gives the page four requests to its own
- * origin: pi/open, pi/write, pi/read and pi/close (pi/status says whether a Pi was named, and which). Here they are made into
- * what the editor's serial transport wants of a port: open, a stream to read, a stream to write, close. When a Pi was named,
- * that port is the one the page is given when it asks for the pedal's, and the editor goes on as with a pedal on a cable: the
- * same lines, the same answers. When none was named, or outside the desktop program, nothing changes. */
+ * The page has no network. The desktop program holds the connection to the Pi and gives the page requests to its own origin:
+ * pi/open, pi/write, pi/read and pi/close carry the pedal's lines; pi/status says which Pi is the port, if any; pi/choose takes a
+ * name and, where the Pi asks for it, its key, and keeps them when HyperRig answers there; pi/forget goes back to a pedal.
+ *
+ * Here the first four are made into what the editor's serial transport wants of a port: open, a stream to read, a stream to
+ * write, close. When a Pi is chosen, that port is the one the page is given when it asks for the pedal's, and the editor goes on
+ * as with a pedal on a cable: the same lines, the same answers. The choice is made in the box that asks to connect. When no Pi
+ * is chosen, or outside the desktop program, nothing changes. */
 (() => {
   if (typeof navigator === "undefined" || !navigator.serial || typeof fetch !== "function") return;
   const post = (what, body) => fetch("pi/" + what, { method: "POST", cache: "no-store", body });
-  let place = "";
-  const asked = post("status").then(r => (r.ok ? r.json() : {})).then(s => { place = typeof s.place === "string" ? s.place : ""; }).catch(() => {});
+  const is = { here: false, place: "", keyed: false, fixed: false };       // here: the desktop program answers; place: the Pi that is the port, or ""
+  const asked = post("status").then(r => (r.ok ? r.json() : null)).then(s => {
+    if (s) { is.here = true; is.place = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; }
+  }).catch(() => {});
+  const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
   const failure = async (r, text) => {
     let said = "";
     try { said = (await r.json()).error || ""; } catch (e) {}
-    const e = new Error(said ? said.charAt(0).toUpperCase() + said.slice(1) + "." : text);
+    const e = new Error(sentence(said) || text);
     e.name = "NetworkError";
     return e;
   };
@@ -47,8 +53,73 @@
     },
   };
   const own = { requestPort: navigator.serial.requestPort.bind(navigator.serial), getPorts: navigator.serial.getPorts.bind(navigator.serial) };
-  Object.defineProperty(navigator.serial, "requestPort", { configurable: true, value: async options => { await asked; return place ? port : own.requestPort(options); } });
-  Object.defineProperty(navigator.serial, "getPorts", { configurable: true, value: async () => { await asked; return place ? [port] : own.getPorts(); } });
+  Object.defineProperty(navigator.serial, "requestPort", { configurable: true, value: async options => { await asked; return is.place ? port : own.requestPort(options); } });
+  Object.defineProperty(navigator.serial, "getPorts", { configurable: true, value: async () => { await asked; return is.place ? [port] : own.getPorts(); } });
   /* For the page's own words: the name of the Pi that is the port, or "" when the port is a pedal's. */
-  globalThis.hrPiPlace = () => place;
+  globalThis.hrPiPlace = () => is.place;
+
+  /* The choice, in the box that asks to connect: which Pi, its key where it asks for one, and the way back to a pedal. */
+  const el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+  function show() {
+    const box = document.querySelector(".lockbox");
+    if (!box || !is.here) return;
+    let mine = document.getElementById("hrPi");
+    if (!mine) {
+      const field = "width:100%;box-sizing:border-box;margin:4px 0;padding:6px 8px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px;font:inherit";
+      mine = el("div", { id: "hrPi", className: "locksub" },
+        el("span", { id: "hrPiSay" }), " ",
+        el("button", { id: "hrPiGo", type: "button", className: "btn mini", onclick: () => { const f = document.getElementById("hrPiForm"); f.hidden = !f.hidden; if (!f.hidden) document.getElementById("hrPiName").focus(); } }),
+        el("div", { id: "hrPiForm", hidden: true },
+          el("input", { id: "hrPiName", type: "text", spellcheck: false, autocomplete: "off", placeholder: "hyperrig.local", title: "The name or the address of the Raspberry Pi on this network" }),
+          el("input", { id: "hrPiKey", type: "password", spellcheck: false, autocomplete: "off", placeholder: "Its key, when it asks for one", title: "The key that was made when HyperRig was installed on the Raspberry Pi: 64 digits and letters" }),
+          el("button", { id: "hrPiUse", type: "button", className: "btn", onclick: choose }, "Use this Raspberry Pi"), " ",
+          el("button", { id: "hrPiNo", type: "button", className: "btn", onclick: forget }, "Use a pedal"),
+          el("div", { id: "hrPiErr", role: "status" })));
+      for (const id of ["hrPiName", "hrPiKey"]) mine.querySelector("#" + id).style.cssText = field;
+      const demo = box.querySelector(".lockdemo");
+      if (demo) demo.before(mine); else box.append(mine);
+    }
+    mine.querySelector("#hrPiSay").textContent = is.place ? "The port is HyperRig on a Raspberry Pi: " + is.place + "." : "";
+    const go = mine.querySelector("#hrPiGo");
+    go.textContent = is.place ? "Change" : "Connect to a Raspberry Pi";
+    go.hidden = is.fixed;
+    mine.querySelector("#hrPiNo").hidden = !is.place;
+    if (is.place && !mine.querySelector("#hrPiName").value) mine.querySelector("#hrPiName").value = is.place;
+    words();
+  }
+  /* The box's own words speak of a pedal on a cable: with a Pi as the port they speak of the Pi. */
+  function words() {
+    const text = document.getElementById("lockTxt"), sub = document.getElementById("lockSub");
+    if (!text || !sub || !is.place) return;
+    if (text.textContent === "Pedal disconnected") text.textContent = "Raspberry Pi disconnected";
+    if (sub.textContent === "Plug it in over USB and click Connect.") sub.textContent = "HyperRig on " + is.place + ": click Connect.";
+  }
+  async function choose() {
+    const name = document.getElementById("hrPiName"), key = document.getElementById("hrPiKey"), err = document.getElementById("hrPiErr"), use = document.getElementById("hrPiUse");
+    use.disabled = true; err.textContent = "Looking for it…";
+    try {
+      const r = await post("choose", JSON.stringify({ place: name.value.trim() || "hyperrig.local", key: key.value.trim() }));
+      const said = await r.json().catch(() => ({}));
+      if (!r.ok) { err.textContent = sentence(said.error) || "The Raspberry Pi could not be reached."; return; }
+      is.place = said.place; is.keyed = !!said.keyed; key.value = ""; err.textContent = "";
+      document.getElementById("hrPiForm").hidden = true;
+      if (typeof setLock === "function") setLock();
+      show();
+      if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
+    } catch (e) { err.textContent = "The Raspberry Pi could not be reached."; } finally { use.disabled = false; }
+  }
+  async function forget() {
+    try { await post("forget"); } catch (e) {}
+    is.place = ""; is.keyed = false;
+    document.getElementById("hrPiForm").hidden = true;
+    if (typeof setLock === "function") setLock();
+    show();
+  }
+  const begin = async () => {
+    await asked;
+    if (!is.here) return;
+    if (typeof setLock === "function") { const first = setLock; setLock = function () { first.apply(this, arguments); words(); }; }   // eslint-disable-line no-global-assign
+    show();
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin); else begin();
 })();

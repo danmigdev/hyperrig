@@ -61,11 +61,17 @@ $(OUT)/obj/pedal-lifted.o: $(PEDAL)/lifted.c | $(OUT)/obj
 $(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o
 	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o -lm
 
-# hr_service: the pedal's console on a TCP port, for an editor on the network. With PEDAL=FOLDER, like hr_pedal.
+# hr_service: HyperRig on a Raspberry Pi as a program: the pedal's console on a TCP port for an editor, behind a key, and the
+# pedal's sound through a sound card when it is built with ALSA=1 (the ALSA library, libasound2-dev). With PEDAL=FOLDER, like hr_pedal.
 service: $(OUT)/hr_service
 
-$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h $(OUT)/obj/pedal-lifted.o
-	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c $(OUT)/obj/pedal-lifted.o -lm
+ifneq ($(ALSA),)
+SERVICE_CARD := -DHR_ALSA
+SERVICE_LIBRARIES := -lasound
+endif
+
+$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h $(OUT)/obj/pedal-lifted.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(SERVICE_LIBRARIES) -lm
 
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj

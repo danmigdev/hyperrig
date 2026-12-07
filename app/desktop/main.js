@@ -12,9 +12,11 @@
  * keeps the settings and the log there, and with --off-screen --tone3000=ADDRESS is a simulated TONE3000 and --patchstorage=ADDRESS
  * a simulated Patchstorage.
  *
- * --pi=NAME (or NAME:PORT) makes the editor's port a HyperRig on a Raspberry Pi of this network instead of a pedal on a cable:
- * this process holds the connection (pi.js), and the page, which has no network, sends and takes the pedal's lines through
- * requests to its own origin (pi/open, pi/write, pi/read, pi/close). Without the switch those requests answer that there is none. */
+ * The editor's port can be a HyperRig on a Raspberry Pi of this network instead of a pedal on a cable: this process holds the
+ * connection (pi.js), and the page, which has no network, sends and takes the pedal's lines through requests to its own origin
+ * (pi/open, pi/write, pi/read, pi/close). Which Pi is chosen in the editor (pi/choose, pi/forget) and kept; --pi=NAME (or
+ * NAME:PORT), with --pi-key=DIGITS, names one for this start and leaves no choice. With no Pi, those requests answer that there
+ * is none. */
 "use strict";
 const { app, BrowserWindow, Menu, dialog, protocol, safeStorage, screen, session, shell } = require("electron");
 const crypto = require("node:crypto");
@@ -87,19 +89,59 @@ function describe(device, pedal) {
   note("port", { pedal, keys: Object.keys(device || {}), instance: instance.split("\\").slice(0, 2).join("\\"), vendor: device && (device.vendorId ?? device.vendor_id) });
 }
 
-/* A HyperRig on a Raspberry Pi, when the switch names one. */
-const piPlace = pi.placeOf(app.commandLine.getSwitchValue("pi")), piLink = pi.link();
+/* A HyperRig on a Raspberry Pi as the editor's port: the one a switch names (--pi=NAME, with --pi-key=DIGITS when it wants its
+ * key), or the one that was chosen in the editor. A choice is kept in this user's folder of this computer, and its key only with
+ * the system's own protection: where that is not there, the key lasts until the program ends. */
+const piFixed = pi.placeOf(app.commandLine.getSwitchValue("pi")), piFixedKey = pi.keyOf(app.commandLine.getSwitchValue("pi-key")), piLink = pi.link();
+let piKept = null;                                      // { place: "name", key: Buffer or null }, read once
+function piChoice() {
+  if (piFixed) return { place: piFixed, key: piFixedKey, fixed: true };
+  if (piKept === null) {
+    piKept = false;
+    try {
+      const said = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "pi.json"), "utf8")), place = pi.placeOf(said.place);
+      let key = null;
+      try { if (said.key && safeStorage.isEncryptionAvailable()) key = pi.keyOf(safeStorage.decryptString(Buffer.from(String(said.key), "base64"))); } catch (e) { key = null; }
+      if (place) piKept = { place, key };
+    } catch (e) { piKept = false; }
+  }
+  return piKept ? { ...piKept, fixed: false } : null;
+}
+function piKeep(choice) {
+  const file = path.join(app.getPath("userData"), "pi.json");
+  piKept = choice || false;
+  try {
+    if (!choice) { fs.rmSync(file, { force: true }); return; }
+    const key = choice.key && safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(choice.key.toString("hex")).toString("base64") : "";
+    fs.writeFileSync(file, JSON.stringify({ place: pi.labelOf(choice.place), key }));
+  } catch (e) { /* until the program ends */ }
+}
 async function piAnswer(what, request) {
   if (request.method !== "POST") return new Response("", { status: 404 });
-  if (what === "status") return json({ place: pi.labelOf(piPlace) });
-  if (!piPlace) return new Response("", { status: 404 });
+  const chosen = piChoice(), done = () => new Response(null, { status: 204 });
+  if (what === "status") return json({ place: chosen ? pi.labelOf(chosen.place) : "", keyed: !!(chosen && chosen.key), fixed: !!(chosen && chosen.fixed) });
   try {
-    if (what === "open") { await piLink.open(piPlace); note("pi", { open: pi.labelOf(piPlace) }); return new Response(null, { status: 204 }); }
-    if (what === "write") { await piLink.write(Buffer.from(await request.arrayBuffer())); return new Response(null, { status: 204 }); }
+    if (what === "choose" && !piFixed) {
+      /* a name and, where the Pi asks for it, its key: taken only when HyperRig answers there and takes the key */
+      let said = {};
+      try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
+      const place = pi.placeOf(said.place), key = said.key ? pi.keyOf(said.key) : null;
+      if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
+      if (said.key && !key) return json({ error: "the key is 64 digits and the letters a to f" }, 400);
+      await piLink.open(place, key);
+      piLink.close();
+      piKeep({ place, key });
+      note("pi", { chosen: pi.labelOf(place), keyed: !!key });
+      return json({ place: pi.labelOf(place), keyed: !!key });
+    }
+    if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); note("pi", { chosen: "" }); return done(); }
+    if (!chosen) return new Response("", { status: 404 });
+    if (what === "open") { await piLink.open(chosen.place, chosen.key); note("pi", { open: pi.labelOf(chosen.place) }); return done(); }
+    if (what === "write") { await piLink.write(Buffer.from(await request.arrayBuffer())); return done(); }
     if (what === "read") return new Response(await piLink.read(), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
-    if (what === "close") { piLink.close(); return new Response(null, { status: 204 }); }
+    if (what === "close") { piLink.close(); return done(); }
   } catch (e) {
-    if (what === "open") note("pi", { failed: e instanceof pi.PiError ? e.message : "other" });
+    if (what === "open" || what === "choose") note("pi", { failed: e instanceof pi.PiError ? e.message : "other" });
     return json({ error: e instanceof pi.PiError ? e.message : "the link to the Raspberry Pi failed" }, 502);
   }
   return new Response("", { status: 404 });

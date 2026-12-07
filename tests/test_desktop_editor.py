@@ -55,8 +55,13 @@ def test_pi():
 
 def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     # the page has no network: it asks this process, which answers only when a switch named a Pi
-    assert 'const piPlace = pi.placeOf(app.commandLine.getSwitchValue("pi"))' in MAIN
-    assert 'if (!piPlace) return new Response("", { status: 404 });' in MAIN
+    assert 'const piFixed = pi.placeOf(app.commandLine.getSwitchValue("pi"))' in MAIN
+    assert 'if (!chosen) return new Response("", { status: 404 });' in MAIN
+    # a choice is taken only when HyperRig answers there and takes the key, and its key is kept only with the system's protection
+    choose = MAIN[MAIN.index('if (what === "choose" && !piFixed)'):MAIN.index('if (what === "forget" && !piFixed)')]
+    assert choose.index('await piLink.open(place, key);') < choose.index('piKeep({ place, key });')
+    keep = MAIN[MAIN.index('function piKeep(choice)'):MAIN.index('async function piAnswer')]
+    assert 'safeStorage.encryptString(choice.key.toString("hex"))' in keep and 'key: choice.key' not in keep
     page = (ROOT / 'app/mini/product-pi.js').read_text(encoding='utf-8')
     assert 'fetch("pi/" + what' in page and 'WebSocket' not in page and 'http' not in page
     assert "connect-src 'self'" in (ROOT / 'app/desktop/rules.js').read_text(encoding='utf-8')

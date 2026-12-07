@@ -626,6 +626,8 @@ async function hrUpdate() {
   location.href = "hyperrig://installer/index.html";
   setTimeout(() => { hrUpdating = false; buttons(false); }, 5000);
 }
+/* The port is a HyperRig on a Raspberry Pi (product-pi.js, in the desktop program), not a pedal. */
+const hrOnPi = () => typeof hrPiPlace === "function" && !!hrPiPlace();
 function hrOtherBar() {
   let bar = document.getElementById("hrOther");
   if (!hrOther.kind) { if (bar) bar.remove(); return; }
@@ -635,10 +637,11 @@ function hrOtherBar() {
     if (top) top.after(bar); else document.body.prepend(bar);
   }
   const text = document.createElement("span");
-  text.textContent = hrOther.kind === "newer" ? "Your pedal has a newer HyperRig than this program. You can look, but not change anything."
+  text.textContent = hrOnPi() ? "This Raspberry Pi has another HyperRig than this program. You can look, but not change anything."
+    : hrOther.kind === "newer" ? "Your pedal has a newer HyperRig than this program. You can look, but not change anything."
     : "Your pedal needs an update. Until then you can look, but not change anything.";
   bar.replaceChildren(text);
-  if (hrOther.kind === "older" && hrOther.installer) {
+  if (hrOther.kind === "older" && hrOther.installer && !hrOnPi()) {
     const go = document.createElement("button");
     go.type = "button"; go.className = "btn mini"; go.textContent = "Update now"; go.onclick = hrUpdate;
     bar.append(go);
@@ -648,6 +651,10 @@ async function hrOtherBuild(b, mine) {
   hrOther.kind = !b ? null : b.known && mine && hrVersions(b.version, mine.version) === 1 ? "newer" : "older";
   hrOtherBar();
   if (!hrOther.kind) return;
+  if (hrOnPi()) {                                        // the update that this program carries is a pedal's: it is not offered to a Pi
+    await uiAlert({ title: "This Raspberry Pi has another HyperRig", body: "Its HyperRig and this program's are not the same version. Put this program's HyperRig on the Raspberry Pi to change your presets there. Here you can only look at them." });
+    return;
+  }
   if (hrOther.kind === "newer") {
     await uiAlert({ title: "Your pedal is ahead of this program", body: "It has a newer HyperRig. Open the newest HyperRig program to change your presets. Here you can only look at them." });
     return;
