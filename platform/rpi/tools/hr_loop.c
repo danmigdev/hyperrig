@@ -224,13 +224,17 @@ int main(int argc, char **argv)
     snd_pcm_drop(out);
     if (measure) {
         if (!done)
-            return printf("no click came back\n"), 1;
+            return printf("no click came back: %ld blocks went through, the card began again %ld times\n", blocks, dry), 1;
         printf("round trip, frames:");
         for (k = 0; k < (int)done; ++k)
             printf(" %ld", found[k]);
         qsort(found, done, sizeof *found, compare);
-        printf("\nthe middle one: %ld frames, %.2f ms at %d Hz with blocks of %u frames; the least %ld, the most %ld; the card began again %ld times\n",
-               found[done / 2], (double)found[done / 2] * 1000.0 / RATE, RATE, frames, found[0], found[done - 1], dry);
+        /* A click is counted from the frame it is written as to the frame it is read as: that is the card's converters and the
+         * cable. A sound that goes through the loop also waits in the two blocks that the output holds. */
+        printf("\nthe card and the cable: %ld frames, %.2f ms (the least %ld, the most %ld). With the two blocks of %u frames that the loop holds: "
+               "%ld frames, %.2f ms from the input to the output at %d Hz. The card began again %ld times.\n",
+               found[done / 2], (double)found[done / 2] * 1000.0 / RATE, found[0], found[done - 1], frames,
+               found[done / 2] + 2 * (long)frames, (double)(found[done / 2] + 2 * (long)frames) * 1000.0 / RATE, RATE, dry);
     } else
         printf("%ld blocks of %u frames in %.1f s: a block took %.1f microseconds to make on average, %.1f at most, of the %.0f it lasts; "
                "the card began again %ld times\n", blocks, frames, (now_us() - began) / 1e6, blocks ? sum / (double)blocks : 0.0, most, (double)frames * 1e6 / RATE, dry);
