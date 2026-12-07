@@ -1,0 +1,424 @@
+"""Whole functions of the pedal's application as C, from a built firmware's program.
+
+    python -B tools/lift_listing.py BUILD/link/app.elf OUT_FOLDER FUNCTION [FUNCTION ...] [--no-callees]
+
+Writes OUT_FOLDER/lifted.c (one C function `void f_NAME(struct hr_cpu *c)` for each function asked for and, unless --no-callees,
+for everything they call by name), lifted.h, and image.bin (the program's bytes at their addresses, for the pedal's memory).
+The functions that are called but not translated are listed as `missing`.
+
+How a function is read: from its first instruction along its branches, never by sweeping, as tables and numbers lie between
+instructions. What each instruction is in C comes from tools/lift_rules.py, whose rules tools/lift_check_rules.py proves against
+upstream's models; what is the translator's own is here: labels, the pair of two instructions that are issued together, if
+blocks, repeat loops, table branches, calls and returns. It follows upstream's simulator (upstream/pi32v2-isa/tools/llvm/sim.py)
+and tools/mini_sim.py step for step.
+
+Registers are local variables of a C function. They are written to the shared `struct hr_cpu` before a call and at a return,
+and read from it after a call: the application was compiled with every function knowing which registers its callees leave
+alone, so every register is part of every call. The carry is given by additions and subtractions only; a function in which a
+form that takes the carry could meet one from anything else is refused. HyperRig code; the C it writes is the application's."""
+from __future__ import annotations
+
+import argparse
+import re
+import struct
+import sys
+from pathlib import Path
+
+from elftools.elf.elffile import ELFFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+for path in ('upstream/pi32v2-isa/tools/hwtest', 'upstream/pi32v2-isa'):
+    sys.path.insert(0, str(ROOT / path))
+import check  # noqa: E402
+import lift_rules as rules  # noqa: E402
+from pi32v2isa import asm, objdump, table  # noqa: E402
+
+CARRY_GIVERS = ('add', 'sub', 'rsub', 'addc', 'subc')          # the families whose rule gives the carry
+CARRY_TAKERS = ('addc', 'subc')
+try:                                                     # the entries whose model was seen to change the carry (tools/lift_census.py)
+    import json as _json
+    WRITES_CARRY = {i for i, e in _json.loads((ROOT / 'build/base-census.json').read_text(encoding='utf-8'))['entries'].items()
+                    if (e.get('flag_bits_seen_written') or 0) & 2 and i.split('.')[0] not in CARRY_GIVERS}
+except OSError:
+    WRITES_CARRY = set()
+OUT = 'c->r[0] = r0; c->r[1] = r1; c->r[2] = r2; c->r[3] = r3; c->r[4] = r4; c->r[5] = r5; c->r[6] = r6; c->r[7] = r7; c->r[8] = r8; c->r[9] = r9; ' \
+      'c->r[10] = r10; c->r[11] = r11; c->r[12] = r12; c->r[13] = r13; c->r[14] = r14; c->r[15] = r15; c->sp = sp; c->fc = fc; c->fz = fz; c->rets = rets;'
+IN = 'r0 = c->r[0]; r1 = c->r[1]; r2 = c->r[2]; r3 = c->r[3]; r4 = c->r[4]; r5 = c->r[5]; r6 = c->r[6]; r7 = c->r[7]; r8 = c->r[8]; r9 = c->r[9]; ' \
+     'r10 = c->r[10]; r11 = c->r[11]; r12 = c->r[12]; r13 = c->r[13]; r14 = c->r[14]; r15 = c->r[15]; sp = c->sp; fc = c->fc; fz = c->fz; rets = c->rets;'
+
+
+class Refused(Exception):
+    pass
+
+
+class Program:
+    def __init__(self, path):
+        with open(path, 'rb') as f:
+            elf = ELFFile(f)
+            self.sections = [(s['sh_addr'], s.data()) for s in elf.iter_sections() if s['sh_type'] == 'SHT_PROGBITS' and s['sh_addr'] and s['sh_size']]
+            symbols = [(s['st_value'], s.name, s['st_info']['type']) for s in elf.get_section_by_name('.symtab').iter_symbols() if s.name and s['st_value']]
+        self.functions = {name: address for address, name, kind in symbols if kind == 'STT_FUNC'}
+        self.named = {}
+        for address, name, kind in sorted(symbols, key=lambda x: (x[2] != 'STT_FUNC', x[1])):
+            self.named.setdefault(address, name)
+        self.starts = sorted(set(self.functions.values()))
+        self.tab = table.load()
+        self.decoder = objdump.Decoder(self.tab)
+
+    def bytes_at(self, address, size):
+        for base, data in self.sections:
+            if base <= address and address + size <= base + len(data):
+                return data[address - base:address - base + size]
+        return None
+
+    def end_of(self, start):
+        """The first address that is another function's, or the section's end."""
+        later = [a for a in self.starts if a > start]
+        for base, data in self.sections:
+            if base <= start < base + len(data):
+                return min(later[0] if later else 1 << 32, base + len(data))
+        raise Refused(f'{start:#x} is in no section')
+
+    def decode(self, address):
+        data = self.bytes_at(address, 2)
+        if data is None:
+            raise Refused(f'{address:#x}: no bytes')
+        word = data[0] | data[1] << 8
+        size = self.decoder.length_of(word)
+        got = self.decoder.decode(self.bytes_at(address, size), 0)
+        if got is None:
+            raise Refused(f'{address:#x}: no instruction decodes here')
+        insn, raw, size, text = got
+        return insn, raw, size, text.strip()
+
+
+def c_name(name):
+    return 'f_' + re.sub(r'\W', '_', name)
+
+
+class Function:
+    """One function, read along its branches."""
+
+    def __init__(self, program, name, start):
+        self.p, self.name, self.start, self.end = program, name, start, program.end_of(start)
+        self.items, self.labels, self.calls, self.tail = {}, set(), set(), set()
+        todo = [start]
+        while todo:
+            at = todo.pop()
+            while at is not None and at not in self.items:
+                if not self.start <= at < self.end:
+                    raise Refused(f'{name}: runs out of itself at {at:#x}')
+                item = self.item(at)
+                self.items[at] = item
+                at = None
+                for target in item['to']:
+                    if target is not None:
+                        todo.append(target)
+
+    def one(self, at):
+        """One instruction, or a pair: (what, after, texts). what: the rule of the single one, or ('pair', first, second)."""
+        insn, raw, size, text = self.p.decode(at)
+        op = check.operands(insn, raw)
+        if insn.id.endswith('.p'):
+            base = self.p.tab.by_id(insn.id[:-2])
+            first = rules.rule(base.id, text)
+            if first[0] not in ('set', 'set64'):
+                raise Refused(f'{self.name}: {at:#x}: the first of a pair is `{text}`')
+            what, after, texts, ops = self.one(at + size)
+            if what[0] == 'pair':
+                raise Refused(f'{self.name}: {at:#x}: a pair in a pair')
+            return ('pair', first, what, insn.id), after, [text + '  #'] + texts, ops
+        return rules.rule(insn.id, text) + (insn.id,), at + size, [text], (insn, op, at, size)
+
+    def item(self, at):
+        """An instruction (or a pair, a whole if block, a whole repeat loop) with where it goes on: `to`, the first of which is
+        the address that follows when it does not jump (None when nothing follows)."""
+        what, after, texts, (insn, op, where, size) = self.one(at)
+        kind = what[2] if what[0] == 'pair' else what
+        item = {'at': at, 'what': what, 'texts': texts, 'after': after, 'to': [after]}
+        k = kind[0]
+        if k == 'branch':
+            target = where + size + op[asm.branch_field(insn)]
+            item['target'] = target
+            if not self.start <= target < self.end:
+                if kind[1] is not None:
+                    raise Refused(f'{self.name}: {at:#x}: a conditional jump out of the function')
+                self.tail.add(target)
+                item['to'] = []
+            else:
+                self.labels.add(target)
+                item['to'] = [after, target] if kind[1] is not None else [target]
+        elif k == 'call':
+            target = where + size + op[asm.branch_field(insn)]
+            item['target'] = target
+            self.calls.add(target)
+        elif k in ('return', 'rts', 'gotor'):
+            item['to'] = []
+        elif k == 'if':
+            parts, cursor = [], after
+            for count in (op['t'], op['e']):
+                part = []
+                for _ in range(count):
+                    inner = self.item(cursor)
+                    if inner['what'][0] in ('if', 'rep', 'table') or (inner['what'][0] == 'pair' and inner['what'][2][0] in ('if', 'rep', 'table')):
+                        raise Refused(f'{self.name}: {cursor:#x}: a block in a block')
+                    part.append(inner)
+                    cursor = inner['after']
+                parts.append(part)
+            item['then'], item['else'], item['after'] = parts[0], parts[1], cursor
+            leaves = [t for part in parts for inner in part for t in inner['to'][1:]]
+            last = [part[-1] for part in parts if part]
+            item['to'] = ([cursor] if not last or any(x['to'] and x['to'][0] == x['after'] for x in last) or not parts[1] else []) + leaves
+            if cursor not in item['to']:
+                item['to'].insert(0, cursor) if any(not part or (part[-1]['to'] and part[-1]['to'][0] == part[-1]['after']) for part in parts) else None
+        elif k == 'rep':
+            length = op['b'] if insn.id == 'rep.i' else op['n']
+            body, cursor = [], after
+            while cursor < after + length:
+                inner = self.item(cursor)
+                if inner['what'][0] not in ('set', 'set64', 'do', 'nothing', 'pair'):
+                    raise Refused(f'{self.name}: {cursor:#x}: `{inner["texts"][0]}` in a repeat loop')
+                body.append(inner)
+                cursor = inner['after']
+            if cursor != after + length:
+                raise Refused(f'{self.name}: {at:#x}: the repeat loop does not end with an instruction')
+            item['body'], item['after'], item['to'] = body, cursor, [cursor]
+        elif k == 'table':
+            width, end = kind[2], where + size
+            targets, n, least = [], 0, None
+            while least is None or end + n * width < least:
+                entry = int.from_bytes(self.p.bytes_at(end + n * width, width), 'little')
+                target = end + 2 * entry
+                if not self.start <= target < self.end:
+                    break
+                targets.append(target)
+                least = target if least is None else min(least, target)
+                n += 1
+            if not targets:
+                raise Refused(f'{self.name}: {at:#x}: a table branch without a table')
+            item['targets'] = targets
+            self.labels.update(targets)
+            item['to'] = [None] + targets
+        if at != self.start and False:
+            pass
+        return item
+
+    # --- writing the C ---
+    def statement(self, what):
+        """C of a rule that falls through."""
+        k = what[0]
+        if k == 'set':
+            pairs, carry = what[1], what[2]
+            if len(pairs) == 1 and carry is None:
+                return f'{pairs[0][0]} = {pairs[0][1]};'
+            lines = [f'uint32_t t{n} = {expr};' for n, (_, expr) in enumerate(pairs)]
+            lines += [f'fc = {carry};'] if carry is not None else []
+            lines += [f'{name} = t{n};' for n, (name, _) in enumerate(pairs)]
+            return '{ ' + ' '.join(lines) + ' }'
+        if k == 'set64':
+            return f'{{ uint64_t t = {what[3]}; {what[1]} = (uint32_t)(t >> 32); {what[2]} = (uint32_t)t; }}'
+        if k == 'do':
+            return what[1]
+        if k == 'nothing':
+            return ';'
+        if k == 'system':
+            return f'{OUT} hr_system(c, "{what[1]}"); {IN}'
+        raise Refused(f'{self.name}: no statement for {what}')
+
+    def control(self, item, what, lines, pad):
+        """C of what ends or leaves: after anything a pair has done first."""
+        k = what[0]
+        if k == 'branch':
+            target = item['target']
+            jump = f'goto L_{target:x};' if target in self.labels else f'{{ {OUT} {c_name(self.p.named.get(target, f"{target:#x}"))}(c); return; }}'
+            lines.append(f'{pad}{"if (" + what[1] + ") " if what[1] is not None else ""}{jump}')
+        elif k == 'call':
+            target = item['target']
+            lines.append(f'{pad}{OUT} c->rets = {item["after"]:#x}u; {c_name(self.p.named.get(target, f"{target:#x}"))}(c); {IN}')
+        elif k == 'callr':
+            lines.append(f'{pad}{OUT} c->rets = {item["after"]:#x}u; hr_call(c, {what[1]}); {IN}')
+        elif k == 'gotor':
+            lines.append(f'{pad}{OUT} hr_call(c, {what[1]}); return;')
+        elif k == 'return':
+            lines.append(f'{pad}{what[1]} {OUT} return;')
+        elif k == 'rts':
+            lines.append(f'{pad}{OUT} return;')
+        elif k == 'table':
+            cases = ' '.join(f'case {n * (2 if what[2] == 2 else 1)}u: goto L_{t:x};' for n, t in enumerate(item['targets']))
+            lines.append(f'{pad}switch ({what[1]}) {{ {cases} default: hr_fault(c, "{self.name}: a table branch beyond its table"); return; }}')
+        else:
+            raise Refused(f'{self.name}: no control for {what}')
+
+    def write(self, item, lines, pad='    '):
+        what = item['what']
+        lines.append(f'{pad}/* {item["at"]:x}: {" | ".join(item["texts"])} */')
+        k = what[0]
+        if k == 'pair':
+            first, second = what[1], what[2]
+            temps = [f'uint32_t p{n} = {expr};' for n, (_, expr) in enumerate(first[1])] if first[0] == 'set' else [f'uint64_t p = {first[3]};']
+            carry = [f'uint32_t pc_ = {first[2]};'] if first[0] == 'set' and first[2] is not None else []
+            done = [f'{name} = p{n};' for n, (name, _) in enumerate(first[1])] if first[0] == 'set' else [f'{first[1]} = (uint32_t)(p >> 32); {first[2]} = (uint32_t)p;']
+            done += ['fc = pc_;'] if carry else []
+            lines.append(f'{pad}{{ {" ".join(temps + carry)}')
+            if second[0] in ('set', 'set64', 'do', 'nothing', 'system'):
+                lines.append(f'{pad}  {self.statement(second)} {" ".join(done)} }}')
+            elif second[0] == 'branch' and second[1] is not None:
+                lines.append(f'{pad}  int taken_ = {second[1]}; {" ".join(done)}')
+                self.control(item, ('branch', 'taken_'), lines, pad + '  ')
+                lines.append(f'{pad}}}')
+            elif second[0] == 'return':
+                lines.append(f'{pad}  {second[1]} {" ".join(done)} {OUT} return; }}')
+            else:
+                lines.append(f'{pad}  {" ".join(done)}')
+                self.control(item, second, lines, pad + '  ')
+                lines.append(f'{pad}}}')
+        elif k == 'if':
+            lines.append(f'{pad}if ({what[1]}) {{')
+            for inner in item['then']:
+                self.write(inner, lines, pad + '    ')
+            if item['else']:
+                lines.append(f'{pad}}} else {{')
+                for inner in item['else']:
+                    self.write(inner, lines, pad + '    ')
+            lines.append(f'{pad}}}')
+        elif k == 'rep':
+            lines.append(f'{pad}for (uint32_t n_ = {what[1]}; n_; --n_) {{')
+            for inner in item['body']:
+                self.write(inner, lines, pad + '    ')
+            lines.append(f'{pad}}}' + (f' {what[2]} = 0u;' if what[2] else ''))
+        elif k in ('set', 'set64', 'do', 'nothing', 'system'):
+            lines.append(f'{pad}{self.statement(what)}')
+        else:
+            self.control(item, what, lines, pad)
+
+    def carry_is_sound(self):
+        """Every form that takes the carry is reached, along the straight way, by a carry that an addition or a subtraction gave:
+        nothing that writes the carry otherwise (the census has which entries do) and no label, call or block stands between."""
+        sound = False
+        for at in sorted(self.items):
+            item = self.items[at]
+            what = item['what']
+            if at in self.labels:
+                sound = False
+            ids = [what[-1]] if what[0] != 'pair' else [what[3][:-2], what[2][-1]]
+            if what[0] == 'pair' and what[2][-1].split('.')[0] in CARRY_TAKERS:
+                ids = [what[2][-1], what[3][:-2]]                 # the second of a pair reads what was before the first
+            for ident in ids:
+                family = ident.split('.')[0]
+                if family in CARRY_TAKERS and not sound:
+                    return f'{at:#x}: `{item["texts"][-1]}` takes a carry that no addition or subtraction gave on the way to it'
+                if family in CARRY_GIVERS:
+                    sound = True
+                elif ident in WRITES_CARRY or family == 'testset':
+                    sound = False
+            if what[0] in ('if', 'rep', 'table', 'call', 'callr', 'gotor', 'return', 'rts') or (what[0] == 'pair' and what[2][0] in ('call', 'callr')):
+                sound = False
+        return None
+
+    def c(self):
+        fault = self.carry_is_sound()
+        if fault:
+            raise Refused(f'{self.name}: {fault}')
+        lines = [f'void {c_name(self.name)}(struct hr_cpu *c)', '{',
+                 '    uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, sp, fc, fz, rets;', f'    {IN}']
+        covered = set()
+
+        def cover(item):
+            covered.add(item['at'])
+            for part in ('then', 'else', 'body'):
+                for inner in item.get(part, ()):
+                    cover(inner)
+
+        previous = None
+        for at in sorted(self.items):
+            if at in covered:
+                continue
+            item = self.items[at]
+            if previous is not None and previous['to'] and previous['to'][0] is not None and previous['to'][0] != at and previous['what'][0] not in ('table',):
+                if previous['to'][0] == previous['after']:
+                    lines.append(f'    goto L_{previous["after"]:x};')
+                    self.labels.add(previous['after'])
+            if at in self.labels:
+                lines.append(f'L_{at:x}: ;')
+            self.write(item, lines)
+            cover(item)
+            previous = item
+        missing = [f'{t:#x}' for t in self.labels if t not in self.items]
+        if missing:
+            raise Refused(f'{self.name}: a jump into the middle of a block or a pair: {missing}')
+        lines.append(f'    hr_fault(c, "{self.name}: fell off its end");')
+        lines.append('}')
+        return '\n'.join(lines)
+
+
+HEADER = '''/* Written by tools/lift_listing.py from {source}: do not edit. The application's code in another form: its licence and notice
+ * are the application's (third_party/ultrarig/LICENSE.md, NOTICE.md). */
+#ifndef HYPERRIG_LIFTED_H
+#define HYPERRIG_LIFTED_H
+#include <stdint.h>
+struct hr_cpu {{ uint32_t r[16], sp, fc, fz, rets; }};
+void hr_call(struct hr_cpu *c, uint32_t address);          /* a call through a register: by the table below, or the harness's own */
+void hr_fault(struct hr_cpu *c, const char *why);
+void hr_system(struct hr_cpu *c, const char *what);         /* the processor's own instructions */
+{declarations}
+struct hr_function {{ uint32_t address; void (*function)(struct hr_cpu *); const char *name; }};
+extern const struct hr_function hr_functions[];
+extern const unsigned hr_function_count;
+#endif
+'''
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('elf', type=Path)
+    parser.add_argument('out', type=Path)
+    parser.add_argument('functions', nargs='+')
+    parser.add_argument('--no-callees', action='store_true')
+    args = parser.parse_args(argv)
+    program = Program(args.elf)
+    todo, done, refused, missing = [], {}, {}, set()
+    for name in args.functions:
+        if name not in program.functions:
+            raise SystemExit(f'{name} is no function of {args.elf}')
+        todo.append(program.functions[name])
+    while todo:
+        start = todo.pop()
+        if start in done or start in refused:
+            continue
+        name = program.named.get(start, f'{start:#x}')
+        try:
+            function = Function(program, name, start)
+            done[start] = (function, function.c())
+        except (Refused, rules.NoRule) as error:
+            refused[start] = f'{name}: {error}'
+            continue
+        for target in sorted(function.calls | function.tail):
+            if target in program.starts or program.bytes_at(target, 2) is not None:
+                if args.no_callees:
+                    missing.add(target)
+                else:
+                    todo.append(target)
+    wanted = sorted(set(done) | set(refused) | missing)
+    names = {a: c_name(program.named.get(a, f'{a:#x}')) for a in wanted}
+    args.out.mkdir(parents=True, exist_ok=True)
+    declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
+    (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))
+    body = ['/* Written by tools/lift_listing.py: do not edit. */', '#include "hr_lift.h"', '#include "lifted.h"', '']
+    body += [code + '\n' for _, (_, code) in sorted(done.items())]
+    for a in sorted(set(refused) | missing):
+        body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_fault(c, "{names[a]} is not translated"); }}')
+    body.append('const struct hr_function hr_functions[] = {')
+    body += [f'    {{ {a:#x}u, {names[a]}, "{program.named.get(a, hex(a))}" }},' for a in wanted]
+    body += ['};', 'const unsigned hr_function_count = sizeof hr_functions / sizeof *hr_functions;', '']
+    (args.out / 'lifted.c').write_bytes('\n'.join(body).encode('utf-8'))
+    image = b''.join(struct.pack('<II', base, len(data)) + data for base, data in program.sections)
+    (args.out / 'image.bin').write_bytes(image)
+    print(f'{len(done)} functions translated, {sum(len(f.items) for f, _ in done.values())} instructions read; refused {len(refused)}; called but left out {len(missing)}')
+    for why in list(refused.values())[:20]:
+        print('  refused:', why[:300])
+    return 0 if not refused else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
