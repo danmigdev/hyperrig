@@ -163,6 +163,12 @@ frames, and a response at 44.1 and 96 kHz within 0.3 dB of itself at 100 Hz, 1 k
 their formula at three frequencies each; the limiter's ceiling on loud tones and on a burst after silence, its millisecond, and
 that quiet sound comes back as it was; presets with faults.
 
+The pedal's program (`hrpedal.c` with the translated C, which is not in Git) has checks of its own, run by hand with a built
+application: `tools/lift_check_sound.py` and `tools/lift_check_console.py` compare the translated C with a simulator of the
+pedal's processor, step for step; `tools/lift_check_tone.py` asks what those cannot: whether sound passes. It puts a tone
+through `hr_pedal` in the pass-through mode, in the playing mode and started as a pedal that is switched on, and wants it out
+again, with the amp, a few milliseconds later; the same run does the capture's layers both ways (`hrfast.c`).
+
 All of that is a run on a PC with x86-64 Linux: not a test on a Raspberry Pi, and not an audio test.
 
 ## On a Raspberry Pi
