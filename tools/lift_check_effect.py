@@ -30,7 +30,7 @@ import lift_listing  # noqa: E402
 from elftools.elf.elffile import ELFFile  # noqa: E402
 
 M = 0xFFFFFFFF
-RAM, SPAN = (0x01C00000, 0x01C80000), (0x01C00000, 0x02100000)
+RAM, SPAN = (0x01C00000, 0x02000000), (0x01C00000, 0x02100000)
 ALLOCATOR, HEAP, SAMPLES, BLOCK = 0x01C60000, 0x01C64000, 0x01C70000, 128
 ENTRIES = ('effect_setup_create', 'effect_processing_dispatch')
 BY_HAND = {'console_helpers_now_ms': 10_000}               # services the simulated pedal answers with more than a fixed number
@@ -47,15 +47,41 @@ def signal(blocks, seed=7):
     return out
 
 
+class Traced(functions.CPU):
+    """The simulator, saying every call as the translated C built with --trace says it."""
+    lines, calls, starts, watch = None, None, frozenset(), (0, 0)
+
+    def returns(self):
+        while self.calls and self.pc == self.calls[-1][1] and self.sp == self.calls[-1][2]:
+            self.lines.append(f'< {self.calls.pop()[0]:x} {self.R[0]:x} {self.R[1]:x}')
+
+    def step(self):
+        if self.lines is None:
+            return super().step()
+        self.returns()
+        if self.watch[0] <= self.pc < self.watch[1]:
+            self.lines.append(f'@ {self.pc:x} ' + ' '.join(f'{v:x}' for v in self.R) + f' {self.sp:x}')
+        insn, raw, size = self.decode(self.pc)
+        second = self.decode(self.pc + size) if insn.id.endswith('.p') else None
+        called = (second[0] if second else insn).id.startswith('call')
+        back, sp = self.pc + size + (second[2] if second else 0), self.sp
+        super().step()
+        if called:
+            self.calls.append((self.pc, back, self.sp))
+            self.lines.append(f'> {self.pc:x} {self.R[0]:x} {self.R[1]:x} {self.R[2]:x} {self.R[3]:x}')
+        self.returns()
+
+
 def pedal(build):
     """The simulated pedal of the checks on this build, with the allocator that the effect block's check gives it."""
+    harness.RECORDED.pop('the_allocator', None)          # of the pedal before this one: it is no symbol that a build has
     manifest, app, where = harness.load(build)
     with (build / 'link/app.elf').open('rb') as elf:
         for symbol in ELFFile(elf).get_section_by_name('.symtab').iter_symbols():
             where.setdefault(symbol.name, symbol['st_value'])
     where['the_allocator'] = ALLOCATOR
     harness.RECORDED['the_allocator'] = HEAP
-    harness.sim.CPU = functions.CPU                      # the simulator without the hardware test's word under the stack
+    harness.sim.CPU = Traced                             # the simulator without the hardware test's word under the stack, and with its trace
     panel = harness.Panel(app, manifest['application_layout'], where)
     panel.cpu.mem.write(where['L01c32db0'] + 52, struct.pack('<I', ALLOCATOR))
     panel.cpu.mem.write(where['L01c32db0'] + 48, struct.pack('<I', 400_000))     # the ticks of a block: there is room for any effect
@@ -78,11 +104,13 @@ def main(argv=None):
     parser.add_argument('out', type=Path)
     parser.add_argument('types', nargs='+', type=int)
     parser.add_argument('--blocks', type=int, default=40)
+    parser.add_argument('--trace', action='store_true', help='every call of both sides, and the first where they part')
+    parser.add_argument('--watch', help='with --trace: a function compared instruction by instruction')
     args = parser.parse_args(argv)
     elf = args.build / 'link/app.elf'
     program = lift_listing.Program(elf)
     stubs = [f'{name}={BY_HAND.get(name, answer or 0)}' for name, answer in harness.RECORDED.items() if name in program.functions]
-    argv_lift = [str(elf), str(args.out), *ENTRIES, '--stub-address', f'{ALLOCATOR:#x}={HEAP:#x}'] + [x for s in stubs for x in ('--stub', s)]
+    argv_lift = [str(elf), str(args.out), *ENTRIES, '--stub-address', f'{ALLOCATOR:#x}={HEAP:#x}'] + [x for s in stubs for x in ('--stub', s)] + (['--trace'] if args.trace else []) + (['--watch', args.watch] if args.watch else [])
     lift_listing.main(argv_lift)
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
     shutil.copy(ROOT / 'tools/lift/hr_script.c', args.out / 'hr_script.c')
@@ -101,6 +129,10 @@ def main(argv=None):
         image = b''.join(struct.pack('<II', page << 12, 4096) + bytes(data) for page, data in sorted(cpu.mem.pages.items()) if SPAN[0] <= page << 12 < SPAN[1])
         (args.out / f'image-{kind}.bin').write_bytes(image)
         script, wanted = [f'call {where["effect_setup_create"]:x} 3 0 63 {kind:x}'], []
+        if args.trace:
+            cpu.lines, cpu.calls = [f'> {where["effect_setup_create"]:x} 0 63 {kind:x} {cpu.R[3]:x}'], []
+            if args.watch:
+                cpu.watch = (program.functions[args.watch], program.end_of(program.functions[args.watch]))
         try:
             slot = panel.run('effect_setup_create', [0, 99, kind], limit=4_000_000)
         except RuntimeError as error:
@@ -116,6 +148,10 @@ def main(argv=None):
             block = sound[k * BLOCK:(k + 1) * BLOCK]
             cpu.mem.write(SAMPLES, struct.pack(f'<{BLOCK}i', *block))
             before = cpu.steps
+            if args.trace:
+                cpu.returns()
+                cpu.lines.append(f'< {where["effect_setup_create" if not k else "effect_processing_dispatch"]:x} {cpu.R[0]:x} {cpu.R[1]:x}')
+                cpu.lines.append(f'> {where["effect_processing_dispatch"]:x} {obj:x} {SAMPLES:x} {BLOCK:x} {cpu.R[3]:x}')
             panel.run('effect_processing_dispatch', [obj, SAMPLES, BLOCK], limit=8_000_000)
             steps.append(cpu.steps - before)
             wanted.append(list(struct.unpack(f'<{BLOCK}I', cpu.mem.read(SAMPLES, 4 * BLOCK))))
@@ -124,7 +160,40 @@ def main(argv=None):
             script.append(f'dump {SAMPLES:x} {BLOCK:x}')
         script.append('ram')
         (args.out / f'script-{kind}.txt').write_bytes(('\n'.join(script) + '\n').encode('ascii'))
-        ran = functions.shell(f'cd {here} && ./hr_script image-{kind}.bin script-{kind}.txt > answers-{kind}.txt; echo ran $?')
+        ran = functions.shell(f'cd {here} && ./hr_script image-{kind}.bin script-{kind}.txt {"trace-" + str(kind) + ".txt" if args.trace else ""} > answers-{kind}.txt; echo ran $?')
+        if args.trace:
+            names = {a: n for n, a in program.functions.items()}
+            mine = (args.out / f'trace-{kind}.txt').read_text(encoding='ascii').splitlines()
+            theirs = cpu.lines
+            (args.out / f'trace-{kind}-simulator.txt').write_bytes(('\n'.join(theirs) + '\n').encode('ascii'))
+            if args.watch:
+                steps_c, steps_s = [x for x in mine if x[0] == '@'], [x for x in theirs if x[0] == '@']
+                w = next((i for i, (a, b) in enumerate(zip(steps_c, steps_s)) if a != b), None)
+                if w is None:
+                    print(f'type {kind}: {args.watch}: the registers agree before each of {min(len(steps_c), len(steps_s))} instructions ({len(steps_c)} in the C, {len(steps_s)} in the simulator)')
+                else:
+                    text = lambda line: f'{line.split()[1]}: {program.decode(int(line.split()[1], 16))[3]}'
+                    a, b = steps_c[w].split(), steps_s[w].split()
+                    print(f'type {kind}: {args.watch}: the registers part before instruction {w}:')
+                    for i in range(max(0, w - 5), w):
+                        print('      ' + text(steps_s[i]))
+                    print(f'   C  : {text(steps_c[w])}')
+                    print(f'   sim: {text(steps_s[w])}')
+                    print('   ' + ', '.join(f'{"r" + str(k - 2) if k < 18 else "sp"}: C {x}, sim {y}' for k, (x, y) in enumerate(zip(a, b)) if k >= 2 and x != y))
+                mine, theirs = [x for x in mine if x[0] != '@'], [x for x in theirs if x[0] != '@']
+            at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), None)
+            if at is None:
+                print(f'type {kind}: the traces agree for {min(len(mine), len(theirs))} lines ({len(mine)} in the C, {len(theirs)} in the simulator)')
+            else:
+                depth = []
+                for line in theirs[:at]:
+                    depth.append(line.split()[1]) if line[0] == '>' else (depth.pop() if depth else None)
+                show = lambda line: line.split()[0] + ' ' + names.get(int(line.split()[1], 16), line.split()[1]) + ' ' + ' '.join(line.split()[2:])
+                print(f'type {kind}: the traces part at line {at}, inside ' + ' > '.join(names.get(int(a, 16), a) for a in depth[-4:]))
+                for i in range(max(0, at - 4), at):
+                    print('      ' + show(theirs[i]))
+                print('   C: ' + show(mine[at]))
+                print(' sim: ' + show(theirs[at]))
         lines = (args.out / f'answers-{kind}.txt').read_text(encoding='ascii', errors='replace').splitlines()
         calls = [x for x in lines if x.startswith('call ')]
         dumps = [[int(v, 16) for v in x.split()[1:]] for x in lines if x.startswith('dump')]

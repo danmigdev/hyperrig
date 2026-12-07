@@ -42,6 +42,10 @@ static inline uint32_t LD16S(uint32_t a) { return (uint32_t)(int32_t)(int16_t)LD
 
 /* The carry out of a + b + c on 32 bits. A subtraction is a + ~b + c with c 1 (or the carry, for the form that takes it). */
 static inline uint32_t ADD_C(uint32_t a, uint32_t b, uint32_t c) { return (uint32_t)(((uint64_t)a + b + c) >> 32); }
+/* Its signed overflow, and the four flags as psr has them in its low bits: N 8, Z 4, C 2, V 1, of the result of the addition or
+ * subtraction that came last. */
+static inline uint32_t ADD_V(uint32_t a, uint32_t b, uint32_t c) { uint32_t r = a + b + c; return ((a ^ r) & (b ^ r)) >> 31; }
+static inline uint32_t HR_FLAGS(uint32_t result, uint32_t carry, uint32_t overflow) { return result >> 31 << 3 | (uint32_t)(result == 0u) << 2 | carry << 1 | overflow; }
 
 /* Shifts by a number or by a register: the count is taken as 0 to 255, more than the width is the width, 0 changes nothing. */
 static inline uint32_t SHL(uint32_t x, uint32_t c) { c &= 255u; return c > 31u ? 0u : x << c; }

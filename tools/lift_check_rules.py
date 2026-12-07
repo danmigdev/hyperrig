@@ -77,10 +77,10 @@ def body(kind):
     if kind[0] == 'set':
         lines = [f'uint32_t t{k} = {expr};' for k, (_, expr) in enumerate(kind[1])]
         if kind[2] is not None:
-            lines.append(f'uint32_t tc = {kind[2]};')
+            lines.append(f'uint32_t tc = {kind[2]}, tv = {kind[2].replace("ADD_C", "ADD_V", 1)};')
         lines += [f'{name} = t{k};' for k, (name, _) in enumerate(kind[1])]
         if kind[2] is not None:
-            lines.append('fc = tc;')
+            lines.append('fc = tc; fv = tv; fr = t0;')
         return ' '.join(lines)
     if kind[0] == 'set64':
         return f'uint64_t t = {kind[3]}; {kind[1]} = (uint32_t)(t >> 32); {kind[2]} = (uint32_t)t;'
@@ -101,10 +101,10 @@ uint32_t HR_LD8(uint32_t a) { for (uint32_t k = wrote; k--;) if (wrote_at[k] == 
 void HR_ST8(uint32_t a, uint32_t v) { if (wrote < 64u) { wrote_at[wrote] = a; wrote_what[wrote] = v; ++wrote; } }
 struct st { uint32_t r[16], sp, fc, rets, flags; };
 #define OPEN uint32_t r0 = s->r[0], r1 = s->r[1], r2 = s->r[2], r3 = s->r[3], r4 = s->r[4], r5 = s->r[5], r6 = s->r[6], r7 = s->r[7], r8 = s->r[8], \
-    r9 = s->r[9], r10 = s->r[10], r11 = s->r[11], r12 = s->r[12], r13 = s->r[13], r14 = s->r[14], r15 = s->r[15], sp = s->sp, fc = s->fc, rets = s->rets, fz = s->flags >> 2 & 1u, taken = 0; \
+    r9 = s->r[9], r10 = s->r[10], r11 = s->r[11], r12 = s->r[12], r13 = s->r[13], r14 = s->r[14], r15 = s->r[15], sp = s->sp, fc = s->fc, rets = s->rets, fz = s->flags >> 2 & 1u, taken = 0, fv = s->flags & 1u, fr = s->flags & 4u ? 0u : s->flags & 8u ? 0x80000000u : 1u; \
     (void)fz; (void)rets; (void)taken;
 #define CLOSE s->r[0] = r0; s->r[1] = r1; s->r[2] = r2; s->r[3] = r3; s->r[4] = r4; s->r[5] = r5; s->r[6] = r6; s->r[7] = r7; s->r[8] = r8; s->r[9] = r9; \
-    s->r[10] = r10; s->r[11] = r11; s->r[12] = r12; s->r[13] = r13; s->r[14] = r14; s->r[15] = r15; s->sp = sp; s->fc = fc; return taken;
+    s->r[10] = r10; s->r[11] = r11; s->r[12] = r12; s->r[13] = r13; s->r[14] = r14; s->r[15] = r15; s->sp = sp; s->fc = fc; s->flags = HR_FLAGS(fr, fc, fv); return taken;
 '''
 TAIL = r'''
 int main(int argc, char **argv)
@@ -120,7 +120,7 @@ int main(int argc, char **argv)
         uint32_t taken = cases[which](&s);
         printf("%u", which);
         for (int k = 0; k < 16; ++k) printf(" %x", s.r[k]);
-        printf(" %x %x %x %u", s.sp, s.fc, taken, wrote);
+        printf(" %x %x %x %u", s.sp, s.fc | s.flags << 4, taken, wrote);
         for (uint32_t k = 0; k < wrote; ++k) printf(" %x %x", wrote_at[k], wrote_what[k]);
         printf("\n");
     }
@@ -172,7 +172,7 @@ def main(argv=None):
                 if made == args.cases:
                     break
                 R, sp, carry = state(rng, memory_form)
-                cpu.R, cpu.sp, cpu.flags, cpu.rets, cpu.pc = list(R), sp, carry << 1 | rng.choice((0, 13)), 0x01C41000, CODE
+                cpu.R, cpu.sp, cpu.flags, cpu.rets, cpu.pc = list(R), sp, carry << 1 | rng.choice((0, 1, 4, 5, 8, 9)), 0x01C41000, CODE
                 cpu.mem.pages.clear()
                 try:
                     res, op, tgt = cpu.effect(base, base_raw, CODE, size, cpu.R)
@@ -196,7 +196,7 @@ def main(argv=None):
                         mem[a & M] = v & M
                 inputs.append(f'{number} ' + ' '.join(f'{v:x}' for v in R) + f' {sp:x} {carry:x} {cpu.rets:x} {cpu.flags:x}')
                 wanted.append({'case': number, 'id': ident, 'text': text.strip(), 'in': R, 'sp_in': sp, 'carry_in': carry, 'regs': out, 'sp': res.get('sp', sp) & M,
-                               'carry': None if flags is None else flags >> 1 & 1, 'gives_carry': kind[0] == 'set' and kind[2] is not None, 'taken': taken, 'mem': mem})
+                               'carry': None if flags is None else flags >> 1 & 1, 'flags': flags, 'gives_carry': kind[0] == 'set' and kind[2] is not None, 'taken': taken, 'mem': mem})
                 made += 1
             if not made:
                 skipped[ident] = 'no state the model takes'
@@ -218,7 +218,8 @@ def main(argv=None):
         return 2
     for line, want in zip(lines, wanted):
         v = [int(x, 16) for x in line.split()[1:]]
-        regs, sp, carry, taken, count = v[:16], v[16], v[17], v[18], int(line.split()[20])
+        regs, sp, carry, taken, count = v[:16], v[16], v[17] & 1, v[18], int(line.split()[20])
+        all_four = v[17] >> 4
         stores = {}
         for k in range(count):
             stores[v[20 + 2 * k]] = v[21 + 2 * k]
@@ -233,6 +234,8 @@ def main(argv=None):
             why.append(f'sp {sp:#x}, model {want["sp"]:#x}')
         if want['gives_carry'] and want['carry'] is not None and carry != want['carry']:
             why.append(f'carry {carry}, model {want["carry"]}')
+        if want['gives_carry'] and want['flags'] is not None and all_four != want['flags'] & 15:
+            why.append(f'flags {all_four:04b}, model {want["flags"] & 15:04b}')
         if want['taken'] is not None and taken != want['taken']:
             why.append(f'taken {taken}, model {want["taken"]}')
         if words != want['mem']:

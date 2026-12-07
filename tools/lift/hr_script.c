@@ -16,17 +16,34 @@
 #include "hr_lift.h"
 #include "lifted.h"
 
-enum { BASE = 0x01C00000u, RAM = 0x00080000u, SPAN = 0x00500000u, STACK_TOP = 0x01C7B000u, RETURN = 0x01C70000u };
+/* RAM: what may be stored to and is compared, up to the flash: the pedal's RAM and what lies behind it, where the check's
+ * allocator lets a large effect's memory run to, as in the simulator. */
+enum { BASE = 0x01C00000u, RAM = 0x00400000u, SPAN = 0x00500000u, STACK_TOP = 0x01C7B000u, RETURN = 0x01C70000u };
 
 uint8_t *hr_memory;
 static uint8_t *first;
 static const char *fault;
+static FILE *trace;
+
+/* A line for each call of a build with --trace: the function and r0 to r3 as it begins, the function, r0 and r1 as it ends. */
+void hr_trace(struct hr_cpu *c, uint32_t address, int out)
+{
+    if (!trace)
+        return;
+    if (out)
+        fprintf(trace, "< %x %x %x\n", address, c->r[0], c->r[1]);
+    else
+        fprintf(trace, "> %x %x %x %x %x\n", address, c->r[0], c->r[1], c->r[2], c->r[3]);
+}
+
+/* A read outside the pedal's RAM and flash gives 0, as the simulator's memory does where nothing was put: the application
+ * itself reads such places (a register of the chip, an address that is none). They are counted. A store there is a fault. */
+static unsigned long beyond;
 
 uint32_t HR_LD8(uint32_t address)
 {
     if (address - BASE >= SPAN) {
-        if (!fault)
-            fault = "strayed";
+        ++beyond;
         return 0;
     }
     return hr_memory[address - BASE];
@@ -40,6 +57,17 @@ void HR_ST8(uint32_t address, uint32_t value)
         return;
     }
     hr_memory[address - BASE] = (uint8_t)value;
+}
+
+void hr_watch(struct hr_cpu *c, uint32_t at)
+{
+    int k;
+    if (!trace)
+        return;
+    fprintf(trace, "@ %x", at);
+    for (k = 0; k < 16; ++k)
+        fprintf(trace, " %x", c->r[k]);
+    fprintf(trace, " %x\n", c->sp);
 }
 
 void hr_fault(struct hr_cpu *c, const char *why)
@@ -62,7 +90,9 @@ void hr_call(struct hr_cpu *c, uint32_t address)
     unsigned lo = 0, hi = hr_function_count, k;
     for (k = 0; k < hr_stub_count; ++k)
         if (hr_stubs[k].address == address) {
+            hr_trace(c, address, 0);
             c->r[0] = hr_stubs[k].value;
+            hr_trace(c, address, 1);
             return;
         }
     address &= ~1u;
@@ -85,8 +115,9 @@ int main(int argc, char **argv)
     uint32_t head[2], address, n, k, word;
     struct hr_cpu c;
     char what[16];
-    if (argc != 3)
+    if (argc != 3 && argc != 4)
         return 2;
+    trace = argc == 4 ? fopen(argv[3], "w") : 0;
     hr_memory = calloc(SPAN, 1);
     first = calloc(SPAN, 1);
     f = fopen(argv[1], "rb");
@@ -133,7 +164,7 @@ int main(int argc, char **argv)
             for (k = 0; k < RAM; k += 4)
                 if (memcmp(hr_memory + k, first + k, 4))
                     printf(" %x:%x", BASE + k, LD32(BASE + k));
-            printf("\n");
+            printf("\nbeyond %lu\n", beyond);
         } else
             return 2;
     }

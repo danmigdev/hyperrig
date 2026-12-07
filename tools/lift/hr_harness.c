@@ -45,6 +45,19 @@ void hr_fault(struct hr_cpu *c, const char *why)
         fault = why;
 }
 
+void hr_trace(struct hr_cpu *c, uint32_t address, int out)
+{
+    (void)c;
+    (void)address;
+    (void)out;
+}
+
+void hr_watch(struct hr_cpu *c, uint32_t at)
+{
+    (void)c;
+    (void)at;
+}
+
 void hr_system(struct hr_cpu *c, const char *what)
 {
     (void)c;

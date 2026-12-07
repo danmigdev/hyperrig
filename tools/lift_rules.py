@@ -114,6 +114,9 @@ def rule(ident, text):
     # --- nothing, and the processor's own ---
     if family in ('csync', 'ssync', 'nop', 'pfetch'):
         return ('nothing',)
+    m = re.fullmatch(rf'{R} = psr', text)
+    if m:                                               # the flags as a number: of the addition or subtraction that came last
+        return ('set', [(m[1], 'HR_FLAGS(fr, fc, fv)')], None)
     if family in ('cli', 'sti', 'lockset', 'lockclr', 'rti', 'flush', 'flushinv', 'iflush', 'btbclr', 'trigger', 'sevg') or re.search(r'\b(psr|icfg|cnum|reti|rete|retx|usp|ssp)\b', text):
         return ('system', text)
 

@@ -40,8 +40,10 @@ try:                                                     # the entries whose mod
     import json as _json
     WRITES_CARRY = {i for i, e in _json.loads((ROOT / 'build/base-census.json').read_text(encoding='utf-8'))['entries'].items()
                     if (e.get('flag_bits_seen_written') or 0) & 2 and i.split('.')[0] not in CARRY_GIVERS}
+    WRITES_FLAGS = {i for i, e in _json.loads((ROOT / 'build/base-census.json').read_text(encoding='utf-8'))['entries'].items()
+                    if (e.get('flag_bits_seen_written') or 0) and i.split('.')[0] not in CARRY_GIVERS}
 except OSError:
-    WRITES_CARRY = set()
+    WRITES_CARRY = WRITES_FLAGS = set()
 OUT = 'c->r[0] = r0; c->r[1] = r1; c->r[2] = r2; c->r[3] = r3; c->r[4] = r4; c->r[5] = r5; c->r[6] = r6; c->r[7] = r7; c->r[8] = r8; c->r[9] = r9; ' \
       'c->r[10] = r10; c->r[11] = r11; c->r[12] = r12; c->r[13] = r13; c->r[14] = r14; c->r[15] = r15; c->sp = sp; c->fc = fc; c->fz = fz; c->rets = rets;'
 IN = 'r0 = c->r[0]; r1 = c->r[1]; r2 = c->r[2]; r3 = c->r[3]; r4 = c->r[4]; r5 = c->r[5]; r6 = c->r[6]; r7 = c->r[7]; r8 = c->r[8]; r9 = c->r[9]; ' \
@@ -213,7 +215,7 @@ class Function:
             if len(pairs) == 1 and carry is None:
                 return f'{pairs[0][0]} = {pairs[0][1]};'
             lines = [f'uint32_t t{n} = {expr};' for n, (_, expr) in enumerate(pairs)]
-            lines += [f'fc = {carry};'] if carry is not None else []
+            lines += [f'fv = {carry.replace("ADD_C", "ADD_V", 1)}; fc = {carry}; fr = t0;'] if carry is not None else []
             lines += [f'{name} = t{n};' for n, (name, _) in enumerate(pairs)]
             return '{ ' + ' '.join(lines) + ' }'
         if k == 'set64':
@@ -231,7 +233,7 @@ class Function:
         k = what[0]
         if k == 'branch':
             target = item['target']
-            jump = f'goto L_{target:x};' if target in self.labels else f'{{ {OUT} {c_name(self.p.named.get(target, f"{target:#x}"))}(c); return; }}'
+            jump = f'goto L_{target:x};' if target in self.labels else f'{{ {OUT} HR_TAIL({c_name(self.p.named.get(target, f"{target:#x}"))})(c); return; }}'
             lines.append(f'{pad}{"if (" + what[1] + ") " if what[1] is not None else ""}{jump}')
         elif k == 'call':
             target = item['target']
@@ -250,16 +252,20 @@ class Function:
         else:
             raise Refused(f'{self.name}: no control for {what}')
 
+    watched = False                                       # every instruction says the registers before it (hr_watch)
+
     def write(self, item, lines, pad='    '):
         what = item['what']
         lines.append(f'{pad}/* {item["at"]:x}: {" | ".join(item["texts"])} */')
+        if self.watched:
+            lines.append(f'{pad}{OUT} hr_watch(c, {item["at"]:#x}u);')
         k = what[0]
         if k == 'pair':
             first, second = what[1], what[2]
             temps = [f'uint32_t p{n} = {expr};' for n, (_, expr) in enumerate(first[1])] if first[0] == 'set' else [f'uint64_t p = {first[3]};']
-            carry = [f'uint32_t pc_ = {first[2]};'] if first[0] == 'set' and first[2] is not None else []
+            carry = [f'uint32_t pc_ = {first[2]}, pv_ = {first[2].replace("ADD_C", "ADD_V", 1)};'] if first[0] == 'set' and first[2] is not None else []
             done = [f'{name} = p{n};' for n, (name, _) in enumerate(first[1])] if first[0] == 'set' else [f'{first[1]} = (uint32_t)(p >> 32); {first[2]} = (uint32_t)p;']
-            done += ['fc = pc_;'] if carry else []
+            done += ['fc = pc_; fv = pv_; fr = p0;'] if carry else []
             lines.append(f'{pad}{{ {" ".join(temps + carry)}')
             if second[0] in ('set', 'set64', 'do', 'nothing', 'system'):
                 lines.append(f'{pad}  {self.statement(second)} {" ".join(done)} }}')
@@ -294,26 +300,33 @@ class Function:
 
     def carry_is_sound(self):
         """Every form that takes the carry is reached, along the straight way, by a carry that an addition or a subtraction gave:
-        nothing that writes the carry otherwise (the census has which entries do) and no label, call or block stands between."""
-        sound = False
+        nothing that writes the carry otherwise (the census has which entries do) and no label, call or block stands between. And
+        where psr is read as a number, all four flags are that addition's or subtraction's: nothing that writes any flag between."""
+        carry = whole = False
         for at in sorted(self.items):
             item = self.items[at]
             what = item['what']
             if at in self.labels:
-                sound = False
+                carry = whole = False
             ids = [what[-1]] if what[0] != 'pair' else [what[3][:-2], what[2][-1]]
-            if what[0] == 'pair' and what[2][-1].split('.')[0] in CARRY_TAKERS:
-                ids = [what[2][-1], what[3][:-2]]                 # the second of a pair reads what was before the first
-            for ident in ids:
+            reads_psr = [' = psr' in text for text in item['texts']]
+            if what[0] == 'pair' and (what[2][-1].split('.')[0] in CARRY_TAKERS or reads_psr[-1]):
+                ids, reads_psr = [what[2][-1], what[3][:-2]], reads_psr[::-1]     # the second of a pair reads what was before the first
+            for ident, psr in zip(ids, reads_psr):
                 family = ident.split('.')[0]
-                if family in CARRY_TAKERS and not sound:
+                if family in CARRY_TAKERS and not carry:
                     return f'{at:#x}: `{item["texts"][-1]}` takes a carry that no addition or subtraction gave on the way to it'
+                if psr and not whole:
+                    return f'{at:#x}: `{item["texts"][-1]}` reads flags that no addition or subtraction gave just before it'
                 if family in CARRY_GIVERS:
-                    sound = True
-                elif ident in WRITES_CARRY or family == 'testset':
-                    sound = False
+                    carry = whole = True
+                else:
+                    if ident in WRITES_CARRY or family == 'testset':
+                        carry = False
+                    if ident in WRITES_FLAGS or family == 'testset':
+                        whole = False
             if what[0] in ('if', 'rep', 'table', 'call', 'callr', 'gotor', 'return', 'rts') or (what[0] == 'pair' and what[2][0] in ('call', 'callr')):
-                sound = False
+                carry = whole = False
         return None
 
     def c(self):
@@ -321,7 +334,7 @@ class Function:
         if fault:
             raise Refused(f'{self.name}: {fault}')
         lines = [f'void {c_name(self.name)}(struct hr_cpu *c)', '{',
-                 '    uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, sp, fc, fz, rets;', f'    {IN}']
+                 '    uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, sp, fc, fz, rets, fv = 0u, fr = 1u;', f'    {IN}', '    (void)fv; (void)fr;']
         covered = set()
 
         def cover(item):
@@ -361,6 +374,8 @@ struct hr_cpu {{ uint32_t r[16], sp, fc, fz, rets; }};
 void hr_call(struct hr_cpu *c, uint32_t address);          /* a call through a register: by the table below, or the harness's own */
 void hr_fault(struct hr_cpu *c, const char *why);
 void hr_system(struct hr_cpu *c, const char *what);         /* the processor's own instructions */
+void hr_trace(struct hr_cpu *c, uint32_t address, int out);  /* with --trace: a function begins (0) or ends (1) */
+void hr_watch(struct hr_cpu *c, uint32_t at);                /* with --watch: the registers before the instruction at this address */
 {declarations}
 struct hr_function {{ uint32_t address; void (*function)(struct hr_cpu *); const char *name; }};
 struct hr_stub {{ uint32_t address, value; }};               /* an address that is called through a register and only answers a number */
@@ -378,6 +393,8 @@ def main(argv=None):
     parser.add_argument('out', type=Path)
     parser.add_argument('functions', nargs='+')
     parser.add_argument('--no-callees', action='store_true')
+    parser.add_argument('--trace', action='store_true', help='every call says its registers going in and coming out (hr_trace)')
+    parser.add_argument('--watch', action='append', default=[], help='a function whose every instruction says the registers before it (hr_watch)')
     parser.add_argument('--stub', action='append', default=[], help='NAME=VALUE: a function that is not translated and answers VALUE in r0')
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
     args = parser.parse_args(argv)
@@ -396,6 +413,7 @@ def main(argv=None):
         name = program.named.get(start, f'{start:#x}')
         try:
             function = Function(program, name, start)
+            function.watched = name in args.watch
             done[start] = (function, function.c())
         except (Refused, rules.NoRule) as error:
             refused[start] = f'{name}: {error}'
@@ -412,11 +430,22 @@ def main(argv=None):
     declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
     (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))
     body = ['/* Written by tools/lift_listing.py: do not edit. */', '#include "hr_lift.h"', '#include "lifted.h"', '']
-    body += [code + '\n' for _, (_, code) in sorted(done.items())]
+    if args.trace:
+        # a function is its body under another name, between two lines of the trace; a jump into another function goes to that body
+        body += ['#define HR_TAIL(f) b##f'] + [f'void b{names[a]}(struct hr_cpu *c);' for a in sorted(done)] + ['']
+        for a, (_, code) in sorted(done.items()):
+            head = f'void {names[a]}(struct hr_cpu *c)\n{{'
+            assert code.startswith(head)
+            body.append(f'void b{names[a]}(struct hr_cpu *c)\n{{' + code[len(head):] + '\n')
+            body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_trace(c, {a:#x}u, 0); b{names[a]}(c); hr_trace(c, {a:#x}u, 1); }}\n')
+    else:
+        body += ['#define HR_TAIL(f) f', '']
+        body += [code + '\n' for _, (_, code) in sorted(done.items())]
     for a in sorted((set(refused) | missing) - set(stubs)):
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_fault(c, "{names[a]} is not translated"); }}')
     for a, value in sorted(stubs.items()):
-        body.append(f'void {names[a]}(struct hr_cpu *c) {{ c->r[0] = {value & 0xFFFFFFFF}u; }}        /* a service of the pedal: answered, not run */')
+        marks = (f'hr_trace(c, {a:#x}u, 0); ', f' hr_trace(c, {a:#x}u, 1);') if args.trace else ('', '')
+        body.append(f'void {names[a]}(struct hr_cpu *c) {{ {marks[0]}c->r[0] = {value & 0xFFFFFFFF}u;{marks[1]} }}        /* a service of the pedal: answered, not run */')
     body.append('const struct hr_stub hr_stubs[] = {')
     body += [f'    {{ {a:#x}u, {value & 0xFFFFFFFF}u }},' for a, value in sorted(stub_addresses.items())] + ['    { 0u, 0u }', '};']
     body.append(f'const unsigned hr_stub_count = {len(stub_addresses)};')
