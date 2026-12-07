@@ -373,6 +373,7 @@ HEADER = '''/* Written by tools/lift_listing.py from {source}: do not edit. The 
 struct hr_cpu {{ uint32_t r[16], sp, fc, fz, rets; }};
 void hr_call(struct hr_cpu *c, uint32_t address);          /* a call through a register: by the table below, or the harness's own */
 void hr_fault(struct hr_cpu *c, const char *why);
+void hr_hook(struct hr_cpu *c, uint32_t address);           /* with --hook: a service that the program which runs this does itself */
 void hr_system(struct hr_cpu *c, const char *what);         /* the processor's own instructions */
 void hr_trace(struct hr_cpu *c, uint32_t address, int out);  /* with --trace: a function begins (0) or ends (1) */
 void hr_watch(struct hr_cpu *c, uint32_t at);                /* with --watch: the registers before the instruction at this address */
@@ -397,10 +398,14 @@ def main(argv=None):
     parser.add_argument('--watch', action='append', default=[], help='a function whose every instruction says the registers before it (hr_watch)')
     parser.add_argument('--stub', action='append', default=[], help='NAME=VALUE: a function that is not translated and answers VALUE in r0')
     parser.add_argument('--stub-address', action='append', default=[], help='ADDRESS=VALUE: the same for an address that is no function')
+    parser.add_argument('--hook', action='append', default=[], help='NAME: a function, or a label that is called, which the program that runs the C does itself (hr_hook)')
     args = parser.parse_args(argv)
     program = Program(args.elf)
     todo, done, refused, missing = [], {}, {}, set()
-    stubs = {program.functions[n]: int(v, 0) for n, v in (s.split('=') for s in args.stub) if n in program.functions}
+    labels = {name: address for address, name in program.named.items()}          # a service of the pedal's system has a label and is no function of the table
+    place = lambda n: program.functions.get(n, labels.get(n))
+    stubs = {place(n): int(v, 0) for n, v in (s.split('=') for s in args.stub) if place(n) is not None}
+    hooks = {place(n) for n in args.hook if place(n) is not None}
     stub_addresses = {int(a, 0): int(v, 0) for a, v in (s.split('=') for s in args.stub_address)}
     for name in args.functions:
         if name not in program.functions:
@@ -408,7 +413,7 @@ def main(argv=None):
         todo.append(program.functions[name])
     while todo:
         start = todo.pop()
-        if start in done or start in refused or start in stubs:
+        if start in done or start in refused or start in stubs or start in hooks:
             continue
         name = program.named.get(start, f'{start:#x}')
         try:
@@ -424,7 +429,7 @@ def main(argv=None):
                     missing.add(target)
                 else:
                     todo.append(target)
-    wanted = sorted(set(done) | set(refused) | missing | set(stubs))
+    wanted = sorted(set(done) | set(refused) | missing | set(stubs) | hooks)
     names = {a: c_name(program.named.get(a, f'{a:#x}')) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
     declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
@@ -441,8 +446,10 @@ def main(argv=None):
     else:
         body += ['#define HR_TAIL(f) f', '']
         body += [code + '\n' for _, (_, code) in sorted(done.items())]
-    for a in sorted((set(refused) | missing) - set(stubs)):
+    for a in sorted((set(refused) | missing) - set(stubs) - hooks):
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_fault(c, "{names[a]} is not translated"); }}')
+    for a in sorted(hooks - set(stubs)):
+        body.append(f'void {names[a]}(struct hr_cpu *c) {{ hr_hook(c, {a:#x}u); }}        /* a service of the pedal\'s system: the program that runs this does it */')
     for a, value in sorted(stubs.items()):
         marks = (f'hr_trace(c, {a:#x}u, 0); ', f' hr_trace(c, {a:#x}u, 1);') if args.trace else ('', '')
         body.append(f'void {names[a]}(struct hr_cpu *c) {{ {marks[0]}c->r[0] = {value & 0xFFFFFFFF}u;{marks[1]} }}        /* a service of the pedal: answered, not run */')

@@ -110,13 +110,19 @@ class Panel:
 
     def run(self, name, args, limit=400_000, stop=sim.RETURN):
         cpu = self.cpu
+        cpu.R[:len(args)] = [a & sim.M for a in args]
+        cpu.rets, cpu.pc = sim.RETURN, self.where[name]
+        cpu.sp = sim.STACK_TOP
+        return self.go(name, limit, stop)
+
+    def go(self, name, limit=400_000, stop=sim.RETURN):
+        """From where the processor is, with the services answered, until it comes to stop."""
+        cpu = self.cpu
         names = {self.where[n]: n for n in RECORDED if n in self.where}
         if BLE_COMMAND in self.where:
             names.pop(self.where[LEGACY_BLE_COMMAND], None)
             names[self.where[BLE_COMMAND]] = LEGACY_BLE_COMMAND
-        cpu.R[:len(args)] = [a & sim.M for a in args]
-        cpu.rets, cpu.pc, start = sim.RETURN, self.where[name], cpu.steps
-        cpu.sp = sim.STACK_TOP
+        start = cpu.steps
         while cpu.pc != stop:
             service = names.get(cpu.pc)
             if service:

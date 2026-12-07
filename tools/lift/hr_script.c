@@ -12,11 +12,17 @@
  *     heap ADDRESS FIRST END    a call of ADDRESS is a request for memory (r0 bytes), answered from FIRST up to END
  *     ram                       answers "ram ADDRESS:WORD..." for every word of the RAM that is other than in the image
  *     time ADDRESS N ARG... COUNT   the call COUNT times over, on the memory as it goes; answers "time NANOSECONDS" for one call
+ *     task ADDRESS STACK WAIT   a task of the application: the function at ADDRESS, which does not return, with registers and a
+ *                               stack of its own (STACK is its top). WAIT is the address of the service it waits at (a build
+ *                               with --hook of that address)
+ *     resume                    the task goes on from where it waited, until it waits again; answers "resume FAULT"
  * Numbers are hexadecimal. */
-#define _POSIX_C_SOURCE 199309L
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
+#include <ucontext.h>
 #include "hr_lift.h"
 #include "lifted.h"
 
@@ -41,11 +47,16 @@ void hr_trace(struct hr_cpu *c, uint32_t address, int out)
 }
 
 /* A read outside the pedal's RAM and flash gives 0, as the simulator's memory does where nothing was put: the application
- * itself reads such places (a register of the chip, an address that is none). They are counted. A store there is a fault. */
+ * itself reads such places (an address that is none). They are counted. A store there is a fault. The chip's registers, which
+ * lie under REGISTERS, are memory here as they are in the simulator: what was stored is what is read, and 0 before. */
+enum { REGISTERS = 0x00200000u };
 static unsigned long beyond;
+static uint8_t *registers;
 
 uint32_t HR_LD8(uint32_t address)
 {
+    if (address < REGISTERS)
+        return registers[address];
     if (address - BASE >= SPAN) {
         ++beyond;
         return 0;
@@ -55,6 +66,10 @@ uint32_t HR_LD8(uint32_t address)
 
 void HR_ST8(uint32_t address, uint32_t value)
 {
+    if (address < REGISTERS) {
+        registers[address] = (uint8_t)value;
+        return;
+    }
     if (address - BASE >= RAM) {
         if (!fault)
             fault = "strayed";
@@ -81,10 +96,36 @@ void hr_fault(struct hr_cpu *c, const char *why)
         fault = why;
 }
 
-/* The processor's own instructions, as the checks' simulated pedal has them: one core, whose number is 0, and no interrupts. */
 /* The address that stands for the allocator, and the memory it gives: each request its own piece, nothing given back. */
 static uint32_t allocator, heap, heap_end;
 
+/* A task of the application: a function that never returns and waits at a service of the pedal's system. Here it has its own
+ * registers, its own stack in the pedal's memory and its own stack of this program; where it waits it gives way to the script,
+ * and `resume` lets it go on. One task. */
+static ucontext_t script_side, task_side;
+static struct hr_cpu task_cpu;
+static uint32_t task_entry, task_waits_at;
+static int in_task, task_over;
+
+static void task_body(void)
+{
+    hr_call(&task_cpu, task_entry);
+    task_over = 1;                                      /* it returned, which a task does not: the script is told */
+    swapcontext(&task_side, &script_side);
+}
+
+/* A service that a build with --hook leaves to this program. */
+void hr_hook(struct hr_cpu *c, uint32_t address)
+{
+    if (in_task && address == task_waits_at) {
+        swapcontext(&task_side, &script_side);          /* the task waits; it goes on here when the script says resume */
+        c->r[0] = 0;                                    /* the wait is over, without a fault */
+        return;
+    }
+    hr_fault(c, "a service that this program does not do");
+}
+
+/* The processor's own instructions, as the checks' simulated pedal has them: one core, whose number is 0, and no interrupts. */
 void hr_system(struct hr_cpu *c, const char *what)
 {
     unsigned n;
@@ -139,8 +180,9 @@ int main(int argc, char **argv)
     trace = argc == 4 ? fopen(argv[3], "w") : 0;
     hr_memory = calloc(SPAN, 1);
     first = calloc(SPAN, 1);
+    registers = calloc(REGISTERS, 1);
     f = fopen(argv[1], "rb");
-    if (!f || !hr_memory || !first)
+    if (!f || !hr_memory || !first || !registers)
         return 2;
     while (fread(head, 4, 2, f) == 2)
         if (head[0] < BASE || head[0] - BASE + head[1] > SPAN || fread(first + (head[0] - BASE), 1, head[1], f) != head[1])
@@ -166,6 +208,28 @@ int main(int argc, char **argv)
         } else if (!strcmp(what, "heap")) {
             if (fscanf(f, "%x %x %x", &allocator, &heap, &heap_end) != 3)
                 return 2;
+        } else if (!strcmp(what, "task")) {
+            enum { OWN_STACK = 1 << 20 };
+            uint32_t top;
+            char *own = malloc(OWN_STACK);
+            if (fscanf(f, "%x %x %x", &task_entry, &top, &task_waits_at) != 3 || !own || task_side.uc_stack.ss_sp)
+                return 2;
+            memset(&task_cpu, 0, sizeof task_cpu);
+            task_cpu.sp = top;
+            task_cpu.rets = RETURN;
+            getcontext(&task_side);
+            task_side.uc_stack.ss_sp = own;
+            task_side.uc_stack.ss_size = OWN_STACK;
+            task_side.uc_link = &script_side;
+            makecontext(&task_side, task_body, 0);
+        } else if (!strcmp(what, "resume")) {
+            if (!task_side.uc_stack.ss_sp || task_over)
+                return 2;
+            fault = 0;
+            in_task = 1;
+            swapcontext(&script_side, &task_side);
+            in_task = 0;
+            printf("resume %s\n", task_over ? "the task returned" : fault ? fault : "-");
         } else if (!strcmp(what, "time")) {
             uint32_t args[16], count, i;
             struct timespec a, b;
