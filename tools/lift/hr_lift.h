@@ -114,6 +114,17 @@ static inline uint32_t F_MAX(uint32_t a, uint32_t b)
         return a & b;
     return HR_F(a) > HR_F(b) ? a : b;
 }
+/* The smaller, the same way: of two zeros the negative one. */
+static inline uint32_t F_MIN(uint32_t a, uint32_t b)
+{
+    if (HR_NAN(a))
+        return b;
+    if (HR_NAN(b))
+        return a;
+    if (!(a & 0x7FFFFFFFu) && !(b & 0x7FFFFFFFu))
+        return a | b;
+    return HR_F(a) < HR_F(b) ? a : b;
+}
 static inline uint32_t ITOF(uint32_t a) { return HR_B((float)(int32_t)a); }
 static inline uint32_t UTOF(uint32_t a) { return HR_B((float)a); }
 /* To a whole number, cut towards 0 and held at the ends; what is no number, or endless, goes to the end its sign names. */
@@ -149,4 +160,5 @@ static inline int F_ULT(uint32_t a, uint32_t b) { return !(HR_F(a) >= HR_F(b)); 
 static inline int F_ULE(uint32_t a, uint32_t b) { return !(HR_F(a) > HR_F(b)); }
 static inline int F_UGT(uint32_t a, uint32_t b) { return !(HR_F(a) <= HR_F(b)); }
 static inline int F_UGE(uint32_t a, uint32_t b) { return !(HR_F(a) < HR_F(b)); }
+static inline int F_UNE(uint32_t a, uint32_t b) { return !(HR_F(a) == HR_F(b)); }
 #endif

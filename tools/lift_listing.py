@@ -64,7 +64,13 @@ class Program:
         self.named = {}
         for address, name, kind in sorted(symbols, key=lambda x: (x[2] != 'STT_FUNC', x[1])):
             self.named.setdefault(address, name)
-        self.starts = sorted(set(self.functions.values()))
+        # every function's address: two of one name (file-local ones of the product's C) are two functions
+        self.starts = sorted({address for address, name, kind in symbols if kind == 'STT_FUNC'})
+        places = {}
+        for address, name, kind in symbols:
+            if kind == 'STT_FUNC':
+                places.setdefault(name, set()).add(address)
+        self.twice = {name for name, where in places.items() if len(where) > 1}
         self.start_set = set(self.starts)
         self.tab = table.load()
         self.decoder = objdump.Decoder(self.tab)
@@ -74,6 +80,11 @@ class Program:
             if base <= address and address + size <= base + len(data):
                 return data[address - base:address - base + size]
         return None
+
+    def c_name_of(self, address):
+        """The C name of what is at an address: its name, with the address where two functions have that name."""
+        name = self.named.get(address, f'{address:#x}')
+        return c_name(name) + (f'_{address:x}' if name in self.twice else '')
 
     def end_of(self, start):
         """The first address that is another function's, or the section's end."""
@@ -238,11 +249,11 @@ class Function:
         k = what[0]
         if k == 'branch':
             target = item['target']
-            jump = f'goto L_{target:x};' if target in self.labels else f'{{ {OUT} HR_TAIL({c_name(self.p.named.get(target, f"{target:#x}"))})(c); return; }}'
+            jump = f'goto L_{target:x};' if target in self.labels else f'{{ {OUT} HR_TAIL({self.p.c_name_of(target)})(c); return; }}'
             lines.append(f'{pad}{"if (" + what[1] + ") " if what[1] is not None else ""}{jump}')
         elif k == 'call':
             target = item['target']
-            lines.append(f'{pad}{OUT} c->rets = {item["after"]:#x}u; {c_name(self.p.named.get(target, f"{target:#x}"))}(c); {IN}')
+            lines.append(f'{pad}{OUT} c->rets = {item["after"]:#x}u; {self.p.c_name_of(target)}(c); {IN}')
         elif k == 'callr':
             lines.append(f'{pad}{OUT} c->rets = {item["after"]:#x}u; hr_call(c, {what[1]}); {IN}')
         elif k == 'gotor':
@@ -341,7 +352,7 @@ class Function:
         fault = self.carry_is_sound()
         if fault:
             raise Refused(f'{self.name}: {fault}')
-        lines = [f'void {c_name(self.name)}(struct hr_cpu *c)', '{',
+        lines = [f'void {self.p.c_name_of(self.start)}(struct hr_cpu *c)', '{',
                  '    uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, sp, fc, fz, rets, fv = 0u, fr = 1u;', f'    {IN}', '    (void)fv; (void)fr;']
         covered = set()
 
@@ -442,7 +453,7 @@ def main(argv=None):
                 else:
                     todo.append(target)
     wanted = sorted(set(done) | set(refused) | missing | set(stubs) | hooks)
-    names = {a: c_name(program.named.get(a, f'{a:#x}')) for a in wanted}
+    names = {a: program.c_name_of(a) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
     declarations = '\n'.join(f'void {names[a]}(struct hr_cpu *c);' for a in wanted)
     (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))

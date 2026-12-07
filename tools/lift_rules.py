@@ -84,7 +84,7 @@ BINARY = {'+': '{a} + {b}', '-': '{a} - {b}', '*': '{a} * {b}', '&': '{a} & {b}'
 SHIFT = {'<<': 'SHL', '>>': 'SHR', '>>>': 'SAR', '<>': 'ROR'}
 COMPARE = {'==': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>='}
 FLOAT = {'+': 'F_ADD', '-': 'F_SUB', '*': 'F_MUL', '/': 'F_DIV'}
-FCOMPARE = {'==': 'F_EQ', '<': 'F_LT', '<=': 'F_LE', '>': 'F_GT', '>=': 'F_GE', 'u<': 'F_ULT', 'u<=': 'F_ULE', 'u>': 'F_UGT', 'u>=': 'F_UGE'}
+FCOMPARE = {'==': 'F_EQ', '<': 'F_LT', '<=': 'F_LE', '>': 'F_GT', '>=': 'F_GE', 'u<': 'F_ULT', 'u<=': 'F_ULE', 'u>': 'F_UGT', 'u>=': 'F_UGE', 'u!=': 'F_UNE'}
 
 
 def binary(op, a, b):
@@ -141,7 +141,7 @@ def rule(ident, text):
     m = re.fullmatch(r'(ifs?) \((r\d+) (==|!=|<=|>=|<|>) (r\d+|-?(?:0x[0-9A-Fa-f]+|\d+))\) goto ' + N, text)
     if m:
         return ('branch', condition(m[1], m[2], m[3], val(m[4])), int(m[5], 0))
-    m = re.fullmatch(r'iff \((r\d+) (u?(?:==|<=|>=|<|>)) (r\d+)\) goto ' + N, text)
+    m = re.fullmatch(r'iff \((r\d+) (u?(?:==|!=|<=|>=|<|>)) (r\d+)\) goto ' + N, text)
     if m:
         return ('branch', condition('iff', m[1], m[2], m[3]), int(m[4], 0))
     m = re.fullmatch(r'if \(\((r\d+) & (r\d+|-?(?:0x[0-9A-Fa-f]+|\d+))\) (==|!=) 0\) goto ' + N, text)
@@ -156,7 +156,7 @@ def rule(ident, text):
     m = re.fullmatch(r'(ifs?) \((r\d+) (==|!=|<=|>=|<|>) (r\d+|-?(?:0x[0-9A-Fa-f]+|\d+))\) \{', text)
     if m:
         return ('if', condition(m[1], m[2], m[3], val(m[4])))
-    m = re.fullmatch(r'iff \((r\d+) (u?(?:==|<=|>=|<|>)) (r\d+)\) \{', text)
+    m = re.fullmatch(r'iff \((r\d+) (u?(?:==|!=|<=|>=|<|>)) (r\d+)\) \{', text)
     if m:
         return ('if', condition('iff', m[1], m[2], m[3]))
     m = re.fullmatch(r'if \(\((r\d+) & (r\d+|-?(?:0x[0-9A-Fa-f]+|\d+))\) (==|!=) 0\) \{', text)
@@ -297,9 +297,9 @@ def rule(ident, text):
     m = re.fullmatch(rf'{R} = (s|u)(max|min)\({R}, {R}\)', text)
     if m:
         return ('set', [(m[1], f'{m[2].upper()}{m[3].upper()}({m[4]}, {m[5]})')], None)
-    m = re.fullmatch(rf'{R} = fmax\({R}, {R}\)', text)
+    m = re.fullmatch(rf'{R} = f(max|min)\({R}, {R}\)', text)
     if m:
-        return ('set', [(m[1], f'F_MAX({m[2]}, {m[3]})')], None)
+        return ('set', [(m[1], f'F_{m[2].upper()}({m[3]}, {m[4]})')], None)
     m = re.fullmatch(rf'{R} = (abs|clz|itof|utof)\({R}\)', text)
     if m:
         return ('set', [(m[1], f'{m[2].upper()}({m[3]})')], None)

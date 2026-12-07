@@ -64,9 +64,10 @@ BY_HAND = ('L0203fdba', 'ram_callbacks_timer_start', 'phase3_p3_task_create', 'L
 SYSTEM = ('storage_coordination_notify', 'storage_coordination_irq_enter', 'storage_coordination_irq_leave', 'console_helpers_ble_advertise', 'console_helpers_ble_drop',
           'L0204c744', 'console_helpers_now_ms', 'footswitch_events_adc_read', 'phase3_p5_gpio_set_die', 'L02004ad6', 'phase3_p5_gpio_set_pull_up',
           'phase3_p5_gpio_set_pull_down', 'phase3_p8_norflash_read', 'L0203feb8')
-# Where the tasks take turns, and what is looked at there: (function, bytes into it, the instruction that must stand there).
-SPIN = ('capture_async_run', 190, 'r0 = [r13+8]')        # the sound task spins until the helper's word of work is 0
-IDLE = ('capture_async_worker', 222, 'r0 = [r6+8]')      # the helper looks for work
+# Where the tasks take turns, and what is looked at there: (function, the instruction, what the next one begins with). A build
+# has the instruction once in the function, wherever it stands: a product build has it elsewhere than the application alone.
+SPIN = ('capture_async_run', 'r0 = [r13+8]', 'if (r0 == 0) goto')        # the sound task spins until the helper's word of work is 0
+IDLE = ('capture_async_worker', 'r0 = [r6+8]', 'if (r0 == 0) goto')      # the helper looks for work
 WORK = ('L01c2bff0', 8, 16, 24)                          # the word of work, and two counts that differ when a job was posted
 SEMAPHORE = ('L01c26890', 3588)                          # the second task's
 IN, OUT, FRAMES = effect.SAMPLES, effect.SAMPLES + 0x400, 128
@@ -75,14 +76,19 @@ M = 0xFFFFFFFF
 
 
 def places(program, where):
-    """The addresses of the turns in this build, after a look that the instructions there are the ones meant."""
+    """The addresses of the turns in this build: the two instructions are looked for by what they are."""
     out = {}
-    for key, (name, offset, text) in (('spin', SPIN), ('idle', IDLE)):
-        at = where[name] + offset
-        found = program.decode(at)[3]
-        if found != text:
-            raise SystemExit(f'{name} + {offset}: `{found}` stands there, not `{text}`: this build is not the one the turns were read from')
-        out[key] = at
+    for key, (name, text, then) in (('spin', SPIN), ('idle', IDLE)):
+        at, end, found, before = where[name], program.end_of(where[name]), [], None
+        while at < end:
+            size, here = program.decode(at)[2:]
+            if before is not None and before[1] == text and here.startswith(then):
+                found.append(before[0])
+            before = (at, here)
+            at += size
+        if len(found) != 1:
+            raise SystemExit(f'{name}: `{text}` before `{then}` stands there {len(found)} times, not once: this build is not like the one the turns were read from')
+        out[key] = found[0]
     base = where[WORK[0]]
     out.update(wait=where[WAIT], post=where[POST], semaphore=where[SEMAPHORE[0]] + SEMAPHORE[1], work=base + WORK[1], first=base + WORK[2], second=base + WORK[3])
     return out
