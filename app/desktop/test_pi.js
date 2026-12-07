@@ -153,5 +153,63 @@ function service(key, sockets) {
     { place: "192.168.1.60", keyed: false, version: "1.5.0", name: "", address: "192.168.1.60" }]);
   assert.equal(closed, 1);
   assert.deepEqual(await pi.find({ socketOf: () => { throw new Error("no socket"); } }), []);
+
+  /* a line for the service itself: a visit beside the editor's, which says that it does not want the console */
+  for (const good of ["HRPI about", "HRPI cards", "HRPI midis", "HRPI sound", "HRPI midi", "HRPI sound on", "HRPI sound off", "HRPI sound on card=hw:pisound input=right", "HRPI sound off input=left",
+    "HRPI sound card=hw:pisound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound"]) assert.equal(pi.asks(good), true, good);
+  for (const bad of ["PING", "HRPI", "HRPI sound mute", "HRPI sound on card=x", "HRPI sound on\nPSAVE 3 x", "HRPI sound on card=hw:a b", "HRPI midi", "HRPI about x", "hrpi about", " HRPI about", null, 5])
+    assert.equal(pi.asks(bad), bad === "HRPI midi", String(bad));
+  const side = (key, answers, seen) => socket => {
+    const nonce = crypto.randomBytes(16);
+    let got = "", step = key ? 0 : 1;
+    sockets.push(socket);
+    socket.on("error", () => {});
+    socket.write(key ? "HRPI 1 " + nonce.toString("hex") + "\n" : "HRPI 0\n");
+    socket.on("data", piece => {
+      got += piece.toString("latin1");
+      for (let at; (at = got.indexOf("\n")) >= 0;) {
+        const text = got.slice(0, at); got = got.slice(at + 1);
+        seen.push(text.replace(/[0-9a-f]{64}/, "MARK"));
+        if (step === 0) {
+          if (text === "HRPS " + pi.markOf(Buffer.from(key, "hex"), nonce).toString("hex")) { step = 2; socket.write("HRPS ok\n"); } else { socket.write("HRPI no\n"); socket.end(); }
+        } else if (step === 1 && text === "HRPS") { step = 2; socket.write("HRPS ok\n"); }
+        else if (step === 2) socket.write(answers[text] || "HRPI ERR no such line\n");
+        else socket.write("ERR busy\n");
+      }
+    });
+  };
+  const answers = { "HRPI sound": "HRPI sound off card=hw:pisound input=left playing=0\n", "HRPI sound on": "HRPI sound on card=hw:pisound input=left playing=0 why=hw:pisound: No such device\n",
+    "HRPI cards": "HRPI cards hw:pisound|pisound;hw:USB|Some (USB) Card\n", "HRPI about": "x".repeat(2000) + "\n", "HRPI midis": "something else\n" };
+  let seen = [];
+  const asked = await listen(side(null, answers, seen)), there = { host: "127.0.0.1", port: asked.address().port };
+  assert.equal(await pi.ask(there, null, "HRPI sound"), "HRPI sound off card=hw:pisound input=left playing=0");
+  assert.deepEqual(seen, ["HRPS", "HRPI sound"]);
+  assert.equal(await pi.ask(there, null, "HRPI sound on"), "HRPI sound on card=hw:pisound input=left playing=0 why=hw:pisound: No such device");
+  assert.equal(await pi.ask(there, null, "HRPI cards"), "HRPI cards hw:pisound|pisound;hw:USB|Some (USB) Card");
+  await failsWith(pi.ask(there, null, "HRPI midi off"), "does not take that");
+  await failsWith(pi.ask(there, null, "HRPI about"), "no HyperRig");
+  await failsWith(pi.ask(there, null, "HRPI midis"), "no HyperRig");
+  seen.length = 0;
+  await failsWith(pi.ask(there, null, "PSAVE 3 x"), "no such line");                       // nothing but the service's lines, and nothing is sent
+  await failsWith(pi.ask(there, null, "HRPI sound mute"), "no such line");
+  await failsWith(pi.ask({ host: 5 }, null, "HRPI sound"), "no such place");
+  assert.deepEqual(seen, []);
+  for (const s of sockets) s.destroy();
+  await new Promise(yes => asked.close(yes));
+  seen = [];
+  const askedKeyed = await listen(side(KEY, answers, seen)), besideLocked = { host: "127.0.0.1", port: askedKeyed.address().port };
+  assert.equal(await pi.ask(besideLocked, pi.keyOf(KEY), "HRPI sound"), "HRPI sound off card=hw:pisound input=left playing=0");
+  assert.deepEqual(seen, ["HRPS MARK", "HRPI sound"]);
+  await failsWith(pi.ask(besideLocked, null, "HRPI sound"), "wants its key");
+  await failsWith(pi.ask(besideLocked, Buffer.alloc(32, 7), "HRPI sound"), "not this Raspberry Pi's");
+  for (const s of sockets) s.destroy();
+  await new Promise(yes => askedKeyed.close(yes));
+  /* a service of before these lines takes "HRPS" for a wrong mark, or for a line of the pedal: the word is to install again */
+  const older = await listen(socket => { sockets.push(socket); socket.on("error", () => {}); socket.write("HRPI 0\n"); socket.on("data", () => socket.write("ERR HRPS\n")); });
+  const olderPlace = { host: "127.0.0.1", port: older.address().port };
+  await failsWith(pi.ask(olderPlace, null, "HRPI sound"), "an older one");
+  for (const s of sockets) s.destroy();
+  await new Promise(yes => older.close(yes));
+  await failsWith(pi.ask(olderPlace, null, "HRPI sound", { waiting: 2000 }), "not running");
   console.log("pi.js: ok");
 })().catch(e => { console.error(e); process.exit(1); });

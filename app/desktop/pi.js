@@ -153,4 +153,44 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
   });
 }
 
-module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link, find, everyoneOf };
+/* A line for the service itself (platform/rpi/tools/hr_service.c: "HRPI sound", "HRPI cards", ...), and its one line of
+ * answer. A visit of its own beside the editor's link: it says that it does not want the pedal's console ("HRPS"), so it is
+ * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
+const ASKS = [/^HRPI (?:about|cards|midis|midi)$/, /^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+  /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
+const asks = line => typeof line === "string" && ASKS.some(r => r.test(line));
+function ask(place, key, line, { connect = net.connect, waiting = 6000 } = {}) {
+  if (!place || typeof place.host !== "string" || !Number.isInteger(place.port)) return Promise.reject(new PiError("no such place"));
+  if (!asks(line)) return Promise.reject(new PiError("no such line for the service"));
+  return new Promise((yes, no) => {
+    const s = connect({ host: place.host, port: place.port });
+    let got = Buffer.alloc(0), step = 0;
+    const end = (error, answer) => { clearTimeout(timer); s.removeAllListeners(); s.on("error", () => {}); s.destroy(); if (error) no(new PiError(error)); else yes(answer); };
+    const timer = setTimeout(() => end("the Raspberry Pi did not answer"), waiting);
+    s.once("error", e => end(e && e.code === "ECONNREFUSED" ? "HyperRig is not running on that Raspberry Pi"
+      : e && (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN") ? "no Raspberry Pi of that name was found" : "the Raspberry Pi could not be reached"));
+    s.on("close", () => end("the Raspberry Pi ended the connection"));
+    s.on("data", piece => {
+      got = Buffer.concat([got, piece]);
+      for (let at; (at = got.indexOf(10)) >= 0;) {
+        const text = got.subarray(0, at).toString("latin1").trim(), words = text.split(/\s+/);
+        got = got.subarray(at + 1);
+        if (step === 0 && text === "HRPI 0") { s.write("HRPS\n"); step = 1; }
+        else if (step === 0 && words.length === 3 && words[0] === "HRPI" && words[1] === "1" && /^[0-9a-f]{32}$/.test(words[2])) {
+          if (!Buffer.isBuffer(key) || key.length !== 32) { end("this Raspberry Pi wants its key"); return; }
+          s.write("HRPS " + markOf(key, Buffer.from(words[2], "hex")).toString("hex") + "\n");
+          step = 1;
+        } else if (step === 1 && text === "HRPS ok") { s.write(line + "\n"); step = 2; }
+        else if (step === 1 && text === "HRPI no") { end("the key is not this Raspberry Pi's"); return; }
+        /* a service of before these lines takes the visit for an editor's: it says so, or that an editor is there */
+        else if (step === 1) { end(text === "ERR busy" ? "the Raspberry Pi is in use by another editor" : "the HyperRig on this Raspberry Pi is an older one: install it again from this program"); return; }
+        else if (step === 2 && /^HRPI [a-z]+(?: [\x20-\x7e]*)?$/.test(text) && text.length <= 900) { end(null, text); return; }
+        else if (step === 2 && /^HRPI ERR /.test(text)) { end("the Raspberry Pi does not take that"); return; }
+        else { end("what answers there is no HyperRig"); return; }
+      }
+      if (got.length > 1200) end("what answers there is no HyperRig");
+    });
+  });
+}
+
+module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link, find, everyoneOf, ask, asks };

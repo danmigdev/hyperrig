@@ -177,12 +177,21 @@ async function piAnswer(what, request) {
       } finally { piInstalling = false; }
     }
     if (!chosen) return new Response("", { status: 404 });
+    if (what === "service") {
+      /* a line for the Pi's service itself (its sound card, its MIDI input: pi.js, ASKS), beside the editor's link; its answer */
+      let said = {};
+      try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
+      if (!pi.asks(said.line)) return json({ error: "no such line for the service" }, 400);
+      const answer = await pi.ask(chosen.place, chosen.key, said.line);
+      if (/^HRPI (?:sound|midi) \S/.test(said.line)) note("pi", { service: said.line.split(" ").slice(1, 3).join(" ") });
+      return json({ answer });
+    }
     if (what === "open") { await piLink.open(chosen.place, chosen.key); note("pi", { open: pi.labelOf(chosen.place) }); return done(); }
     if (what === "write") { await piLink.write(Buffer.from(await request.arrayBuffer())); return done(); }
     if (what === "read") return new Response(await piLink.read(), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
     if (what === "close") { piLink.close(); return done(); }
   } catch (e) {
-    if (what === "open" || what === "choose") note("pi", { failed: e instanceof pi.PiError ? e.message : "other" });
+    if (what === "open" || what === "choose" || what === "service") note("pi", { failed: e instanceof pi.PiError ? e.message : "other" });
     return json({ error: e instanceof pi.PiError ? e.message : "the link to the Raspberry Pi failed" }, 502);
   }
   return new Response("", { status: 404 });

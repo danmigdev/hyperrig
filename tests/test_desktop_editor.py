@@ -89,6 +89,14 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     link = (ROOT / 'app/desktop/pi.js').read_text(encoding='utf-8')
     assert link.count('socket.send(') == 1 and 'socket.send("HRPI?\\n", port, to' in link
     assert page.count('post("find")') == 1 and page.count('find();') == 1 and page.count('onclick: find') == 1   # called where the form opens, and by its button
+    # the Pi's own settings: only the lines that pi.js knows, to the Pi that was chosen, with its key; the page never says "mute",
+    # and a change of the card or of the input says nothing of on and off
+    service = MAIN[MAIN.index('if (what === "service")'):MAIN.index('if (what === "open")')]
+    assert MAIN.index('if (!chosen) return new Response("", { status: 404 });') < MAIN.index('if (what === "service")')
+    assert 'if (!pi.asks(said.line)) return json(' in service and 'await pi.ask(chosen.place, chosen.key, said.line)' in service
+    assert 'mute' not in link[link.index('const ASKS'):link.index('const asks')]
+    assert page.count('"HRPI sound "') == 1 and '"HRPI sound " + b.dataset.hrpisound' in page and page.count('"HRPI sound card="') == 2
+    assert 'section.dataset.hrSettingsGroup = "connections"' in page
     # what is only a pedal's is not shown with a Pi as the port
     for only in ('#hrUac', '#hrBtStart', '#hrClock', '#hrFirmware'):
         assert only in page[page.index('const PEDAL_ONLY'):page.index('function only()')], only

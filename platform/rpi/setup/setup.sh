@@ -11,7 +11,8 @@
 #                             to /opt/hyperrig, a key is made in /etc/hyperrig/key when there is none, what the pedal keeps goes
 #                             to /var/lib/hyperrig, and a service of the system starts it now and at every start of the Pi
 #     sudo sh setup.sh sound on|mute|off   whether the service uses the Pisound: its input through the pedal to its outputs, the
-#                             same with silent outputs (a trial that must not be heard), or not at all (as installed)
+#                             same with silent outputs (a trial that must not be heard), or not at all (as installed). An
+#                             editor says the same to the service itself, and which card and which of its inputs.
 #     sudo sh setup.sh key    the key, which an editor needs once to reach this Pi
 #     sudo sh setup.sh remove the service and the program are taken away; the key and what the pedal keeps stay
 #
@@ -104,8 +105,9 @@ stock() {
 
 PROGRAM=/opt/hyperrig
 KEY=/etc/hyperrig/key
-OPTIONS=/etc/hyperrig/options
+OPTIONS=/etc/hyperrig/options                           # of an install of before the service kept its own settings
 KEPT=/var/lib/hyperrig
+SETTINGS=$KEPT/service                                  # the service's own: sound=, card=, input=, midi= (hr_service.c)
 UNIT=/etc/systemd/system/hyperrig.service
 
 service() {
@@ -123,8 +125,16 @@ service() {
         chown root:"$owner" "$KEY"
         say "a key was made: $KEY"
     fi
-    [ -e "$OPTIONS" ] || { : > "$OPTIONS"; chmod 644 "$OPTIONS"; }
     install -d -m 750 -o "$owner" -g "$owner" "$KEPT"
+    if [ -e "$OPTIONS" ]; then                          # what an older install was told goes into the service's own settings, once
+        if [ ! -e "$SETTINGS" ]; then
+            was=off
+            grep -q -- '--card' "$OPTIONS" && was=on
+            grep -q -- '--mute' "$OPTIONS" && was=mute
+            keep_sound "$was" "$owner"
+        fi
+        rm -f "$OPTIONS"
+    fi
     cat > "$UNIT" <<EOF
 [Unit]
 Description=HyperRig: the pedal's sound and its console for an editor
@@ -132,7 +142,7 @@ After=network.target sound.target
 
 [Service]
 User=$owner
-ExecStart=/bin/sh -c 'exec $PROGRAM/hr_service $PROGRAM/base-image.bin --key $KEY --flash $KEPT/flash.bin \$\$(cat $OPTIONS)'
+ExecStart=$PROGRAM/hr_service $PROGRAM/base-image.bin --key $KEY --flash $KEPT/flash.bin --settings $SETTINGS
 Restart=on-failure
 RestartSec=2
 LimitRTPRIO=95
@@ -150,16 +160,26 @@ EOF
     say "HyperRig runs as the service hyperrig, for the user $owner, and starts with the Pi; an editor reaches it at port 5155 with the key (sudo sh setup.sh key)"
 }
 
+# The word for the sound into the service's settings, the rest of them as it was (as installed: the Pisound, its left input).
+keep_sound() {
+    was=$(grep -v '^sound=' "$SETTINGS" 2>/dev/null || true)
+    { echo "sound=$1"; [ -n "$was" ] && echo "$was"; } > "$SETTINGS.new"
+    chown "$2:$2" "$SETTINGS.new"
+    chmod 640 "$SETTINGS.new"
+    mv "$SETTINGS.new" "$SETTINGS"
+}
+
 sound() {
     need_root
     case "${1:-}" in
-        on) echo "--card hw:pisound" > "$OPTIONS" ;;
-        mute) echo "--card hw:pisound --mute" > "$OPTIONS" ;;
-        off) : > "$OPTIONS" ;;
+        on|mute|off) ;;
         *) say "sound on, sound mute or sound off"; exit 2 ;;
     esac
-    systemctl restart hyperrig.service
-    say "the service was started again: $(cat "$OPTIONS" | grep . || echo 'no sound card')"
+    owner=$(stat -c %U "$KEPT")
+    systemctl stop hyperrig.service
+    keep_sound "$1" "$owner"
+    systemctl start hyperrig.service
+    say "the service was started again: $(tr '\n' ' ' < "$SETTINGS")"
 }
 
 key() {

@@ -1,30 +1,45 @@
 /* HyperRig on a Raspberry Pi as a program: the pedal's sound through a sound card, and the pedal's console on the network for
  * an editor (core/hrpedal.c, core/hrkey.c).
  *
- *     hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE]
- *                [--card DEVICE [--input left|right] [--mute]]
+ *     hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE]
+ *                [--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote.
  *
  * The console. The program listens on a TCP port (5155 unless told another; on every address of the machine unless --bind
- * names one). One editor at a time; a second connection is told "ERR busy" and closed. A connection is greeted with
- * "HRPI 1 NONCE" and has five seconds to answer "HRPI MARK", the mark that only the key of FILE makes of that nonce
- * (core/hrkey.h); after "HRPI ok" what it sends is taken line by line, each line is given to the pedal's own console, and what
- * the pedal answers goes back as the pedal sends it. A wrong mark is told "HRPI no", and nothing is listened to for a second.
- * --open leaves the key out, for a trial on a network that is one's own: the greeting is then "HRPI 0". One of the two must be
- * said. An editor that looks for a HyperRig on its network finds this one: a datagram "HRPI?" to the same port (UDP) is
- * answered with "HRPI! KEYED PORT VERSION NAME".
+ * names one). A connection is greeted with "HRPI 1 NONCE" and has five seconds to answer with the mark that only the key of
+ * FILE makes of that nonce (core/hrkey.h): "HRPI MARK" asks for the pedal's console, and after "HRPI ok" what it sends is
+ * taken line by line, each line is given to the pedal's own console, and what the pedal answers goes back as the pedal sends
+ * it. One editor has the console at a time; a second one is told "ERR busy" and closed. A wrong mark is told "HRPI no", and
+ * nothing is listened to for a second. --open leaves the key out, for a trial on a network that is one's own: the greeting
+ * is then "HRPI 0". One of the two must be said. An editor that looks for a HyperRig on its network finds this one: a
+ * datagram "HRPI?" to the same port (UDP) is answered with "HRPI! KEYED PORT VERSION NAME".
+ *
+ * The service's own lines. A line that begins with "HRPI " is not the pedal's: the service answers it, with one line.
+ *     HRPI sound [on|mute|off] [card=DEVICE] [input=left|right]
+ *                      whether the sound card is used, which one, and which of its two inputs is the instrument; said
+ *                      without a word it only answers. "HRPI sound STATE card=DEVICE input=SIDE playing=0|1 [why=TEXT]"
+ *     HRPI cards       the sound cards with an input and an output: "HRPI cards DEVICE|NAME;DEVICE|NAME"
+ *     HRPI midi [DEVICE|off]   the device whose MIDI input the pedal hears: "HRPI midi DEVICE|off open=0|1 bytes=N [why=TEXT]"
+ *     HRPI midis       the devices with a MIDI input, as the cards are listed
+ *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
+ * A connection that answers the greeting with "HRPS MARK" ("HRPS" where there is no key) does not ask for the console: it is
+ * told "HRPS ok", sends such lines only, and is taken while an editor has the console.
  *
  * --flash names the file that is the pedal's flash chip: what the pedal keeps (presets, settings) is kept there from one run
  * to the next. Without it the pedal forgets when the program ends. The pedal is switched on as a pedal is: its kept settings
  * are loaded and it plays the preset it was left with (core/hrpedal.h, hr_pedal_switch_on). --mode M leaves that start out
  * and puts the pedal into mode M at once, as the checks do: 2 plays, 1 passes the input through.
  *
- * The sound. With --card (a build with the ALSA library: make ... ALSA=1) the card's input goes through the pedal's sound path
- * and comes out of the card's two outputs, block for block of 128 frames at 48 kHz; --input says which of the card's two
- * input channels is the instrument (left unless told); --mute sends silence out instead of the sound, for a trial that must
- * not be heard. Without --card the pedal's sound task is given blocks of silence at the pace of real ones. Lines are done
- * between two blocks, and a line that waits for the sound task lets blocks go by. Stops at SIGINT or SIGTERM, and says what
+ * The sound. With a build that has the ALSA library (make ... ALSA=1) the card's input goes through the pedal's sound path
+ * and comes out of the card's two outputs, block for block of 128 frames at 48 kHz. Whether, with which card and from which
+ * of its inputs is what "HRPI sound" says and --settings FILE keeps from one run to the next (sound=, card=, input=, midi=;
+ * as installed: off, hw:pisound, left, off). --card, --input and --mute say it for one run instead: --mute sends silence
+ * out instead of the sound, for a trial that must not be heard. Without a card the pedal's sound task is given blocks of
+ * silence at the pace of real ones. A card that fails is let go, and the service goes on without. MIDI that comes in at
+ * --midi's device is given to the pedal as its console takes it ("MIDI >" and the bytes).
+ *
+ * Lines are done between two blocks, and a line gives way to the sound (below). Stops at SIGINT or SIGTERM, and says what
  * it did. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -51,7 +66,7 @@
 #include "hrkey.h"
 #include "hrpedal.h"
 
-enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES };
+enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48 };
 
 static volatile sig_atomic_t stop;
 
@@ -68,11 +83,22 @@ static long long now_ns(void)
     return (long long)t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
+/* A device as ALSA names a card: hw: or plughw:, and the card's own name or number. */
+static int device_named(const char *text)
+{
+    size_t head = !strncmp(text, "hw:", 3) ? 3 : !strncmp(text, "plughw:", 7) ? 7 : 0, rest = strlen(text + head);
+    return head && rest >= 1 && rest <= 32 && strspn(text + head, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_,-") == rest;
+}
+
 /* --- the sound --- */
+enum { SOUND_OFF, SOUND_ON, SOUND_MUTE };
+static const char *const SOUND_WORD[] = { "off", "on", "mute" };
+static int sound = SOUND_OFF, input_channel;
+static char card_name[NAME] = "hw:pisound";
+static char sound_says[200];                            /* why the card that is asked for is not in use */
 static unsigned long blocks, late, again;               /* blocks made; blocks that took longer than a block lasts; the card begun again */
 static unsigned long again_at[8];                       /* after how many blocks the card began again, the first eight times */
 static double longest_us;
-static int muted, input_channel;
 
 static void one_block(const int32_t *in, int32_t *left, int32_t *right)
 {
@@ -96,8 +122,10 @@ static int open_one(snd_pcm_t **pcm, const char *device, snd_pcm_stream_t way)
     snd_pcm_uframes_t period = FRAMES, buffer = 2 * FRAMES;
     unsigned rate = RATE;
     int said = snd_pcm_open(pcm, device, way, 0);
-    if (said < 0)
-        return fprintf(stderr, "%s: %s\n", device, snd_strerror(said)), -1;
+    if (said < 0) {
+        *pcm = 0;
+        return snprintf(sound_says, sizeof sound_says, "%s: %s", device, snd_strerror(said)), -1;
+    }
     snd_pcm_hw_params_alloca(&hw);
     snd_pcm_hw_params_any(*pcm, hw);
     if ((said = snd_pcm_hw_params_set_access(*pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
@@ -107,15 +135,15 @@ static int open_one(snd_pcm_t **pcm, const char *device, snd_pcm_stream_t way)
         (said = snd_pcm_hw_params_set_period_size_near(*pcm, hw, &period, 0)) < 0 ||
         (said = snd_pcm_hw_params_set_buffer_size_near(*pcm, hw, &buffer)) < 0 ||
         (said = snd_pcm_hw_params(*pcm, hw)) < 0)
-        return fprintf(stderr, "%s: the card does not take 32-bit, two channels, %d Hz, blocks of %d: %s\n", device, RATE, FRAMES, snd_strerror(said)), -1;
+        return snprintf(sound_says, sizeof sound_says, "%s does not take 32-bit, two channels, %d Hz, blocks of %d: %s", device, RATE, FRAMES, snd_strerror(said)), -1;
     if (rate != RATE || period != FRAMES)
-        return fprintf(stderr, "%s: the card gives %u Hz and blocks of %lu, not %d and %d\n", device, rate, (unsigned long)period, RATE, FRAMES), -1;
+        return snprintf(sound_says, sizeof sound_says, "%s gives %u Hz and blocks of %lu, not %d and %d", device, rate, (unsigned long)period, RATE, FRAMES), -1;
     snd_pcm_sw_params_alloca(&sw);
     snd_pcm_sw_params_current(*pcm, sw);
     snd_pcm_sw_params_set_avail_min(*pcm, sw, FRAMES);
     snd_pcm_sw_params_set_start_threshold(*pcm, sw, way == SND_PCM_STREAM_PLAYBACK ? buffer : 1);
     if ((said = snd_pcm_sw_params(*pcm, sw)) < 0)
-        return fprintf(stderr, "%s: %s\n", device, snd_strerror(said)), -1;
+        return snprintf(sound_says, sizeof sound_says, "%s: %s", device, snd_strerror(said)), -1;
     return 0;
 }
 
@@ -127,57 +155,96 @@ static int card_begin(void)
     snd_pcm_drop(card_in);
     snd_pcm_drop(card_out);
     if ((said = snd_pcm_prepare(card_out)) < 0 || (said = snd_pcm_prepare(card_in)) < 0)
-        return fprintf(stderr, "the card does not start: %s\n", snd_strerror(said)), -1;
+        return snprintf(sound_says, sizeof sound_says, "the card does not start: %s", snd_strerror(said)), -1;
     if (snd_pcm_writei(card_out, silence, 2 * FRAMES) != (snd_pcm_sframes_t)(2 * FRAMES))
-        return fprintf(stderr, "the output does not take its first blocks\n"), -1;
+        return snprintf(sound_says, sizeof sound_says, "the card's output does not take its first blocks"), -1;
     if ((said = snd_pcm_start(card_in)) < 0)
-        return fprintf(stderr, "the input does not start: %s\n", snd_strerror(said)), -1;
+        return snprintf(sound_says, sizeof sound_says, "the card's input does not start: %s", snd_strerror(said)), -1;
     return 0;
 }
 
+static void card_end(void)
+{
+    if (card_in)
+        snd_pcm_close(card_in);
+    if (card_out)
+        snd_pcm_close(card_out);
+    card_in = card_out = 0;
+}
+
+/* The card ran over or dry: both directions begin again, and it is counted. A card that does not begin again is let go. */
+static void card_again(void)
+{
+    if (again < 8)
+        again_at[again] = blocks;
+    ++again;
+    if (card_begin()) {
+        card_end();
+        fprintf(stderr, "hr_service: the sound card is let go: %s\n", sound_says);
+    }
+}
+
 /* A block of the card: its input through the pedal, to its outputs. The card's words have 32 bits, the pedal's samples 24. */
-static void card_block(void *to)
+static void card_block(void)
 {
     int32_t frames[2 * FRAMES], in[FRAMES], left[FRAMES], right[FRAMES];
     int i;
-    (void)to;
     if (snd_pcm_readi(card_in, frames, FRAMES) != (snd_pcm_sframes_t)FRAMES) {
-        if (stop)                                       /* the program is ending: the read was cut short for that */
-            return;
-        if (again < 8)                                  /* the card ran over or dry: both begin again, and it is counted */
-            again_at[again] = blocks;
-        ++again;
-        if (card_begin())
-            stop = 1;
+        if (!stop)                                      /* when the program is ending, the read was cut short for that */
+            card_again();
         return;
     }
     for (i = 0; i < FRAMES; ++i)
         in[i] = frames[2 * i + input_channel] >> 8;
     one_block(in, left, right);
     for (i = 0; i < FRAMES; ++i) {
-        frames[2 * i] = muted ? 0 : (int32_t)((uint32_t)left[i] << 8);
-        frames[2 * i + 1] = muted ? 0 : (int32_t)((uint32_t)right[i] << 8);
+        frames[2 * i] = sound == SOUND_MUTE ? 0 : (int32_t)((uint32_t)left[i] << 8);
+        frames[2 * i + 1] = sound == SOUND_MUTE ? 0 : (int32_t)((uint32_t)right[i] << 8);
     }
-    if (snd_pcm_writei(card_out, frames, FRAMES) != (snd_pcm_sframes_t)FRAMES) {
-        if (again < 8)
-            again_at[again] = blocks;
-        ++again;
-        if (card_begin())
-            stop = 1;
-    }
+    if (snd_pcm_writei(card_out, frames, FRAMES) != (snd_pcm_sframes_t)FRAMES)
+        card_again();
 }
 #endif
 
-static void silent_block(void *to)
+static int playing(void)
 {
-    static const int32_t silence[FRAMES];
-    int32_t left[FRAMES], right[FRAMES];
-    (void)to;
-    one_block(silence, left, right);
+#ifdef HR_ALSA
+    return card_in != 0;
+#else
+    return 0;
+#endif
 }
 
-static double between_us;                               /* the time of the blocks that went by inside the line that is being done */
-static void (*a_block)(void *to) = silent_block;
+/* The card as the settings have it now: the one that was in use is closed, and the one that is asked for is opened and started.
+ * When it cannot be, sound_says says why, and the service goes on without a card. */
+static void sound_apply(void)
+{
+    sound_says[0] = 0;
+#ifdef HR_ALSA
+    card_end();
+    if (sound != SOUND_OFF && (open_one(&card_out, card_name, SND_PCM_STREAM_PLAYBACK) || open_one(&card_in, card_name, SND_PCM_STREAM_CAPTURE) || card_begin()))
+        card_end();
+#else
+    if (sound != SOUND_OFF)
+        snprintf(sound_says, sizeof sound_says, "this build has no sound card in it (make ... ALSA=1)");
+#endif
+}
+
+/* A block now: the card's when one is in use, else one of silence. */
+static void a_block(void)
+{
+#ifdef HR_ALSA
+    if (card_in) {
+        card_block();
+        return;
+    }
+#endif
+    {
+        static const int32_t silence[FRAMES];
+        int32_t left[FRAMES], right[FRAMES];
+        one_block(silence, left, right);
+    }
+}
 
 /* The sound comes before a line of the console: a line goes on until shortly before the card has its next block, then a clock
  * says that a block is about to be due, the line gives way where it next enters a function, the block goes by, and the line
@@ -235,9 +302,10 @@ static void clock_begin(int first)
         fprintf(stderr, "no clock for the lines: a long line of the console is done in one piece\n");
 }
 
-static char line[LINE];                                 /* the line that is being done */
+static const char *doing = "";                          /* the line that is being done */
 static double longest_piece_us;                         /* the longest that a line went on before it gave way or was done */
 static char longest_piece[16];
+static double between_us;                               /* the time of the blocks that went by inside the line that is being done */
 
 static void slice(int on, void *to)
 {
@@ -245,7 +313,7 @@ static void slice(int on, void *to)
     (void)to;
     if (!on && (double)(now_ns() - from) / 1e3 > longest_piece_us) {
         longest_piece_us = (double)(now_ns() - from) / 1e3;
-        snprintf(longest_piece, sizeof longest_piece, "%.*s", (int)strcspn(line, " "), line);
+        snprintf(longest_piece, sizeof longest_piece, "%.*s", (int)strcspn(doing, " "), doing);
     }
     if (on) {
         long piece = WITHOUT_CARD;
@@ -269,54 +337,181 @@ static void slice(int on, void *to)
 static void block_between(void *to)
 {
     long long from = now_ns();
-    a_block(to);
+    (void)to;
+    a_block();
     between_us += (double)(now_ns() - from) / 1e3;
 }
 
-/* --- the console --- */
-static int listener = -1, editor = -1, through;         /* through: the editor showed the key, or none is asked for */
-static uint8_t key[HR_KEY_BYTES], nonce[HR_KEY_NONCE];
-static int keyed;
-static long long answer_by, quiet_until;
-static size_t have;
+/* --- MIDI in --- */
+static char midi_name[NAME] = "off";
+static char midi_says[160];
+static unsigned long midi_bytes;
+#ifdef HR_ALSA
+static snd_rawmidi_t *midi_in;
+#endif
+
+static int midi_open(void)
+{
+#ifdef HR_ALSA
+    return midi_in != 0;
+#else
+    return 0;
+#endif
+}
+
+static void midi_apply(void)
+{
+    midi_says[0] = 0;
+#ifdef HR_ALSA
+    if (midi_in)
+        snd_rawmidi_close(midi_in);
+    midi_in = 0;
+    if (strcmp(midi_name, "off")) {
+        int said = snd_rawmidi_open(&midi_in, 0, midi_name, SND_RAWMIDI_NONBLOCK);
+        if (said < 0) {
+            midi_in = 0;
+            snprintf(midi_says, sizeof midi_says, "%s: %s", midi_name, snd_strerror(said));
+        }
+    }
+#else
+    if (strcmp(midi_name, "off"))
+        snprintf(midi_says, sizeof midi_says, "this build has no MIDI in it (make ... ALSA=1)");
+#endif
+}
+
+/* What came in at the MIDI input since the last look goes to the pedal as its console takes it: "MIDI >" and the bytes, which
+ * the pedal does as if they had come over its own port. Of the bytes that are no message's (the clock's are kept) none is
+ * passed. Between two lines of an editor, never inside one. */
+static void midi_turn(void)
+{
+#ifdef HR_ALSA
+    uint8_t got[32];
+    char text[8 + 2 * sizeof got + 1] = "MIDI >";
+    ssize_t n, i;
+    size_t at = 6;
+    if (!midi_in)
+        return;
+    n = snd_rawmidi_read(midi_in, got, sizeof got);
+    if (n < 0 && n != -EAGAIN && n != -EINTR) {
+        snprintf(midi_says, sizeof midi_says, "%s: %s", midi_name, snd_strerror((int)n));
+        snd_rawmidi_close(midi_in);
+        midi_in = 0;
+    }
+    for (i = 0; i < n; ++i)
+        if (got[i] < 0xf9)
+            at += (size_t)sprintf(text + at, "%02x", got[i]);
+    if (at == 6)
+        return;
+    midi_bytes += (at - 6) / 2;
+    doing = text;
+    hr_pedal_line(text, 0, 0);
+    doing = "";
+#endif
+}
+
+/* --- what is kept of the service's own settings --- */
+static const char *settings_file;
+
+static void settings_read(void)
+{
+    char row[160];
+    FILE *f = settings_file ? fopen(settings_file, "r") : 0;
+    while (f && fgets(row, sizeof row, f)) {
+        char *value = strchr(row, '=');
+        row[strcspn(row, "\r\n")] = 0;
+        if (!value)
+            continue;
+        *value++ = 0;
+        if (!strcmp(row, "sound"))
+            sound = !strcmp(value, "on") ? SOUND_ON : !strcmp(value, "mute") ? SOUND_MUTE : SOUND_OFF;
+        else if (!strcmp(row, "card") && device_named(value))
+            strcpy(card_name, value);
+        else if (!strcmp(row, "input"))
+            input_channel = !strcmp(value, "right");
+        else if (!strcmp(row, "midi") && (device_named(value) || !strcmp(value, "off")))
+            strcpy(midi_name, value);
+    }
+    if (f)
+        fclose(f);
+}
+
+/* The settings as the file has them. */
+static void settings_text(char *to, size_t room)
+{
+    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", midi_name);
+}
+
+/* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
+ * the card it is written to: not for the sound's thread (the errands below). */
+static void settings_write(const char *text)
+{
+    char beside[512];
+    FILE *f;
+    if (!settings_file || snprintf(beside, sizeof beside, "%s.new", settings_file) >= (int)sizeof beside || !(f = fopen(beside, "w")))
+        return;
+    fputs(text, f);
+    if (fflush(f) || fsync(fileno(f)) || fclose(f) || rename(beside, settings_file))
+        fprintf(stderr, "hr_service: the settings are not kept: %s\n", strerror(errno));
+}
+
+/* --- the visitors: editors and those who ask the service itself --- */
+enum { VISITORS = 3, WAITS = 1 << 20 };
+enum { GONE, GREETED, UNDECIDED, CONSOLE, SIDE };       /* GREETED: the mark is awaited; UNDECIDED: no key, and no line yet */
+struct visitor {
+    int fd, state;
+    unsigned long visit;                                /* counts the visits of this place, so that an answer finds the one that asked */
+    uint8_t nonce[HR_KEY_NONCE];
+    long long answer_by;
+    char line[LINE];
+    size_t have;
+};
+static struct visitor visitors[VISITORS];
+static struct visitor *editor;                          /* the one that has the pedal's console */
+static int listener = -1, keyed;
+static uint8_t key[HR_KEY_BYTES];
+static long long quiet_until;
 static unsigned long lines, refused;
 static double longest_line_us;                          /* the line that took longest, without the blocks that went by in its waits */
 static char longest_line[16];
-
-static void say(const char *text)
-{
-    if (editor >= 0)
-        send(editor, text, strlen(text), MSG_NOSIGNAL);
-}
+static char broke_in[96];                               /* the lines in which the card began again */
+static char version[40] = "-", machine[64] = "-";
 
 /* What the pedal answers and the editor's connection does not take at once waits here: the sound is not kept waiting for a
  * network. An editor that leaves more than WAITS bytes untaken is let go. */
-enum { WAITS = 1 << 20 };
 static uint8_t waiting[WAITS];
 static size_t waiting_from, waiting_count;
 
-static void let_go(void)
+static void say(struct visitor *v, const char *text)
 {
-    if (editor >= 0)
-        close(editor);
-    editor = -1;
-    through = 0;
-    have = 0;
-    waiting_from = waiting_count = 0;
+    if (v->state != GONE)
+        send(v->fd, text, strlen(text), MSG_NOSIGNAL);
 }
 
-/* As much of what waits as the connection takes now. */
+static void let_go(struct visitor *v)
+{
+    if (v->state != GONE)
+        close(v->fd);
+    v->state = GONE;
+    v->fd = -1;
+    v->have = 0;
+    if (editor == v) {
+        editor = 0;
+        waiting_from = waiting_count = 0;
+    }
+}
+
+/* As much of what waits as the editor's connection takes now. */
 static void pass_on(void)
 {
-    while (waiting_count && editor >= 0) {
-        ssize_t sent = send(editor, waiting + waiting_from, waiting_count, MSG_NOSIGNAL);
+    while (waiting_count && editor) {
+        ssize_t sent = send(editor->fd, waiting + waiting_from, waiting_count, MSG_NOSIGNAL);
         if (sent > 0) {
             waiting_from += (size_t)sent;
             waiting_count -= (size_t)sent;
         } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
             return;
         else if (!(sent < 0 && errno == EINTR))
-            let_go();
+            let_go(editor);
     }
     waiting_from = 0;
 }
@@ -325,11 +520,11 @@ static void pass_on(void)
 static void to_editor(const uint8_t *bytes, unsigned count, void *to)
 {
     (void)to;
-    if (editor < 0)
+    if (!editor)
         return;
     if (!waiting_count)
         while (count) {
-            ssize_t sent = send(editor, bytes, count, MSG_NOSIGNAL);
+            ssize_t sent = send(editor->fd, bytes, count, MSG_NOSIGNAL);
             if (sent > 0) {
                 bytes += sent;
                 count -= (unsigned)sent;
@@ -338,7 +533,7 @@ static void to_editor(const uint8_t *bytes, unsigned count, void *to)
             else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
                 break;
             else {
-                let_go();
+                let_go(editor);
                 return;
             }
         }
@@ -349,46 +544,290 @@ static void to_editor(const uint8_t *bytes, unsigned count, void *to)
         waiting_from = 0;
     }
     if (count > WAITS - waiting_count) {
-        let_go();
+        let_go(editor);
         return;
     }
     memcpy(waiting + waiting_count, bytes, count);
     waiting_count += count;
 }
 
-/* The lines in which the card began again, for what the program says at its end. */
-static char broke_in[96];
-
-static void a_line(void)
+/* The cards with an input and an output of sound (or, for MIDI, with a MIDI input) behind `to`: " DEVICE|NAME;DEVICE|NAME". */
+static void devices(char *to, size_t room, int midi)
 {
-    if (through) {
+#ifdef HR_ALSA
+    int card = -1, first = 1;
+    while (!snd_card_next(&card) && card >= 0) {
+        char name[32], shown[64];
+        snd_ctl_t *control;
+        snd_ctl_card_info_t *about;
+        int has = 0;
+        size_t at = strlen(to), k;
+        snprintf(name, sizeof name, "hw:%d", card);
+        if (snd_ctl_open(&control, name, 0) < 0)
+            continue;
+        snd_ctl_card_info_alloca(&about);
+        if (!snd_ctl_card_info(control, about)) {
+            if (midi) {
+                snd_rawmidi_info_t *one;
+                snd_rawmidi_info_alloca(&one);
+                snd_rawmidi_info_set_device(one, 0);
+                snd_rawmidi_info_set_subdevice(one, 0);
+                snd_rawmidi_info_set_stream(one, SND_RAWMIDI_STREAM_INPUT);
+                has = !snd_ctl_rawmidi_info(control, one);
+            } else {
+                snd_pcm_info_t *one;
+                snd_pcm_info_alloca(&one);
+                snd_pcm_info_set_device(one, 0);
+                snd_pcm_info_set_subdevice(one, 0);
+                snd_pcm_info_set_stream(one, SND_PCM_STREAM_CAPTURE);
+                has = !snd_ctl_pcm_info(control, one);
+                snd_pcm_info_set_stream(one, SND_PCM_STREAM_PLAYBACK);
+                has = has && !snd_ctl_pcm_info(control, one);
+            }
+            snprintf(name, sizeof name, "hw:%s", snd_ctl_card_info_get_id(about));
+            snprintf(shown, sizeof shown, "%s", snd_ctl_card_info_get_name(about));
+            for (k = 0; shown[k]; ++k)
+                if (!strchr("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ._()+-", shown[k]))
+                    shown[k] = '_';
+            if (has && device_named(name) && at + strlen(name) + strlen(shown) + 4 < room) {
+                snprintf(to + at, room - at, "%s%s|%s", first ? " " : ";", name, shown);
+                first = 0;
+            }
+        }
+        snd_ctl_close(control);
+    }
+#else
+    (void)to;
+    (void)room;
+    (void)midi;
+#endif
+}
+
+/* Errands: what takes long and is not the sound's is done by a thread of its own, one at a time, while the blocks go on: the
+ * lists of devices, the opening of a MIDI input, the writing of the settings' file. The sound's thread asks (errand_ask), and
+ * looks between two blocks whether it is done (errands): then it answers the visitor that asked, and takes what was opened. */
+enum { E_CARDS = 1, E_MIDIS, E_MIDI, E_KEEP };
+static struct {
+    sem_t asked;
+    atomic_int state;                                   /* 0: free, 1: asked, 2: done */
+    int kind;
+    struct visitor *who;
+    unsigned long visit;
+    char word[NAME], text[200], answer[900], says[160];
+#ifdef HR_ALSA
+    snd_rawmidi_t *opened;
+#endif
+} errand;
+static int keep_wanted;                                 /* the settings changed and are not in their file yet */
+
+static void *errand_body(void *to)
+{
+    (void)to;
+    for (;;) {
+        while (sem_wait(&errand.asked))
+            ;
+        if (errand.kind == E_CARDS || errand.kind == E_MIDIS) {
+            snprintf(errand.answer, sizeof errand.answer, "HRPI %s", errand.kind == E_CARDS ? "cards" : "midis");
+            devices(errand.answer, sizeof errand.answer - 2, errand.kind == E_MIDIS);
+            strcat(errand.answer, "\n");
+        } else if (errand.kind == E_MIDI) {
+            errand.says[0] = 0;
+#ifdef HR_ALSA
+            errand.opened = 0;
+            if (strcmp(errand.word, "off")) {
+                int said = snd_rawmidi_open(&errand.opened, 0, errand.word, SND_RAWMIDI_NONBLOCK);
+                if (said < 0) {
+                    errand.opened = 0;
+                    snprintf(errand.says, sizeof errand.says, "%s: %s", errand.word, snd_strerror(said));
+                }
+            }
+#else
+            if (strcmp(errand.word, "off"))
+                snprintf(errand.says, sizeof errand.says, "this build has no MIDI in it (make ... ALSA=1)");
+#endif
+        } else if (errand.kind == E_KEEP)
+            settings_write(errand.text);
+        atomic_store(&errand.state, 2);
+    }
+    return 0;
+}
+
+/* The errands' thread has no place before others: it may wait. */
+static void errand_begin(void)
+{
+    pthread_t thread;
+    pthread_attr_t how;
+    struct sched_param place = { .sched_priority = 0 };
+    sem_init(&errand.asked, 0, 0);
+    pthread_attr_init(&how);
+    pthread_attr_setinheritsched(&how, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&how, SCHED_OTHER);
+    pthread_attr_setschedparam(&how, &place);
+    if (pthread_create(&thread, &how, errand_body, 0))
+        fprintf(stderr, "no thread for the service's errands: its lists and its settings' file are not there\n");
+}
+
+/* 1 when the errand was taken; 0 when another is on its way. */
+static int errand_ask(int kind, struct visitor *who, const char *word)
+{
+    if (atomic_load(&errand.state))
+        return 0;
+    errand.kind = kind;
+    errand.who = who;
+    errand.visit = who ? who->visit : 0;
+    snprintf(errand.word, sizeof errand.word, "%s", word ? word : "");
+    if (kind == E_KEEP)
+        settings_text(errand.text, sizeof errand.text);
+    atomic_store(&errand.state, 1);
+    sem_post(&errand.asked);
+    return 1;
+}
+
+/* Between two blocks: an errand that is done is answered, and the settings that changed are sent on their way to their file. */
+static void errands(void)
+{
+    if (atomic_load(&errand.state) == 2) {
+        if (errand.kind == E_MIDI) {
+#ifdef HR_ALSA
+            if (midi_in)
+                snd_rawmidi_close(midi_in);
+            midi_in = errand.opened;
+#endif
+            strcpy(midi_name, errand.word);
+            snprintf(midi_says, sizeof midi_says, "%s", errand.says);
+            snprintf(errand.answer, sizeof errand.answer, "HRPI midi %s open=%d bytes=%lu%s%s\n", midi_name, midi_open(), midi_bytes, midi_says[0] ? " why=" : "", midi_says);
+            keep_wanted = 1;
+        }
+        if (errand.kind != E_KEEP && errand.who && errand.who->state != GONE && errand.who->visit == errand.visit)
+            say(errand.who, errand.answer);
+        atomic_store(&errand.state, 0);
+    }
+    if (keep_wanted && errand_ask(E_KEEP, 0, 0))
+        keep_wanted = 0;
+}
+
+/* A line of the service's own: "HRPI " and what is asked. One line answers: at once, or when its errand is done. */
+static void service_line(struct visitor *v, char *text)
+{
+    char answer[900], *word = strtok(text + 5, " ");
+    if (!word)
+        snprintf(answer, sizeof answer, "HRPI ERR nothing asked\n");
+    else if (!strcmp(word, "sound")) {
+        int want = sound, side = input_channel, changed = 0, bad = 0;
+        char card[NAME];
+        strcpy(card, card_name);
+        while ((word = strtok(0, " ")) != 0) {
+            changed = 1;
+            if (!strcmp(word, "on") || !strcmp(word, "mute") || !strcmp(word, "off"))
+                want = !strcmp(word, "on") ? SOUND_ON : !strcmp(word, "mute") ? SOUND_MUTE : SOUND_OFF;
+            else if (!strncmp(word, "card=", 5) && device_named(word + 5))
+                strcpy(card, word + 5);
+            else if (!strcmp(word, "input=left") || !strcmp(word, "input=right"))
+                side = word[6] == 'r';
+            else
+                bad = 1;
+        }
+        if (bad)
+            snprintf(answer, sizeof answer, "HRPI ERR sound [on|mute|off] [card=hw:NAME] [input=left|right]\n");
+        else {
+            if (changed) {
+                int again_open = want != sound || strcmp(card, card_name) || (want != SOUND_OFF && !playing());
+                sound = want;
+                input_channel = side;
+                strcpy(card_name, card);
+                if (again_open)
+                    sound_apply();
+                keep_wanted = 1;
+            }
+            snprintf(answer, sizeof answer, "HRPI sound %s card=%s input=%s playing=%d%s%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", playing(),
+                     sound_says[0] ? " why=" : "", sound_says);
+        }
+    } else if (!strcmp(word, "midi")) {
+        word = strtok(0, " ");
+        if (word && strtok(0, " "))
+            word = "";
+        if (word && !device_named(word) && strcmp(word, "off"))
+            snprintf(answer, sizeof answer, "HRPI ERR midi [hw:NAME|off]\n");
+        else if (!word)
+            snprintf(answer, sizeof answer, "HRPI midi %s open=%d bytes=%lu%s%s\n", midi_name, midi_open(), midi_bytes, midi_says[0] ? " why=" : "", midi_says);
+        else if (errand_ask(E_MIDI, v, word))
+            return;                                     /* the answer comes when the device is opened */
+        else
+            snprintf(answer, sizeof answer, "HRPI ERR the service is busy: ask again\n");
+    } else if (!strcmp(word, "cards") || !strcmp(word, "midis")) {
+        if (errand_ask(word[0] == 'm' ? E_MIDIS : E_CARDS, v, 0))
+            return;                                     /* the answer comes when the list is made */
+        snprintf(answer, sizeof answer, "HRPI ERR the service is busy: ask again\n");
+    } else if (!strcmp(word, "about"))
+        snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
+    else
+        snprintf(answer, sizeof answer, "HRPI ERR no such line\n");
+    say(v, answer);
+}
+
+static void a_line(struct visitor *v)
+{
+    char *text = v->line;
+    if (v->state == GREETED) {                          /* before anything else: the mark of the nonce under the key, and what is asked for */
+        uint8_t said[HR_KEY_MARK], wanted[HR_KEY_MARK];
+        int side = !strncmp(text, "HRPS ", 5);
+        hr_key_mark(key, v->nonce, wanted);
+        if (strlen(text) != 5 + 2 * HR_KEY_MARK || (!side && strncmp(text, "HRPI ", 5)) || hr_key_unhex(text + 5, said, HR_KEY_MARK) || !hr_key_same(said, wanted, HR_KEY_MARK)) {
+            say(v, "HRPI no\n");
+            ++refused;
+            quiet_until = now_ns() + 1000000000LL;
+            let_go(v);
+        } else if (side) {
+            v->state = SIDE;
+            say(v, "HRPS ok\n");
+        } else if (editor) {
+            say(v, "ERR busy\n");
+            let_go(v);
+        } else {
+            v->state = CONSOLE;
+            editor = v;
+            say(v, "HRPI ok\n");
+        }
+        return;
+    }
+    if (v->state == UNDECIDED && !strcmp(text, "HRPS")) {
+        v->state = SIDE;
+        say(v, "HRPS ok\n");
+        return;
+    }
+    if (!strncmp(text, "HRPI ", 5)) {
+        service_line(v, text);
+        return;
+    }
+    if (v->state == UNDECIDED) {                        /* no key: the first line of the pedal's says that this is an editor */
+        if (editor) {
+            say(v, "ERR busy\n");
+            let_go(v);
+            return;
+        }
+        v->state = CONSOLE;
+        editor = v;
+    }
+    if (v->state != CONSOLE) {
+        say(v, "HRPI ERR not a line for the service\n");
+        return;
+    }
+    {
         long long from = now_ns();
         unsigned long began = again;
         double took;
         between_us = 0;
-        hr_pedal_line(line, to_editor, 0);
+        doing = text;
+        hr_pedal_line(text, to_editor, 0);
+        doing = "";
         took = (double)(now_ns() - from) / 1e3 - between_us;
         if (took > longest_line_us) {
             longest_line_us = took;
-            snprintf(longest_line, sizeof longest_line, "%.*s", (int)strcspn(line, " "), line);
+            snprintf(longest_line, sizeof longest_line, "%.*s", (int)strcspn(text, " "), text);
         }
         if (again != began && strlen(broke_in) + 20 < sizeof broke_in)
-            snprintf(broke_in + strlen(broke_in), 20, " %.*s", (int)strcspn(line, " ") > 16 ? 16 : (int)strcspn(line, " "), line);
+            snprintf(broke_in + strlen(broke_in), 20, " %.*s", (int)strcspn(text, " ") > 16 ? 16 : (int)strcspn(text, " "), text);
         ++lines;
-        return;
-    }
-    {                                                   /* before anything else: the mark of the nonce under the key */
-        uint8_t said[HR_KEY_MARK], wanted[HR_KEY_MARK];
-        hr_key_mark(key, nonce, wanted);
-        if (strlen(line) == 5 + 2 * HR_KEY_MARK && !strncmp(line, "HRPI ", 5) && !hr_key_unhex(line + 5, said, HR_KEY_MARK) && hr_key_same(said, wanted, HR_KEY_MARK)) {
-            through = 1;
-            say("HRPI ok\n");
-        } else {
-            say("HRPI no\n");
-            ++refused;
-            quiet_until = now_ns() + 1000000000LL;
-            let_go();
-        }
     }
 }
 
@@ -396,7 +835,6 @@ static void a_line(void)
  * goes to the one that asked: whether a key is asked for, the console's port, the version of the HyperRig that runs here and
  * the machine's name. No more than ten answers in a second. */
 static int finder = -1, console_port;
-static char version[40] = "-", machine[64] = "-";
 
 static void found(void)
 {
@@ -428,79 +866,105 @@ static void hear_version(const uint8_t *bytes, unsigned count, void *to)
         sscanf(text, "HRID %*d %39[0-9A-Za-z.+-]", version);
 }
 
-/* What came on the network, for up to `wait` milliseconds. */
-static void serve(int wait)
+static void welcome(void)
 {
-    struct pollfd p[3] = { { listener, POLLIN, 0 }, { editor, POLLIN, 0 }, { finder, POLLIN, 0 } };   /* one that is not there is passed over */
-    int one = 1;
-    if (editor >= 0 && !through && now_ns() > answer_by)
-        let_go();
-    if (waiting_count)
-        p[1].events |= POLLOUT;
-    if (poll(p, 3, wait) <= 0)
+    static const char busy[] = "ERR busy\n";
+    struct visitor *v = 0;
+    int come = accept(listener, 0, 0), one = 1, k;
+    if (come < 0)
         return;
-    if (p[2].revents & POLLIN)
-        found();
-    if (editor >= 0 && (p[1].revents & POLLOUT))
-        pass_on();
-    if (p[0].revents & POLLIN) {
-        int come = accept(listener, 0, 0);
-        if (come >= 0 && (editor >= 0 || now_ns() < quiet_until)) {
-            static const char busy[] = "ERR busy\n";
-            send(come, busy, sizeof busy - 1, MSG_NOSIGNAL);
-            close(come);
-        } else if (come >= 0) {
-            char greeting[16 + 2 * HR_KEY_NONCE] = "HRPI 0\n";
-            editor = come;
-            have = 0;
-            setsockopt(editor, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-            fcntl(editor, F_SETFL, fcntl(editor, F_GETFL) | O_NONBLOCK);
-            through = !keyed;
-            if (keyed) {
-                char digits[2 * HR_KEY_NONCE + 1];
-                if (hr_key_nonce(nonce)) {
-                    let_go();
-                    return;
-                }
-                hr_key_hex(nonce, HR_KEY_NONCE, digits);
-                snprintf(greeting, sizeof greeting, "HRPI 1 %s\n", digits);
-                answer_by = now_ns() + 5000000000LL;
-            }
-            say(greeting);
-        }
+    for (k = 0; k < VISITORS && !v; ++k)
+        if (visitors[k].state == GONE)
+            v = &visitors[k];
+    if (!v || now_ns() < quiet_until) {
+        send(come, busy, sizeof busy - 1, MSG_NOSIGNAL);
+        close(come);
+        return;
     }
-    if (editor >= 0 && (p[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-        char got[512];
-        ssize_t n = recv(editor, got, sizeof got, 0), i;
-        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
-            let_go();
-        for (i = 0; i < n && editor >= 0; ++i)
-            if (got[i] == '\n') {
-                if (have && line[have - 1] == '\r')
-                    --have;
-                line[have] = 0;
-                if (have < LINE - 1 && have)            /* a line that was too long was cut off and is not given */
-                    a_line();
-                have = 0;
-            } else if (have < LINE - 1)
-                line[have++] = got[i];
-            else
-                have = LINE - 1;
+    v->fd = come;
+    v->have = 0;
+    ++v->visit;
+    setsockopt(come, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    fcntl(come, F_SETFL, fcntl(come, F_GETFL) | O_NONBLOCK);
+    if (keyed) {
+        char digits[2 * HR_KEY_NONCE + 1], greeting[16 + 2 * HR_KEY_NONCE];
+        if (hr_key_nonce(v->nonce)) {
+            close(come);
+            v->fd = -1;
+            return;
+        }
+        hr_key_hex(v->nonce, HR_KEY_NONCE, digits);
+        snprintf(greeting, sizeof greeting, "HRPI 1 %s\n", digits);
+        v->state = GREETED;
+        v->answer_by = now_ns() + 5000000000LL;
+        say(v, greeting);
+    } else {
+        v->state = UNDECIDED;
+        say(v, "HRPI 0\n");
+    }
+}
+
+/* What came on the network, for up to `wait` nanoseconds. */
+static void serve(long long wait)
+{
+    struct pollfd p[2 + VISITORS] = { { listener, POLLIN, 0 }, { finder, POLLIN, 0 } };   /* one that is not there is passed over */
+    struct timespec t = { (time_t)(wait / 1000000000LL), (long)(wait % 1000000000LL) };
+    int k;
+    for (k = 0; k < VISITORS; ++k) {
+        struct visitor *v = &visitors[k];
+        if (v->state == GREETED && now_ns() > v->answer_by)
+            let_go(v);
+        p[2 + k].fd = v->state == GONE ? -1 : v->fd;
+        p[2 + k].events = (short)(POLLIN | (v == editor && waiting_count ? POLLOUT : 0));
+        p[2 + k].revents = 0;
+    }
+    if (ppoll(p, 2 + VISITORS, &t, 0) <= 0)
+        return;
+    if (p[1].revents & POLLIN)
+        found();
+    if (p[0].revents & POLLIN)
+        welcome();
+    for (k = 0; k < VISITORS; ++k) {
+        struct visitor *v = &visitors[k];
+        if (v->state == GONE || p[2 + k].fd != v->fd)
+            continue;
+        if (v == editor && (p[2 + k].revents & POLLOUT))
+            pass_on();
+        if (v->state != GONE && (p[2 + k].revents & (POLLIN | POLLHUP | POLLERR))) {
+            char got[512];
+            ssize_t n = recv(v->fd, got, sizeof got, 0), i;
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+                let_go(v);
+            for (i = 0; i < n && v->state != GONE; ++i)
+                if (got[i] == '\n') {
+                    if (v->have && v->line[v->have - 1] == '\r')
+                        --v->have;
+                    v->line[v->have] = 0;
+                    if (v->have < LINE - 1 && v->have)  /* a line that was too long was cut off and is not given */
+                        a_line(v);
+                    v->have = 0;
+                } else if (v->have < LINE - 1)
+                    v->line[v->have++] = got[i];
+                else
+                    v->have = LINE - 1;
+        }
     }
 }
 
 int main(int argc, char **argv)
 {
     struct sockaddr_in where;
-    int port = 5155, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0;
-    const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0;
+    int port = 5155, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
+    const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0, *input = 0, *midi = 0;
+    long long due;
     if (argc < 2)
-        return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--card DEVICE [--input left|right] [--mute]]\n"), 2;
+        return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
+                               "[--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]\n"), 2;
     for (k = 2; k < argc; ++k)
         if (!strcmp(argv[k], "--open"))
             open_to_all = 1;
         else if (!strcmp(argv[k], "--mute"))
-            muted = 1;
+            mute = 1;
         else if (k + 1 >= argc)
             return fprintf(stderr, "%s wants a word behind it, or is no option\n", argv[k]), 2;
         else if (!strcmp(argv[k], "--port"))
@@ -511,16 +975,22 @@ int main(int argc, char **argv)
             mode = atoi(argv[++k]);
         else if (!strcmp(argv[k], "--flash"))
             flash = argv[++k];
+        else if (!strcmp(argv[k], "--settings"))
+            settings_file = argv[++k];
         else if (!strcmp(argv[k], "--key"))
             key_file = argv[++k];
         else if (!strcmp(argv[k], "--card"))
             card = argv[++k];
         else if (!strcmp(argv[k], "--input"))
-            input_channel = !strcmp(argv[++k], "right");
+            input = argv[++k];
+        else if (!strcmp(argv[k], "--midi"))
+            midi = argv[++k];
         else
             return fprintf(stderr, "%s is no option\n", argv[k]), 2;
     if (!key_file == !open_to_all)
         return fprintf(stderr, "say --key FILE, or --open for a trial on a network that is one's own\n"), 2;
+    if ((card && !device_named(card)) || (midi && !device_named(midi)))
+        return fprintf(stderr, "a card or a MIDI device is named as ALSA names it: hw:NAME\n"), 2;
     if (key_file && hr_key_read(key_file, key))
         return fprintf(stderr, "%s is no key: 64 hexadecimal digits\n", key_file), 1;
     keyed = !!key_file;
@@ -528,6 +998,8 @@ int main(int argc, char **argv)
         return fprintf(stderr, "%s cannot be the pedal's flash: %s\n", flash, strerror(errno)), 1;
     if (mode < 0 ? hr_pedal_switch_on(argv[1]) : hr_pedal_start(argv[1], mode))
         return fprintf(stderr, "the pedal does not start: %s\n", hr_pedal_fault()), 1;
+    for (k = 0; k < VISITORS; ++k)
+        visitors[k].fd = -1;
     memset(&where, 0, sizeof where);
     where.sin_family = AF_INET;
     where.sin_port = htons((uint16_t)port);
@@ -536,7 +1008,7 @@ int main(int argc, char **argv)
         return fprintf(stderr, "%s is no address\n", bind_to), 2;
     listener = socket(AF_INET, SOCK_STREAM, 0);
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    if (listener < 0 || bind(listener, (struct sockaddr *)&where, sizeof where) || listen(listener, 2))
+    if (listener < 0 || bind(listener, (struct sockaddr *)&where, sizeof where) || listen(listener, 4))
         return fprintf(stderr, "port %d cannot be listened on: %s\n", port, strerror(errno)), 1;
     fcntl(listener, F_SETFL, fcntl(listener, F_GETFL) | O_NONBLOCK);
     console_port = port;
@@ -553,51 +1025,57 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
+    settings_read();                                    /* what was kept, then what this run is told */
     if (card) {
-#ifdef HR_ALSA
-        struct sched_param real_time = { .sched_priority = 70 };
-        if (open_one(&card_out, card, SND_PCM_STREAM_PLAYBACK) || open_one(&card_in, card, SND_PCM_STREAM_CAPTURE))
-            return 1;
-        if (mlockall(MCL_CURRENT | MCL_FUTURE))
-            fprintf(stderr, "the memory is not held in place (no right to): a block may come late when it is fetched\n");
-        if (sched_setscheduler(0, SCHED_FIFO, &real_time))
-            fprintf(stderr, "no real-time scheduler (no right to): other programs can hold a block up\n");
-        else
-            real_time_place = 1;
-        a_block = card_block;
-#else
-        return fprintf(stderr, "this build has no sound card in it (make ... ALSA=1)\n"), 2;
-#endif
+        strcpy(card_name, card);
+        sound = mute ? SOUND_MUTE : SOUND_ON;
     }
+    if (input)
+        input_channel = !strcmp(input, "right");
+    if (midi)
+        strcpy(midi_name, midi);
+#ifdef HR_ALSA
+    {                                                   /* a place before other programs, and the memory held: asked for once, for any card that comes */
+        struct sched_param real_time = { .sched_priority = 70 };
+        int held = !mlockall(MCL_CURRENT | MCL_FUTURE);
+        real_time_place = !sched_setscheduler(0, SCHED_FIFO, &real_time);
+        if (sound != SOUND_OFF && !held)
+            fprintf(stderr, "the memory is not held in place (no right to): a block may come late when it is fetched\n");
+        if (sound != SOUND_OFF && !real_time_place)
+            fprintf(stderr, "no real-time scheduler (no right to): other programs can hold a block up\n");
+    }
+#endif
     hr_pedal_between(block_between, 0);
+    errand_begin();
     clock_begin(real_time_place);
     hr_pedal_slice(slice, 0);
-    printf("hr_service: the pedal's console on port %d (%s), %s%.0d; %s%s%s\n", port, keyed ? "with its key" : "open to all",
-           mode < 0 ? "switched on as a pedal is" : "mode ", mode < 0 ? 0 : mode,
-           card ? "the sound card " : "no sound card: blocks of silence at the pace of real ones", card ? card : "", card && muted ? ", its output silent" : "");
+    sound_apply();                                      /* the card starts when everything else is ready: its first blocks are not kept waiting */
+    midi_apply();
+    printf("hr_service: the pedal's console on port %d (%s), %s%.0d; sound %s%s%s%s%s; MIDI in %s%s%s\n", port, keyed ? "with its key" : "open to all",
+           mode < 0 ? "switched on as a pedal is" : "mode ", mode < 0 ? 0 : mode, SOUND_WORD[sound], playing() ? " with " : "", playing() ? card_name : "",
+           sound != SOUND_OFF && !playing() ? ", but no card: " : "", sound != SOUND_OFF && !playing() ? sound_says : "",
+           midi_name, midi_says[0] ? ", but: " : "", midi_says);
     fflush(stdout);
-#ifdef HR_ALSA
-    if (card && card_begin())                           /* the card starts when everything else is ready: its first blocks are not kept waiting */
-        return 1;
-    while (card && !stop && !hr_pedal_fault()) {
-        card_block(0);
-        serve(0);
-    }
-#endif
-    if (!card) {
-        long long due = now_ns();
-        while (!stop && !hr_pedal_fault()) {
+    due = now_ns();
+    while (!stop && !hr_pedal_fault()) {
+        if (playing()) {
+            a_block();                                  /* waits for the card's next block */
+            serve(0);
+            due = now_ns();
+        } else {                                        /* no card: blocks of silence at the pace of real ones */
             long long wait = due - now_ns();
             if (wait <= 0) {
                 if (wait < -(long long)FAR_BEHIND * BLOCK_NS) {
                     due = now_ns();                     /* a long line was done: the blocks it took are not made up for */
                     ++skipping;
                 }
-                silent_block(0);
+                a_block();
                 due += BLOCK_NS;
             } else
-                serve((int)(wait / 1000000));
+                serve(wait);
         }
+        midi_turn();
+        errands();
     }
     if (hr_pedal_fault())
         fprintf(stderr, "the pedal's code stopped: %s\n", hr_pedal_fault());
@@ -611,7 +1089,10 @@ int main(int argc, char **argv)
                "the second processor held %lu, the flash's lock %lu\n", ways[0], ways[1], ways[2], ways[3], ways[4], ways[5]);
     }
     printf("hr_service: %lu lines, the longest (%s) %.0f microseconds of its own; %lu connections refused for their mark; %lu blocks, the longest %.0f microseconds, "
-           "%lu longer than a block lasts; the card began again %lu times (in the lines:%s); %d times far behind the blocks' pace\n", lines,
-           longest_line[0] ? longest_line : "none", longest_line_us, refused, blocks, longest_us, late, again, broke_in[0] ? broke_in : " none", skipping);
+           "%lu longer than a block lasts; the card began again %lu times (in the lines:%s); %d times far behind the blocks' pace; %lu bytes of MIDI came in\n", lines,
+           longest_line[0] ? longest_line : "none", longest_line_us, refused, blocks, longest_us, late, again, broke_in[0] ? broke_in : " none", skipping, midi_bytes);
+#ifdef HR_ALSA
+    card_end();
+#endif
     return hr_pedal_fault() ? 1 : 0;
 }
