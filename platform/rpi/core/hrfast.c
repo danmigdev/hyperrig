@@ -1852,11 +1852,300 @@ static void dynamics(struct hr_cpu *c)
 #define HR_FAST_DYNAMICS(x)
 #endif
 
+/* --- the input's high-pass switched in and out: switched_high_pass_switch ---
+ *
+ * Every block of 128 samples, in place. The state of the sound (HR_PEDAL_STATE) has the setting asked for at 12976 (odd while
+ * it is being written), the one last taken at 660, whether the high-pass is wanted at 12980, and a glide of 64 sets of five
+ * coefficients at 12984 with a halfword for each at 14264. The high-pass's record (HR_PEDAL_HIGH_PASS): its two stages at 0
+ * (switched_high_pass_cascade's record), the set in use at 64 (C1, C2 of the first stage, C1, C2 of the second, G), the glide
+ * at 84 and its halfwords at 1364 (the last set, at 1344, is where it ends), the halfword in use at 1492, the block as it came
+ * in at 1496, the cross-fade's place (0 to 2048) at 2008, the sets of the glide left at 2012, the mode at 2016 (0 off, 1 on, 2
+ * fading in, 3 fading out) and whether it is wanted at 2017.
+ *
+ * A new setting is taken when it is even and still the same after the glide is copied. On: the glide goes on a set a block and
+ * the block goes through the stages. Off: nothing. Wanted while off: the last set at once, the stages' state cleared, and a
+ * fade in. Fading: the block through the stages, then the dry block plus the difference times the place over 2048, the
+ * place 128 further each block (back each block when fading out). The registers r4 to r11 are tracked where the pedal changes
+ * them, since the stages' function keeps them on the stack. */
+#ifdef HR_NATIVE_switched_high_pass_switch
+static void high_pass_switch(struct hr_cpu *c)
+{
+    const uint32_t a = HR_PEDAL_STATE, b = HR_PEDAL_HIGH_PASS, at = c->r[0], asked = LD32(a + 12976u);
+    struct hr_cpu own = *c;
+    uint32_t r0, r1, r2 = 3244u, r3 = LD32(a + 660u), r4 = c->r[4], r6 = c->r[6], r7 = c->r[7], r11 = c->r[11], mode, on, k, j;
+    kept_up_to(c, 11);
+    if (asked != r3 && !(asked & 1u)) {                 /* a new setting */
+        r0 = LD32(a + 12980u);
+        r3 = r0 ? 1u : 0u;
+        r6 = 2017u;
+        ST8(b + 2017u, r3);
+        if (r0) {
+            for (k = 0; k < 64u; ++k) {
+                for (j = 0; j < 5u; ++j) {
+                    r6 = LD32(a + 12984u + 20u * k + 4u * j);
+                    ST32(b + 84u + 20u * k + 4u * j, r6);
+                }
+                ST16(b + 1364u + 2u * k, LD16U(a + 14264u + 2u * k));
+            }
+            r2 = b + 1364u;
+            r3 = 64u;
+            r4 = a + 14264u;
+            r7 = b + 1364u;
+            r11 = 14264u;
+            ST32(b + 2012u, 64u);
+        }
+        if (LD32(a + 12976u) != asked)                  /* written over meanwhile: the glide is not taken */
+            ST32(b + 2012u, 0);
+        else
+            ST32(a + 660u, asked);
+    }
+    mode = LD8U(b + 2016u);
+    on = LD8U(b + 2017u);
+    own.sp = c->sp - 36u;
+    own.r[5] = at;
+    own.r[8] = asked;
+    own.r[9] = a;
+    own.r[10] = b;
+    if (mode) {
+        int set = 0;
+        r0 = mode;
+        r3 = (mode - 1u) & 255u;
+        if (r3 <= 1u) {                                 /* on or fading in, and no longer wanted */
+            r3 = 3u;
+            set = !on;
+        } else if (mode == 3u) {                        /* fading out, and wanted again */
+            r3 = 2u;
+            set = on != 0;
+        }
+        if (set) {
+            ST8(b + 2016u, r3);
+            r0 = r3;
+        }
+        r2 = LD32(b + 2012u);
+        if (r2) {                                       /* the glide's next set */
+            const uint32_t step = 64u - r2, from = b + 84u + 20u * step;
+            for (j = 0; j < 5u; ++j) {
+                r7 = LD32(from + 4u * j);
+                ST32(b + 64u + 4u * j, r7);
+            }
+            r3 = LD16U(b + 1364u + (step << 1));
+            ST16(b + 1492u, r3);
+            ST32(b + 2012u, r2 - 1u);
+            ST32(b, LD32(b + 64u));
+            ST32(b + 4u, LD32(b + 68u));
+            ST32(b + 8u, LD32(b + 80u));
+            ST32(b + 32u, LD32(b + 72u));
+            ST32(b + 36u, LD32(b + 76u));
+            r4 = 746u;
+            r6 = b + 84u;
+        }
+        if (r0 == 1u) {                                 /* on: the stages alone */
+            own.r[0] = at;
+            own.r[1] = 128u;
+            own.r[2] = b;
+            own.r[3] = r3;
+            own.r[4] = r4;
+            own.r[6] = r6;
+            own.r[7] = r7;
+            own.r[11] = r11;
+            own.rets = HR_PEDAL_BACK_switched_high_pass_switch_switched_high_pass_cascade;
+            f_switched_high_pass_cascade(&own);
+            for (k = 0; k < 4u; ++k)                    /* as the stages leave them */
+                c->r[k] = own.r[k];
+            return;
+        }
+    } else {
+        if (!on) {                                      /* off */
+            c->r[0] = 0;
+            c->r[1] = 0;
+            c->r[2] = r2;
+            c->r[3] = r3;
+            return;
+        }
+        for (j = 0; j < 5u; ++j)                        /* wanted: the glide's end at once, and a fade in */
+            ST32(b + 64u + 4u * j, LD32(b + 1344u + 4u * j));
+        ST16(b + 1492u, LD16U(b + 1490u));
+        ST32(b + 2012u, 0);
+        ST32(b, LD32(b + 64u));
+        ST32(b + 4u, LD32(b + 68u));
+        r3 = LD32(b + 80u);
+        ST32(b + 8u, r3);
+        r4 = LD32(b + 72u);
+        ST32(b + 32u, r4);
+        ST32(b + 36u, LD32(b + 76u));
+        ST32(b + 12u, (uint32_t)((uint64_t)((int64_t)(int32_t)LD32(at) * (int32_t)r3) >> 32));
+        for (j = 16u; j < 32u; j += 4u)
+            ST32(b + j, 0);
+        for (j = 44u; j < 64u; j += 4u)
+            ST32(b + j, 0);
+        ST8(b + 2016u, 2u);
+        ST32(b + 2008u, 0);
+        r3 = 0;
+    }
+    for (k = 0; k < 128u; ++k)                          /* the block as it came in */
+        ST32(b + 1496u + 4u * k, LD32(at + 4u * k));
+    own.r[0] = at;
+    own.r[1] = 128u;
+    own.r[2] = b;
+    own.r[3] = r3;
+    own.r[4] = r4;
+    own.r[6] = r6;
+    own.r[7] = r7;
+    own.r[11] = r11;
+    own.rets = HR_PEDAL_BACK_switched_high_pass_switch_switched_high_pass_cascade_2;
+    f_switched_high_pass_cascade(&own);
+    if (LD8U(b + 2016u) == 2u) {                        /* fading in */
+        uint32_t out = 0, f = 0;
+        for (k = 0; k < 128u; ++k) {
+            const uint32_t d = LD32(b + 1496u + 4u * k), t = LD32(b + 2008u) + k + 1u;
+            f = LD32(at + 4u * k);
+            out = (uint32_t)(((uint64_t)((int64_t)(int32_t)f * (int32_t)t) - (uint64_t)((int64_t)(int32_t)d * (int32_t)t)) >> 11) + d;
+            ST32(at + 4u * k, out);
+        }
+        r0 = 502u;
+        r1 = LD32(b + 2008u) + 128u;
+        ST32(b + 2008u, r1);
+        if (r1 > 2047u) {
+            ST32(b + 2008u, 2048u);
+            ST8(b + 2016u, 1u);
+            r0 = 2016u;
+            r1 = 1u;
+        }
+        c->r[2] = out;                                  /* as the pedal's function leaves them */
+        c->r[3] = f;
+    } else {                                            /* fading out */
+        uint32_t out = 0;
+        for (k = 0; k < 128u; ++k) {
+            const uint32_t t = LD32(b + 2008u) - 1u - k, f = LD32(at + 4u * k), d = LD32(b + 1496u + 4u * k);
+            out = (uint32_t)(((uint64_t)((int64_t)(int32_t)f * (int32_t)t) - (uint64_t)((int64_t)(int32_t)d * (int32_t)t)) >> 11) + d;
+            ST32(at + 4u * k, out);
+        }
+        r0 = 502u;
+        r1 = LD32(b + 2008u) - 128u;
+        ST32(b + 2008u, r1);
+        if (!r1) {
+            ST8(b + 2016u, 0);
+            r0 = 2016u;
+        }
+        c->r[2] = 502u;                                 /* as the pedal's function leaves them */
+        c->r[3] = out;
+    }
+    c->r[0] = r0;
+    c->r[1] = r1;
+}
+#define HR_FAST_HIGH_PASS_SWITCH(x) x(switched_high_pass_switch, high_pass_switch)
+#else
+#define HR_FAST_HIGH_PASS_SWITCH(x)
+#endif
+
+/* --- the effects' change of rate by two, any count: effect_resampling_down, effect_resampling_up ---
+ *
+ * A COUNT that is a multiple of four goes to the functions above (KIND 2 to the ones of four pairs of taps, any other to the
+ * ones of five), called as the pedal calls them; any other count above 0 is done here, one output at a time, with the taps
+ * that the build's tables give for KIND (the number of pairs, and where the pairs' taps are: HR_PEDAL_RESAMPLING_*). Down: an
+ * output from the middle input times one half and the pairs around it, over 2^31. Up: each input goes out N samples late,
+ * and before it the point half way to the one before, from the pairs around it, over 2^30. Both rounded down and held within
+ * 31 bits. The tables give no 0 for N (the pedal's loop of taps would not end on it). */
+#ifdef HR_NATIVE_effect_resampling_down
+static void resampling_down(struct hr_cpu *c)
+{
+    const uint32_t in = c->r[0], out = c->r[1], count = c->r[2], kind = c->r[3], sp = c->sp - 56u;
+    uint32_t n, taps, i, k, value, high;
+    kept_for_caller(c);
+    ST32(sp, out);                                      /* where the pedal's function keeps it */
+    if (!(count & 3u)) {
+        struct hr_cpu own = *c;
+        own.sp = sp;
+        if (kind == 2u) {
+            own.rets = HR_PEDAL_BACK_effect_resampling_down_effect_resampling_down4;
+            f_effect_resampling_down4(&own);
+        } else {
+            own.rets = HR_PEDAL_BACK_effect_resampling_down_effect_resampling_down5;
+            f_effect_resampling_down5(&own);
+        }
+        for (k = 0; k < 4u; ++k)
+            c->r[k] = own.r[k];
+        return;
+    }
+    if ((int32_t)count < 1)
+        return;
+    n = LD32(HR_PEDAL_RESAMPLING_COUNTS + (kind << 2));
+    taps = LD32(HR_PEDAL_RESAMPLING_TAPS + (kind << 2));
+    for (i = 0; i < count; ++i) {
+        const uint32_t on = in + 8u * (i - n) + 8u, back = on - 8u;
+        uint64_t sum = (uint64_t)(int64_t)(int32_t)LD32(in + 8u * (i - n) + 4u) << 30;
+        for (k = 0; k < n; ++k) {
+            const int64_t tap = (int32_t)LD32(taps + 4u * k);
+            sum += (uint64_t)(tap * (int32_t)LD32(on + 8u * k));
+            sum += (uint64_t)(tap * (int32_t)LD32(back - 8u * k));
+        }
+        held(sum, 31, &value, &high);
+        ST32(out + 4u * i, value);
+    }
+    c->r[1] = taps;                                     /* as the pedal's function leaves them */
+    c->r[3] = out;
+}
+#define HR_FAST_RESAMPLING_DOWN(x) x(effect_resampling_down, resampling_down)
+#else
+#define HR_FAST_RESAMPLING_DOWN(x)
+#endif
+
+#ifdef HR_NATIVE_effect_resampling_up
+static void resampling_up(struct hr_cpu *c)
+{
+    const uint32_t in = c->r[0], out = c->r[1], count = c->r[2], kind = c->r[3], sp = c->sp - 68u;
+    uint32_t n, taps, i, k, value, high, last = 0;
+    kept_for_caller(c);
+    ST32(sp + 12u, in);                                 /* where the pedal's function keeps it */
+    if (!(count & 3u)) {
+        struct hr_cpu own = *c;
+        own.sp = sp;
+        own.r[15] = count;
+        if (kind == 2u) {
+            own.rets = HR_PEDAL_BACK_effect_resampling_up_effect_resampling_up4;
+            f_effect_resampling_up4(&own);
+        } else {
+            own.rets = HR_PEDAL_BACK_effect_resampling_up_effect_resampling_up5;
+            f_effect_resampling_up5(&own);
+        }
+        for (k = 0; k < 4u; ++k)
+            c->r[k] = own.r[k];
+        return;
+    }
+    if ((int32_t)count < 1)
+        return;
+    n = LD32(HR_PEDAL_RESAMPLING_COUNTS + (kind << 2));
+    taps = LD32(HR_PEDAL_RESAMPLING_TAPS + (kind << 2));
+    ST32(sp, 1u - n);                                   /* and these */
+    ST32(sp + 4u, taps);
+    ST32(sp + 8u, n);
+    for (i = 0; i < count; ++i) {
+        const uint32_t on = in + 4u * (1u - n + i), back = on - 4u;
+        uint64_t sum = 0;
+        for (k = 0; k < n; ++k) {
+            const int64_t tap = (int32_t)LD32(taps + 4u * k);
+            last = LD32(on + 4u * k);
+            sum += (uint64_t)(tap * (int32_t)last);
+            sum += (uint64_t)(tap * (int32_t)LD32(back - 4u * k));
+        }
+        held(sum, 30, &value, &high);
+        ST32(out + 8u * i, value);
+        ST32(out + 8u * i + 4u, LD32(on));
+    }
+    c->r[2] = last;                                     /* as the pedal's function leaves them */
+    c->r[3] = count;
+}
+#define HR_FAST_RESAMPLING_UP(x) x(effect_resampling_up, resampling_up)
+#else
+#define HR_FAST_RESAMPLING_UP(x)
+#endif
+
 #define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x) HR_FAST_SECTIONS(x) HR_FAST_ONE_POLE(x) \
     HR_FAST_READ_RATE(x) HR_FAST_PEAK(x) HR_FAST_SHIFT(x) HR_FAST_GAIN_SHIFT(x) HR_FAST_CONVERT(x) HR_FAST_STAGE_COPY(x) \
     HR_FAST_GAIN_RAMP(x) HR_FAST_GAIN_SCALE(x) HR_FAST_GAIN_CLIP(x) HR_FAST_REMOVAL_PEAK(x) HR_FAST_TAP(x) HR_FAST_DOWN4(x) HR_FAST_UP4(x) \
     HR_FAST_DOWN5(x) HR_FAST_UP5(x) HR_FAST_REMOVAL(x) HR_FAST_GAIN(x) HR_FAST_RING_WRITE(x) \
-    HR_FAST_SHIFT_LEFT(x) HR_FAST_STAGE_MIX(x) HR_FAST_BIQUAD(x) HR_FAST_HIGH_PASS(x) HR_FAST_DYNAMICS(x)
+    HR_FAST_SHIFT_LEFT(x) HR_FAST_STAGE_MIX(x) HR_FAST_BIQUAD(x) HR_FAST_HIGH_PASS(x) HR_FAST_DYNAMICS(x) \
+    HR_FAST_HIGH_PASS_SWITCH(x) HR_FAST_RESAMPLING_DOWN(x) HR_FAST_RESAMPLING_UP(x)
 
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \

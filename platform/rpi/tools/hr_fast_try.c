@@ -632,6 +632,63 @@ static int dynamics(struct hr_cpu *c, char *what, size_t room)
     return top < AREA_END;
 }
 
+/* --- the high-pass switched in and out: a block, the state's setting and glide, the high-pass's record (core/hrfast.c has
+ * what each word is): mostly what the pedal has there, sometimes anything --- */
+#ifdef HR_NATIVE_switched_high_pass_switch
+static int high_pass_switch(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t a = HR_PEDAL_STATE, b = HR_PEDAL_HIGH_PASS, at = take(512u + 16u), last = (uint32_t)next() & ~1u;
+    uint32_t k;
+    for (k = 0; k < 128; ++k)
+        ST32(at + 4u * k, chance(50) ? value() : (uint32_t)((int32_t)below(1u << 26) - (1 << 25)));
+    ST32(a + 660u, last);
+    ST32(a + 12976u, chance(40) ? last : chance(80) ? (uint32_t)next() & ~1u : (uint32_t)next() | 1u);
+    ST32(a + 12980u, chance(50) ? 0u : chance(80) ? 1u : (uint32_t)next());
+    for (k = 0; k < 320; ++k)
+        ST32(a + 12984u + 4u * k, chance(80) ? (uint32_t)((int32_t)below(1u << 31) - (1 << 30)) : value());
+    fill(a + 14264u, 128u, 1);
+    fill(b, 2008u, 0);
+    for (k = 0; k < 5; ++k) {                           /* the set in use and the last of the glide: coefficients of a size the stages take */
+        ST32(b + 64u + 4u * k, k == 4 ? 0x7FFF0000u - below(1u << 20) : (uint32_t)((int32_t)below(1u << 31) - (1 << 30)));
+        ST32(b + 1344u + 4u * k, k == 4 ? 0x7FFF0000u - below(1u << 20) : (uint32_t)((int32_t)below(1u << 31) - (1 << 30)));
+    }
+    ST32(b + 2008u, chance(70) ? 128u * below(17) : chance(50) ? below(4096) : (uint32_t)next());
+    ST32(b + 2012u, chance(50) ? 0u : chance(80) ? below(65) : below(200));
+    ST8(b + 2016u, chance(90) ? below(4) : below(256));
+    ST8(b + 2017u, chance(90) ? below(2) : below(256));
+    registers(c, at, (uint32_t)next(), (uint32_t)next());
+    snprintf(what, room, "mode=%u wanted=%u place=%u glide=%u asked=%#x last=%#x on=%#x", LD8U(b + 2016u), LD8U(b + 2017u), LD32(b + 2008u),
+             LD32(b + 2012u), LD32(a + 12976u), last, LD32(a + 12980u));
+    return top < AREA_END;
+}
+#endif
+
+/* --- the change of rate by two, any count: the build's tables for KIND made up here (pairs of taps, the taps), the samples
+ * around FROM, the count (a multiple of four goes to the functions of four or five pairs; never 0, as the pedal's loops do not
+ * end on it), KIND --- */
+#if defined(HR_NATIVE_effect_resampling_down) || defined(HR_NATIVE_effect_resampling_up)
+static int resampling_any(struct hr_cpu *c, int up, char *what, size_t room)
+{
+    const uint32_t kind = chance(60) ? below(3) : 2u, n = 1u + below(chance(70) ? 6u : 12u), taps = take(4u * n);
+    const uint32_t count = chance(35) ? 4u * (1u + below(chance(50) ? 4u : 64u)) : chance(90) ? (1u + below(260)) | (chance(50) ? 1u : 2u) : 0x80000000u | (uint32_t)next() | 1u;
+    const uint32_t ins = (int32_t)count < 1 ? 8u : up ? count : 2u * count, outs = (int32_t)count < 1 ? 8u : up ? 2u * count : count;
+    const uint32_t base = take(4u * ins + 256u), from = base + 128u, to = chance(20) ? base + 4u * below(48) : take(4u * outs + 16u);
+    uint32_t k;
+    fill(base, 4u * ins + 256u, 0);
+    if (chance(50))                                     /* sound of a guitar's size: the sums mostly fit */
+        for (k = 0; k < ins + 64u; ++k)
+            ST32(base + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)));
+    for (k = 0; k < n; ++k)
+        ST32(taps + 4u * k, chance(80) ? (uint32_t)((int32_t)below(1u << 30) - (1 << 29)) : value());
+    ST32(HR_PEDAL_RESAMPLING_COUNTS + 4u * kind, n);
+    ST32(HR_PEDAL_RESAMPLING_TAPS + 4u * kind, taps);
+    snprintf(what, room, "%s count=%#x kind=%u pairs=%u to-from=%d", up ? "up" : "down", count, kind, n, (int32_t)(to - from));
+    registers(c, from, to, count);
+    c->r[3] = kind;
+    return top < AREA_END;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -731,6 +788,15 @@ int main(int argc, char **argv)
 #ifdef HR_NATIVE_dsp_dynamics_processing_kernel
         { "dsp_dynamics_processing_kernel", f_dsp_dynamics_processing_kernel, -31, 0 },
 #endif
+#ifdef HR_NATIVE_switched_high_pass_switch
+        { "switched_high_pass_switch", f_switched_high_pass_switch, -32, 0 },
+#endif
+#ifdef HR_NATIVE_effect_resampling_down
+        { "effect_resampling_down", f_effect_resampling_down, -33, 0 },
+#endif
+#ifdef HR_NATIVE_effect_resampling_up
+        { "effect_resampling_up", f_effect_resampling_up, -34, 0 },
+#endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
     unsigned long t;
@@ -767,6 +833,12 @@ int main(int argc, char **argv)
         case -29: fits = biquad(&c, what, sizeof what); break;
         case -30: fits = high_pass(&c, what, sizeof what); break;
         case -31: fits = dynamics(&c, what, sizeof what); break;
+#ifdef HR_NATIVE_switched_high_pass_switch
+        case -32: fits = high_pass_switch(&c, what, sizeof what); break;
+#endif
+#if defined(HR_NATIVE_effect_resampling_down) || defined(HR_NATIVE_effect_resampling_up)
+        case -33: case -34: fits = resampling_any(&c, list[k].taps == -34, what, sizeof what); break;
+#endif
         case -20: case -21: case -22: case -23: fits = by_two(&c, list[k].taps == -21 || list[k].taps == -23, what, sizeof what); break;
         default: fits = layer(&c, list[k].taps, what, sizeof what); break;
         }

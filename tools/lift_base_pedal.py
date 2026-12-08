@@ -50,7 +50,10 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
           'effect_resampling_down4', 'effect_resampling_up4', 'effect_resampling_down5', 'effect_resampling_up5',
           'pattern_removal_removal', 'block_gain_gain', 'rate_leaves_ring_write', 'block_shift_shift_left',
           'dsp_stage_mix', 'biquad_residual', 'switched_high_pass_cascade',
-          'dsp_dynamics_processing_kernel')
+          'dsp_dynamics_processing_kernel', 'switched_high_pass_switch', 'effect_resampling_down', 'effect_resampling_up')
+# The high-pass's record that switched_high_pass_switch works on (a fixed place of the application), and the function whose
+# instructions name the two tables of the resamplers' filters (the number of pairs of taps, then where the taps are).
+HIGH_PASS, RESAMPLING = 'L01c21cb8', 'effect_resampling_down'
 # What the Pi does otherwise than the pedal, because it has more than the pedal (platform/rpi/core/hrpedal.c): the effects' pool
 # (take and give) in the memory above the pedal's own, and the time budget of a block (set_input) four times the pedal's.
 OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_input')
@@ -128,6 +131,23 @@ def returns_of(program, names):
                 seen[callee] = seen.get(callee, 0) + 1
                 lines.append(f'#define HR_PEDAL_BACK_{name}_{callee}{"" if seen[callee] == 1 else "_" + str(seen[callee])} {at + size:#x}u')
     return lines
+
+
+def resampling_tables(program):
+    """The two tables that effect_resampling_down reads by their addresses in the flash, in the order it reads them (the
+    number of pairs of taps, then where the taps are). effect_resampling_up reads the same two."""
+    found = []
+    for name in (RESAMPLING, 'effect_resampling_up'):
+        function = lift_listing.Function(program, name, program.functions[name])
+        numbers = []
+        for at in sorted(function.items):
+            m = re.fullmatch(r'r\d+ = (\d+)', program.decode(at)[3])
+            if m and 0x2000000 <= int(m[1]) < 0x3000000:            # the flash
+                numbers.append(int(m[1]))
+        found.append(numbers)
+    if len(found[0]) != 2 or found[0] != found[1]:
+        raise SystemExit(f"the resamplers' tables are not where hrfast.c looks for them: {found}")
+    return found[0]
 
 
 def layers_mirror(lifted):
@@ -210,6 +230,9 @@ def main(argv=None):
              f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
              "/* where the calls of the functions written by hand return to (returns_of) */",
              *returns_of(program, NATIVE),
+             "/* the high-pass's record (switched_high_pass_switch), the resamplers' tables of filters: pairs of taps, and where the taps are */",
+             f'#define HR_PEDAL_HIGH_PASS {where[HIGH_PASS]:#x}u',
+             *(f'#define HR_PEDAL_RESAMPLING_{name} {address:#x}u' for name, address in zip(('COUNTS', 'TAPS'), resampling_tables(program))),
              *clock,
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",
