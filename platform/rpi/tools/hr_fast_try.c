@@ -234,6 +234,33 @@ static int copy(struct hr_cpu *c, char *what, size_t room)
     return top < AREA_END;
 }
 
+/* --- three all-pass filters in a row: the samples, three delay lines to read and three to write, the count, three gains --- */
+static int cascade(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(30) ? 128u : 1u + below(chance(50) ? 9u : 300u);
+    const uint32_t samples = take(4u * count + 16u), lines = take(4u * (6u * count + 64u));
+    uint32_t k, kind = 0;
+    fill(samples, 4u * count + 16u, 0);
+    fill(lines, 4u * (6u * count + 64u), 0);
+    for (k = 0; k < 64; k += 4)
+        ST32(RECORD + k, 0);
+    ST32(RECORD + 0, samples);
+    for (k = 0; k < 3; ++k) {
+        ST32(RECORD + 4u + 4u * k, lines + 4u * (2u * k * count + below(16)));            /* where each filter reads */
+        ST32(RECORD + 16u + 4u * k, lines + 4u * ((2u * k + 1u) * count + below(16)));    /* and writes */
+    }
+    if (chance(25)) {                                   /* a filter writes where it, or the next, reads: the pedal's order counts */
+        kind = 1u + below(3);
+        ST32(RECORD + 16u + 4u * (kind - 1u), LD32(RECORD + 4u + 4u * (kind % 3u)) + 4u * below(4));
+    }
+    ST32(RECORD + 28, count);
+    for (k = 0; k < 3; ++k)
+        ST32(RECORD + 32u + 4u * k, chance(15) ? (chance(50) ? 0x7FFFFFFFu : 0x80000000u) : (uint32_t)next());
+    snprintf(what, room, "count=%u overlap=%u gains %#x %#x %#x", count, kind, LD32(RECORD + 32), LD32(RECORD + 36), LD32(RECORD + 40));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -245,6 +272,9 @@ int main(int argc, char **argv)
 #endif
 #ifdef HR_NATIVE_hr_capture_copy_words
         { "hr_capture_copy_words", f_hr_capture_copy_words, -2, 0 },
+#endif
+#ifdef HR_NATIVE_diffusion_kernels_all_pass_cascade
+        { "diffusion_kernels_all_pass_cascade", f_diffusion_kernels_all_pass_cascade, -3, 0 },
 #endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
@@ -259,7 +289,8 @@ int main(int argc, char **argv)
         struct hr_cpu c;
         int fits;
         top = AREA;
-        fits = list[k].taps > 0 ? layer(&c, list[k].taps, what, sizeof what) : list[k].taps == -1 ? head(&c, what, sizeof what) : copy(&c, what, sizeof what);
+        fits = list[k].taps > 0 ? layer(&c, list[k].taps, what, sizeof what) : list[k].taps == -1 ? head(&c, what, sizeof what)
+             : list[k].taps == -2 ? copy(&c, what, sizeof what) : cascade(&c, what, sizeof what);
         if (!fits)
             continue;                                   /* a record too large for the place: another one */
         list[k].function(&c);

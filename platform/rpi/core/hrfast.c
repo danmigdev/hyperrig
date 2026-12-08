@@ -1,8 +1,9 @@
-/* The capture's engine as C of this machine's own.
+/* The pedal's application written by hand as C of this machine's own: the capture's engine, and the effects' pieces one by one.
  *
  * Nine tenths of a block's time are in four functions of the application: a layer of the capture's network with six or with
  * fifteen taps, each in two forms. Beside them the network's head (capture_live_head3) and, in a HyperRig build, its copy of
- * words (hr_capture_copy_words) are done here too. The translator leaves these functions to this file
+ * words (hr_capture_copy_words) are done here too; and, at the end of the file, the effects' pieces that have been written
+ * so far, readable, in whole numbers or in the pedal's order of floating point. The translator leaves these functions to this file
  * (tools/lift_listing.py --native; the names are in tools/lift_base_pedal.py) and writes its own translation of each beside
  * them as NAME_translated. What is here does what those do, to the bit: the same numbers into the same places of the pedal's
  * memory, the same registers left for the caller. It is written as what the layer is, so that a compiler can do it well:
@@ -523,9 +524,66 @@ static void copy_words(struct hr_cpu *c)
 #define HR_FAST_COPY(x)
 #endif
 
+/* ===== The effects' pieces =====
+ *
+ * --- three all-pass filters in a row, in place: diffusion_kernels_all_pass_cascade (the reverbs' diffusion) ---
+ *
+ * For each of COUNT samples, each of the three filters in turn: the value D read from its delay line (READ), the sample made
+ * larger by D times the filter's gain G (Q31, rounded toward zero), written into its delay line (WRITE), and made D less that
+ * sum times G (Q31, rounded down); what leaves 24 bits is 2^24 with its sign. The sample is then what the third filter gives.
+ * Whole numbers throughout, in the pedal's order. */
+#ifdef HR_NATIVE_diffusion_kernels_all_pass_cascade
+enum { A_SAMPLES = 0, A_READ = 4, A_WRITE = 16, A_COUNT = 28, A_GAIN = 32 };     /* in bytes into the record; three of each kind */
+
+static int64_t q31(int32_t a, int32_t g)                /* a times g over 2^31, rounded down, as 64 bits */
+{
+    return ((int64_t)a * g) >> 31;
+}
+
+static void all_pass_cascade(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], samples = LD32(record + A_SAMPLES), end = samples + 4u * LD32(record + A_COUNT);
+    uint32_t read[3], write[3], at, d = 0;
+    int32_t gain[3];
+    int64_t last = 0;
+    int k;
+    for (k = 0; k < 3; ++k) {
+        read[k] = LD32(record + A_READ + 4u * (uint32_t)k);
+        write[k] = LD32(record + A_WRITE + 4u * (uint32_t)k);
+        gain[k] = (int32_t)LD32(record + A_GAIN + 4u * (uint32_t)k);
+    }
+    kept_for_caller(c);
+    ST32(c->sp - 56u, end);                             /* the end, where the pedal's function keeps it */
+    at = samples;
+    do {
+        int32_t x = (int32_t)LD32(at);
+        for (k = 0; k < 3; ++k) {
+            const int64_t product = (int64_t)(int32_t)(d = LD32(read[k])) * gain[k];
+            x = (int32_t)((uint32_t)x + (uint32_t)((product + (product < 0 ? 0x7FFFFFFF : 0)) >> 31));   /* rounded toward zero */
+            ST32(write[k], (uint32_t)x);
+            read[k] += 4u;
+            write[k] += 4u;
+            last = q31(x, gain[k]);
+            x = (int32_t)(d - (uint32_t)last);
+            if (ABS((uint32_t)x) >> 24)
+                x = x < 0 ? -0x1000000 : 0x1000000;
+        }
+        ST32(at, (uint32_t)x);
+        at += 4u;
+    } while (at != end);
+    c->r[0] = (uint32_t)last;                           /* as the pedal's function leaves them */
+    c->r[1] = (uint32_t)((uint64_t)last >> 32);
+    c->r[2] = end;
+    c->r[3] = d;
+}
+#define HR_FAST_EFFECTS(x) x(diffusion_kernels_all_pass_cascade, all_pass_cascade)
+#else
+#define HR_FAST_EFFECTS(x)
+#endif
+
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \
-    x(capture_live_layer15_shift, layer15_shift) HR_FAST_HEAD(x) HR_FAST_COPY(x)
+    x(capture_live_layer15_shift, layer15_shift) HR_FAST_HEAD(x) HR_FAST_COPY(x) HR_FAST_EFFECTS(x)
 
 #ifndef HR_FAST_CHECK
 #define PLAIN(name, mine) void f_##name(struct hr_cpu *c) { mine(c); }
