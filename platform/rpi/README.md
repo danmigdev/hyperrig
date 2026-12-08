@@ -57,9 +57,14 @@ which is not part of this project's work.
   half-band filter of four or five pairs of taps (`effect_resampling_down4`, `_up4`, `_down5`, `_up5`, one hand-written
   form for both), and the block's own steps that every block goes through (its peak,
   its shifts and gains, the clip to 24 bits, the converter's words, the copy of words, the listener's tap:
-  `block_leaves_*`, `block_gain_*`, `pattern_removal_peak`, `ram_callbacks_convert`, `dsp_stage_copy`, `audio_task_tap`),
-  each the same to the bit. A piece that calls another function of the application, or keeps many words on its stack, is
-  left to its translation for now: its stack holds the return addresses of the build. In the standard application a layer writes each
+  `block_leaves_*`, `block_gain_*`, `block_shift_shift_left`, `pattern_removal_*`, `ram_callbacks_convert`,
+  `dsp_stage_copy`, `audio_task_tap`), a ring's writer (`rate_leaves_ring_write`), the mix of two streams
+  (`dsp_stage_mix`), a biquad that carries its remainder (`biquad_residual`), the input's two high-pass stages
+  (`switched_high_pass_cascade`) and the limiter's look-ahead (`dsp_dynamics_processing_kernel`: a ring of eight gains,
+  a fast attack, a slow release, the gain glided across each 16 samples 48 samples late), each the same to the bit. A piece that calls another function makes the call as the pedal
+  does: with the caller's registers, at the stack's place, and with the address it returns to in this build, which
+  `lift_base_pedal.py` writes into the table (`HR_PEDAL_BACK_*`); the check of a piece goes around the check of the pieces it
+  calls. In the standard application a layer writes each
   output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
   from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
 - **The application's main task** runs in `hrpedal.c` as a third task, where the translation has it (`HR_PEDAL_MAIN`):

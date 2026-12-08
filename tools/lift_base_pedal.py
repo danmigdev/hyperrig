@@ -47,7 +47,10 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
           'resampling_kernels_resample', 'line_mixers_line_mix', 'filter_kernels_section_cascade', 'rate_leaves_one_pole',
           'rate_leaves_read_rate', 'block_leaves_peak', 'block_leaves_shift', 'block_gain_shift', 'ram_callbacks_convert',
           'dsp_stage_copy', 'block_gain_ramp', 'block_gain_scale', 'block_gain_clip', 'pattern_removal_peak', 'audio_task_tap',
-          'effect_resampling_down4', 'effect_resampling_up4', 'effect_resampling_down5', 'effect_resampling_up5')
+          'effect_resampling_down4', 'effect_resampling_up4', 'effect_resampling_down5', 'effect_resampling_up5',
+          'pattern_removal_removal', 'block_gain_gain', 'rate_leaves_ring_write', 'block_shift_shift_left',
+          'dsp_stage_mix', 'biquad_residual', 'switched_high_pass_cascade',
+          'dsp_dynamics_processing_kernel')
 # What the Pi does otherwise than the pedal, because it has more than the pedal (platform/rpi/core/hrpedal.c): the effects' pool
 # (take and give) in the memory above the pedal's own, and the time budget of a block (set_input) four times the pedal's.
 OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_input')
@@ -108,6 +111,25 @@ LAYERS = NATIVE[:4]
 MIRROR_MARK = re.compile(r'LD32\(r\d+ \+ 184u\)')
 
 
+def returns_of(program, names):
+    """Where each call of the functions NAMES returns to: a function written by hand that calls another one puts that address
+    on the pedal's stack, as the pedal does (the callee keeps it there). HR_PEDAL_BACK_<function>_<callee>, _2 and on for a
+    second call of the same."""
+    lines = []
+    for name in names:
+        if name not in program.functions:
+            continue
+        function, seen = lift_listing.Function(program, name, program.functions[name]), {}
+        for at in sorted(function.items):
+            size, text = program.decode(at)[2:]
+            m = re.fullmatch(r'call (-?\d+)', text)
+            if m:
+                callee = program.named.get(at + size + int(m[1]), f'{at + size + int(m[1]):x}')
+                seen[callee] = seen.get(callee, 0) + 1
+                lines.append(f'#define HR_PEDAL_BACK_{name}_{callee}{"" if seen[callee] == 1 else "_" + str(seen[callee])} {at + size:#x}u')
+    return lines
+
+
 def layers_mirror(lifted):
     """Whether the build's layers write their outputs a second time below the mark: all four read it, or none."""
     found = set()
@@ -128,7 +150,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     elf = args.build / 'link/app.elf'
     panel, where = effect.pedal(args.build)
-    at = sound.places(lift_listing.Program(elf), where)
+    program = lift_listing.Program(elf)
+    at = sound.places(program, where)
     starts = console.start_of(where)
     turn = [(name, ms) for name, ms in TURN if name in where]
     link = MIDI_LINK if all(name in where for name in MIDI_LINK) else ()
@@ -185,6 +208,8 @@ def main(argv=None):
              f'#define HR_PEDAL_TUNER_OPEN {where["L01c26890"] + 52:#x}u', f'#define HR_PEDAL_TUNER_REF {where[SETTINGS] + 144:#x}u',
              "/* 1: the capture's layers write an output a second time below the ring's mirror mark (the standard application); 0: not */",
              f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
+             "/* where the calls of the functions written by hand return to (returns_of) */",
+             *returns_of(program, NATIVE),
              *clock,
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",

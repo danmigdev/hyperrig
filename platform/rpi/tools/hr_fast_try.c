@@ -500,6 +500,138 @@ static int by_two(struct hr_cpu *c, int up, char *what, size_t room)
     return top < AREA_END;
 }
 
+/* --- the removal of a pattern: a block of any size of numbers, the 128 estimates and the two counts in the state --- */
+static int removal(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t at = take(512u + 16u), bits = 4u + below(28);
+    uint32_t k;
+    for (k = 0; k < 128; ++k) {
+        ST32(at + 4u * k, (uint32_t)((int32_t)below(1u << bits) - (int32_t)(1u << (bits - 1u))));
+        ST32(HR_PEDAL_STATE + 9752u + 4u * k, chance(80) ? (uint32_t)((int32_t)below(1u << 23) - (1 << 22)) : value());
+    }
+    if (chance(10))
+        ST32(at + 4u * below(128), chance(50) ? 0x7FFFFFFFu : 0x80000000u);
+    ST32(HR_PEDAL_STATE + 10264u, (uint32_t)next());
+    ST32(HR_PEDAL_STATE + 10268u, (uint32_t)next());
+    snprintf(what, room, "bits=%u", bits);
+    registers(c, at, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
+/* --- a block's gain: to, from, G0, G1; the shift on the stack; the state's peak and count of held samples --- */
+static int block_gain(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t from = take(512u + 64u), to = chance(30) ? from : take(512u + 64u), by = chance(70) ? below(9) : below(40);
+    const uint32_t g0 = chance(50) ? 65536u : below(1u << 18), g1 = chance(50) ? g0 : chance(50) ? 65536u : below(1u << 18);
+    uint32_t k;
+    for (k = 0; k < 128; ++k)
+        ST32(from + 4u * k, chance(50) ? value() : (uint32_t)((int32_t)below(1u << 26) - (1 << 25)));
+    ST32(HR_PEDAL_STATE + 4104u, below(1u << 24));
+    ST32(HR_PEDAL_STATE + 4148u, (uint32_t)next());
+    registers(c, to, from, g0);
+    c->r[3] = g1;
+    ST32(STACK, by);
+    snprintf(what, room, "g0=%#x g1=%#x shift=%u to-from=%d", g0, g1, by, (int32_t)(to - from));
+    return top < AREA_END;
+}
+
+/* --- samples into a ring: the record of rings (the rings at 0, their sizes at 80, the places written at 160), the ring, the
+ * samples, the count --- */
+static int ring(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t base = take(4u * 64u), k = below(20), size = 1u + below(chance(50) ? 16u : 300u), rings = take(4u * (size + 8u));
+    const uint32_t count = chance(10) ? 0u : below(3u * size + 2u), from = take(4u * count + 16u), place = below(size);
+    fill(rings, 4u * (size + 8u), 0);
+    fill(from, 4u * count + 16u, 0);
+    ST32(base + 4u * k, rings);
+    ST32(base + 80u + 4u * k, size);
+    ST32(base + 160u + 4u * k, place);
+    snprintf(what, room, "ring=%u size=%u place=%u count=%u", k, size, place, count);
+    registers(c, base, k, from);
+    c->r[3] = count;
+    return top < AREA_END;
+}
+
+/* --- two streams mixed into the first: A, B, the count, B2, the second count, GA, GB --- */
+static int stage_mix(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t n1 = chance(10) ? 0u : chance(30) ? 64u : below(chance(50) ? 9u : 200u), n2 = chance(30) ? 0u : below(chance(50) ? 9u : 200u);
+    const uint32_t a = take(4u * (n1 + n2) + 16u), b = chance(15) ? a + 4u * below(4) : take(4u * n1 + 16u), b2 = chance(15) ? a : take(4u * n2 + 16u);
+    fill(a, 4u * (n1 + n2) + 16u, 0);
+    fill(b, 4u * n1 + 16u, 0);
+    fill(b2, 4u * n2 + 16u, 0);
+    ST32(RECORD + 0, a);
+    ST32(RECORD + 4, b);
+    ST32(RECORD + 8, n1);
+    ST32(RECORD + 12, b2);
+    ST32(RECORD + 16, n2);
+    ST32(RECORD + 20, chance(50) ? below(1u << 16) : (uint32_t)next());
+    ST32(RECORD + 24, chance(50) ? below(1u << 16) : (uint32_t)next());
+    snprintf(what, room, "n1=%u n2=%u ga=%#x gb=%#x b-a=%d b2-a=%d", n1, n2, LD32(RECORD + 20), LD32(RECORD + 24), (int32_t)(b - a), (int32_t)(b2 - a));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
+/* --- a biquad with its remainder: the samples, the count, the record (five coefficients, four words of state, the remainder) --- */
+static int biquad(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(10) ? 0u : chance(30) ? 128u : below(chance(50) ? 9u : 300u), at = take(4u * count + 16u);
+    uint32_t k;
+    fill(at, 4u * count + 16u, 0);
+    if (chance(50))                                     /* sound of a guitar's size */
+        for (k = 0; k < count; ++k)
+            ST32(at + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)));
+    for (k = 0; k < 5; ++k)
+        ST32(RECORD + 4u * k, chance(70) ? (uint32_t)((int32_t)below(1u << 30) - (1 << 29)) : (uint32_t)next());
+    for (k = 5; k < 9; ++k)
+        ST32(RECORD + 4u * k, value());
+    ST32(RECORD + 36, chance(70) ? below(1u << 28) : (uint32_t)next());
+    snprintf(what, room, "count=%u b0=%#x a1=%#x", count, LD32(RECORD), LD32(RECORD + 12));
+    registers(c, at, count, RECORD);
+    return top < AREA_END;
+}
+
+/* --- the input's high-pass: the samples, the count (eight at a time, never 0: the pedal's loop does not end on it), the record
+ * (the first stage's C1, C2, G and state, the second's C1, C2 and state) --- */
+static int high_pass(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = 8u * (1u + (chance(40) ? 15u : below(40))), at = take(4u * count + 16u);
+    uint32_t k;
+    fill(at, 4u * count + 16u, 0);
+    if (chance(50))
+        for (k = 0; k < count + 1u; ++k)
+            ST32(at + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)) << 7);
+    for (k = 0; k < 16; ++k)
+        ST32(RECORD + 4u * k, k == 0 || k == 1 || k == 8 || k == 9 ? (chance(70) ? (uint32_t)((int32_t)below(1u << 31) - (1 << 30)) : (uint32_t)next())
+                              : k == 2 ? (chance(70) ? 0x7FFF0000u - below(1u << 20) : (uint32_t)next()) : value());
+    snprintf(what, room, "count=%u c1=%#x g=%#x", count, LD32(RECORD), LD32(RECORD + 8));
+    registers(c, at, count, RECORD);
+    return top < AREA_END;
+}
+
+/* --- the limiter's look-ahead: the state (48 samples, a ring of eight gains at 192, the gain, the place, whether active, two
+ * counts), the block of 176 samples, the threshold, the release --- */
+static int dynamics(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t state = take(256u), block = take(4u * 176u + 16u), loud = chance(50);
+    uint32_t k;
+    for (k = 0; k < 48; ++k)
+        ST32(state + 4u * k, (uint32_t)((int32_t)below(1u << 23) - (1 << 22)));
+    for (k = 0; k < 8; ++k)
+        ST32(state + 192u + 4u * k, chance(60) ? 0x1000000u : chance(80) ? below(0x1000001u) : (uint32_t)next());
+    ST32(state + 224u, chance(50) ? 0x1000000u : chance(80) ? below(0x1000001u) : (uint32_t)next());
+    ST32(state + 228u, (uint32_t)next());
+    ST32(state + 232u, chance(50) ? 0u : chance(80) ? 1u : (uint32_t)next());
+    ST32(state + 236u, (uint32_t)next());
+    ST32(state + 240u, (uint32_t)next());
+    for (k = 0; k < 176; ++k)
+        ST32(block + 4u * k, loud && chance(10) ? value() : (uint32_t)((int32_t)below(1u << (loud ? 25 : 21)) - (1 << (loud ? 24 : 20))));
+    registers(c, state, block, chance(60) ? 0x200000u + below(0x600000u) : (uint32_t)next());
+    c->r[3] = chance(70) ? below(1u << 14) : (uint32_t)next();
+    snprintf(what, room, "loud=%u threshold=%#x release=%#x active=%#x gain=%#x", loud, c->r[2], c->r[3], LD32(state + 232u), LD32(state + 224u));
+    return top < AREA_END;
+}
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -575,6 +707,30 @@ int main(int argc, char **argv)
 #ifdef HR_NATIVE_effect_resampling_up5
         { "effect_resampling_up5", f_effect_resampling_up5, -23, 0 },
 #endif
+#ifdef HR_NATIVE_pattern_removal_removal
+        { "pattern_removal_removal", f_pattern_removal_removal, -24, 0 },
+#endif
+#ifdef HR_NATIVE_block_gain_gain
+        { "block_gain_gain", f_block_gain_gain, -25, 0 },
+#endif
+#ifdef HR_NATIVE_rate_leaves_ring_write
+        { "rate_leaves_ring_write", f_rate_leaves_ring_write, -26, 0 },
+#endif
+#ifdef HR_NATIVE_block_shift_shift_left
+        { "block_shift_shift_left", f_block_shift_shift_left, -27, 0 },
+#endif
+#ifdef HR_NATIVE_dsp_stage_mix
+        { "dsp_stage_mix", f_dsp_stage_mix, -28, 0 },
+#endif
+#ifdef HR_NATIVE_biquad_residual
+        { "biquad_residual", f_biquad_residual, -29, 0 },
+#endif
+#ifdef HR_NATIVE_switched_high_pass_cascade
+        { "switched_high_pass_cascade", f_switched_high_pass_cascade, -30, 0 },
+#endif
+#ifdef HR_NATIVE_dsp_dynamics_processing_kernel
+        { "dsp_dynamics_processing_kernel", f_dsp_dynamics_processing_kernel, -31, 0 },
+#endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
     unsigned long t;
@@ -603,6 +759,14 @@ int main(int argc, char **argv)
         case -14: fits = stage_copy(&c, what, sizeof what); break;
         case -15: case -16: case -17: case -18: fits = gain_block(&c, -15 - list[k].taps, what, sizeof what); break;
         case -19: fits = tap(&c, what, sizeof what); break;
+        case -24: fits = removal(&c, what, sizeof what); break;
+        case -25: fits = block_gain(&c, what, sizeof what); break;
+        case -26: fits = ring(&c, what, sizeof what); break;
+        case -27: fits = block(&c, 1, what, sizeof what); break;
+        case -28: fits = stage_mix(&c, what, sizeof what); break;
+        case -29: fits = biquad(&c, what, sizeof what); break;
+        case -30: fits = high_pass(&c, what, sizeof what); break;
+        case -31: fits = dynamics(&c, what, sizeof what); break;
         case -20: case -21: case -22: case -23: fits = by_two(&c, list[k].taps == -21 || list[k].taps == -23, what, sizeof what); break;
         default: fits = layer(&c, list[k].taps, what, sizeof what); break;
         }
