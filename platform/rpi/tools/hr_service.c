@@ -20,7 +20,8 @@
  *                      whether the sound card is used, which one, and which of its two inputs is the instrument; said
  *                      without a word it only answers. "HRPI sound STATE card=DEVICE input=SIDE playing=0|1 [why=TEXT]"
  *     HRPI cards       the sound cards with an input and an output: "HRPI cards DEVICE|NAME;DEVICE|NAME"
- *     HRPI midi [DEVICE|off]   the device whose MIDI input the pedal hears: "HRPI midi DEVICE|off open=0|1 bytes=N [why=TEXT]"
+ *     HRPI midi [DEVICE|off]   the MIDI device that the pedal hears, and sends its own MIDI to when the device has an output:
+ *                      "HRPI midi DEVICE|off open=0|1 bytes=N out=0|1 sent=N [why=TEXT]", bytes that came in and went out
  *     HRPI midis       the devices with a MIDI input, as the cards are listed
  *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
  *     HRPI pair        a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
@@ -47,7 +48,11 @@
  * as installed: off, hw:pisound, left, off). --card, --input and --mute say it for one run instead: --mute sends silence
  * out instead of the sound, for a trial that must not be heard. Without a card the pedal's sound task is given blocks of
  * silence at the pace of real ones. A card that fails is let go, and the service goes on without. MIDI that comes in at
- * --midi's device is given to the pedal as its console takes it ("MIDI >" and the bytes).
+ * --midi's device is given to the pedal as its console takes it ("MIDI >" and the bytes); what the pedal sends goes out at
+ * the same device's output, when it has one.
+ *
+ * Every 10 ms, between two lines, the pedal's control has its turn (core/hrpedal.h, hr_pedal_turn): what the pedal does
+ * every 10 ms of its own that needs none of its hardware, MIDI out among it. What the pedal says in it goes to the editor.
  *
  * Two effects of the pedal's application (pitchpro, spectral) work with a transform of the pedal's chip, which no other
  * machine has: a line that asks for one is told so ("ERR ..."), and not given to the pedal.
@@ -82,7 +87,7 @@
 #include "hrpedal.h"
 #include "hrws.h"
 
-enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48 };
+enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48, TURN_NS = 10000000 };
 
 static volatile sig_atomic_t stop;
 
@@ -362,8 +367,59 @@ static void block_between(void *to)
 static char midi_name[NAME] = "off";
 static char midi_says[160];
 static unsigned long midi_bytes;
+static unsigned long midi_sent;
 #ifdef HR_ALSA
-static snd_rawmidi_t *midi_in;
+static snd_rawmidi_t *midi_in, *midi_out;
+
+/* What the pedal sends, out at the device's output. A device that takes no more for now loses it: the pedal tells the
+ * state again when it changes. One that fails is let go. */
+static void midi_write(const uint8_t *bytes, unsigned count, void *to)
+{
+    ssize_t n;
+    (void)to;
+    if (!midi_out)
+        return;
+    n = snd_rawmidi_write(midi_out, bytes, count);
+    if (n > 0)
+        midi_sent += (unsigned long)n;
+    else if (n < 0 && n != -EAGAIN && n != -EINTR) {
+        snprintf(midi_says, sizeof midi_says, "%s: %s", midi_name, snd_strerror((int)n));
+        snd_rawmidi_close(midi_out);
+        midi_out = 0;
+        hr_pedal_midi_out(0, 0);
+    }
+}
+
+/* The device's input and, when it has one, its output. 0, or ALSA's word why the input is not there. */
+static int midi_device(const char *name, snd_rawmidi_t **in, snd_rawmidi_t **out)
+{
+    int said = snd_rawmidi_open(in, out, name, SND_RAWMIDI_NONBLOCK);
+    if (said < 0) {
+        *out = 0;
+        said = snd_rawmidi_open(in, 0, name, SND_RAWMIDI_NONBLOCK);
+    }
+    if (said < 0)
+        *in = 0;
+    return said < 0 ? said : 0;
+}
+
+static void midi_close(void)
+{
+    hr_pedal_midi_out(0, 0);
+    if (midi_in)
+        snd_rawmidi_close(midi_in);
+    if (midi_out)
+        snd_rawmidi_close(midi_out);
+    midi_in = midi_out = 0;
+}
+
+/* What was opened, in use: the pedal's MIDI out goes to its output. */
+static void midi_take(snd_rawmidi_t *in, snd_rawmidi_t *out)
+{
+    midi_in = in;
+    midi_out = out;
+    hr_pedal_midi_out(midi_out ? midi_write : 0, 0);
+}
 #endif
 
 static int midi_open(void)
@@ -375,19 +431,27 @@ static int midi_open(void)
 #endif
 }
 
+static int midi_out_open(void)
+{
+#ifdef HR_ALSA
+    return midi_out != 0;
+#else
+    return 0;
+#endif
+}
+
 static void midi_apply(void)
 {
     midi_says[0] = 0;
 #ifdef HR_ALSA
-    if (midi_in)
-        snd_rawmidi_close(midi_in);
-    midi_in = 0;
+    midi_close();
     if (strcmp(midi_name, "off")) {
-        int said = snd_rawmidi_open(&midi_in, 0, midi_name, SND_RAWMIDI_NONBLOCK);
-        if (said < 0) {
-            midi_in = 0;
+        snd_rawmidi_t *in, *out;
+        int said = midi_device(midi_name, &in, &out);
+        if (said < 0)
             snprintf(midi_says, sizeof midi_says, "%s: %s", midi_name, snd_strerror(said));
-        }
+        else
+            midi_take(in, out);
     }
 #else
     if (strcmp(midi_name, "off"))
@@ -410,8 +474,7 @@ static void midi_turn(void)
     n = snd_rawmidi_read(midi_in, got, sizeof got);
     if (n < 0 && n != -EAGAIN && n != -EINTR) {
         snprintf(midi_says, sizeof midi_says, "%s: %s", midi_name, snd_strerror((int)n));
-        snd_rawmidi_close(midi_in);
-        midi_in = 0;
+        midi_close();
     }
     for (i = 0; i < n; ++i)
         if (got[i] < 0xf9)
@@ -423,6 +486,12 @@ static void midi_turn(void)
     hr_pedal_line(text, 0, 0);
     doing = "";
 #endif
+}
+
+static void midi_answer(char *to, size_t room)
+{
+    snprintf(to, room, "HRPI midi %s open=%d bytes=%lu out=%d sent=%lu%s%s\n", midi_name, midi_open(), midi_bytes, midi_out_open(), midi_sent,
+             midi_says[0] ? " why=" : "", midi_says);
 }
 
 /* --- what is kept of the service's own settings --- */
@@ -668,7 +737,7 @@ static struct {
     unsigned long visit;
     char word[NAME], text[200], answer[900], says[160];
 #ifdef HR_ALSA
-    snd_rawmidi_t *opened;
+    snd_rawmidi_t *opened, *opened_out;
 #endif
 } errand;
 static int keep_wanted;                                 /* the settings changed and are not in their file yet */
@@ -686,13 +755,11 @@ static void *errand_body(void *to)
         } else if (errand.kind == E_MIDI) {
             errand.says[0] = 0;
 #ifdef HR_ALSA
-            errand.opened = 0;
+            errand.opened = errand.opened_out = 0;
             if (strcmp(errand.word, "off")) {
-                int said = snd_rawmidi_open(&errand.opened, 0, errand.word, SND_RAWMIDI_NONBLOCK);
-                if (said < 0) {
-                    errand.opened = 0;
+                int said = midi_device(errand.word, &errand.opened, &errand.opened_out);
+                if (said < 0)
                     snprintf(errand.says, sizeof errand.says, "%s: %s", errand.word, snd_strerror(said));
-                }
             }
 #else
             if (strcmp(errand.word, "off"))
@@ -742,13 +809,12 @@ static void errands(void)
     if (atomic_load(&errand.state) == 2) {
         if (errand.kind == E_MIDI) {
 #ifdef HR_ALSA
-            if (midi_in)
-                snd_rawmidi_close(midi_in);
-            midi_in = errand.opened;
+            midi_close();
+            midi_take(errand.opened, errand.opened_out);
 #endif
             strcpy(midi_name, errand.word);
             snprintf(midi_says, sizeof midi_says, "%s", errand.says);
-            snprintf(errand.answer, sizeof errand.answer, "HRPI midi %s open=%d bytes=%lu%s%s\n", midi_name, midi_open(), midi_bytes, midi_says[0] ? " why=" : "", midi_says);
+            midi_answer(errand.answer, sizeof errand.answer);
             keep_wanted = 1;
         }
         if (errand.kind != E_KEEP && errand.who && errand.who->state != GONE && errand.who->visit == errand.visit)
@@ -802,7 +868,7 @@ static void service_line(struct visitor *v, char *text)
         if (word && !device_named(word) && strcmp(word, "off"))
             snprintf(answer, sizeof answer, "HRPI ERR midi [hw:NAME|off]\n");
         else if (!word)
-            snprintf(answer, sizeof answer, "HRPI midi %s open=%d bytes=%lu%s%s\n", midi_name, midi_open(), midi_bytes, midi_says[0] ? " why=" : "", midi_says);
+            midi_answer(answer, sizeof answer);
         else if (errand_ask(E_MIDI, v, word))
             return;                                     /* the answer comes when the device is opened */
         else
@@ -1147,7 +1213,7 @@ int main(int argc, char **argv)
     struct sockaddr_in where;
     int port = 5155, web_port = -1, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
     const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0, *input = 0, *midi = 0;
-    long long due;
+    long long due, turn_due = 0;
     if (argc < 2)
         return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
                                "[--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]\n"), 2;
@@ -1284,6 +1350,12 @@ int main(int argc, char **argv)
                 serve(wait);
         }
         midi_turn();
+        if (now_ns() >= turn_due) {                     /* the pedal's control, every 10 ms: what it says goes to the editor */
+            turn_due = now_ns() + TURN_NS;
+            doing = "the control's turn";
+            hr_pedal_turn(editor ? to_editor : 0, 0);
+            doing = "";
+        }
         errands();
     }
     if (hr_pedal_fault())

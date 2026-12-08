@@ -60,6 +60,14 @@ int hr_pedal_set(int place, const char *name, int value);
  * long or the translated code stopped. */
 int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to);
 
+/* A turn of the pedal's control, every 10 ms, between two lines: what of HyperRig's own turn needs none of the pedal's
+ * hardware (MIDI in and out among it). What the application says meanwhile is given to hear. 0, or -1 when the translated
+ * code stopped. */
+int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to);
+
+/* The way out for the MIDI that the pedal sends (raw MIDI bytes), or 0 for none. The whole state is sent after a new one. */
+void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to);
+
 uint32_t hr_pedal_word(uint32_t address);               /* a word of the pedal's memory, for a program that looks */
 const char *hr_pedal_fault(void);                       /* 0, or why the translated code stopped: then nothing of it can be trusted */
 #endif

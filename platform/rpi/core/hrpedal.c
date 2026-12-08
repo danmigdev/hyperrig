@@ -522,14 +522,95 @@ void hr_pedal_slice(void (*clock)(int on, void *to), void *to)
 
 static uint32_t call(void (*function)(struct hr_cpu *), uint32_t a, uint32_t b, uint32_t c);
 
-/* The console's side: a line, then word that it is done, again and again. */
+/* The console's side: its work (a line of the console, or a turn of the control), then word that it is done, again and again. */
+static void (*line_work)(void);
+
 static void line_body(void)
 {
     for (;;) {
-        call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+        line_work();
         line_done = 1;
         give_way();
     }
+}
+
+static void console_work(void)
+{
+    call(f_tuner_and_control_records_console_line, HR_PEDAL_TEXT, 0, 0);
+}
+
+/* --- the control's turn ---
+ *
+ * On a pedal the application's control scan runs HyperRig's turn (hyperrig_panel_turn) every 10 ms or more, in the main task,
+ * where the console's lines run too. Here the console's side runs the parts of it that need none of the pedal's hardware
+ * (hr_pedal_table.h, HR_PEDAL_TURN): the switches' ramps, HyperRig's settings read the first time, the input's low-pass and
+ * the tone's changes as they glide, MIDI in and out, the level's end, the cab's cuts as they glide, the volume. Its
+ * milliseconds are those of the blocks that went by. */
+static uint64_t frames_gone;
+
+#ifdef HR_PEDAL_TURN
+static uint32_t turn_ms;
+
+static void turn_work(void)
+{
+    HR_PEDAL_TURN(call, turn_ms)
+#ifdef HR_PEDAL_TUNER_ASKED
+    if (!*HR_AT(HR_PEDAL_STATE + 52u))                  /* the tuner is off: the editor's ask of it is over */
+        *HR_AT(HR_PEDAL_TUNER_ASKED) = 0;
+#endif
+}
+#endif
+
+/* --- MIDI out ---
+ *
+ * midi.c tells what changes (the preset, the scene, the bypass, the blocks, the tuner, the player's map) to its cable and to a
+ * Bluetooth MIDI link that listens (ble_midi.c), as events of USB-MIDI. The Pi has neither: its MIDI output is that link
+ * here. It listens while the program has given it a way out (hr_pedal_midi_out), and the first time it says so as a link
+ * that has just come, for which midi.c tells the whole state. */
+#ifdef HR_PEDAL_MIDI_LINK
+enum { EVENT_BYTES = 0x7affe7e0 };                       /* the bytes of each code of USB-MIDI 1.0's events, two bits each, as midi.c has it */
+static void (*midi_send)(const uint8_t *bytes, unsigned count, void *to);
+static void *midi_send_to;
+static int midi_fresh;
+
+void f_hyperrig_ble_midi_listening(struct hr_cpu *c)
+{
+    c->r[0] = !midi_send ? 0u : midi_fresh ? 2u : 1u;
+    midi_fresh = 0;
+}
+
+void f_hyperrig_ble_midi_room(struct hr_cpu *c)
+{
+    c->r[0] = 1;
+}
+
+void f_hyperrig_ble_midi_send(struct hr_cpu *c)
+{
+    uint8_t bytes[192];
+    uint32_t at = c->r[0], count = c->r[1], k;
+    unsigned n = 0;
+    for (k = 0; k + 4u <= count && at <= HR_PEDAL_END - 4u - k && n + 3u <= sizeof bytes; k += 4) {
+        const uint8_t *event = HR_AT(at + k);
+        unsigned size = (unsigned)EVENT_BYTES >> 2 * (event[0] & 15) & 3;
+        memcpy(bytes + n, event + 1, size);
+        n += size;
+    }
+    if (midi_send && n)
+        midi_send(bytes, n, midi_send_to);
+    c->r[0] = count;
+}
+#endif
+
+void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to)
+{
+#ifdef HR_PEDAL_MIDI_LINK
+    midi_send = send;
+    midi_send_to = to;
+    midi_fresh = send != 0;
+#else
+    (void)send;
+    (void)to;
+#endif
 }
 
 static void task_body(int n)
@@ -663,6 +744,7 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
 #ifdef HR_PEDAL_CLOCK
     ST32(HR_PEDAL_CLOCK, LD32(HR_PEDAL_CLOCK) + HR_PEDAL_CLOCK_STEP);     /* the pedal's clock goes on with the blocks: nothing else counts it here */
 #endif
+    frames_gone += HR_PEDAL_FRAMES;
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);
@@ -731,14 +813,10 @@ int hr_pedal_set(int place, const char *name, int value)
     return -1;
 }
 
-int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+/* The console's side does its work, between blocks, up to its end. */
+static int on_line(void (*work)(void), void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
-    size_t length = strlen(text);
-    if (!hr_memory || fault || length >= HR_PEDAL_TEXT_ROOM)
-        return -1;
-    /* the line in a clean buffer: the application cuts it at its first space, and reads what stands behind its end */
-    memset(HR_AT(HR_PEDAL_TEXT), 0, HR_PEDAL_TEXT_ROOM);
-    memcpy(HR_AT(HR_PEDAL_TEXT), text, length);
+    line_work = work;
     said = hear;
     said_to = to;
     in_line = 1;
@@ -759,6 +837,31 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
     in_line = 0;
     said = 0;
     return fault ? -1 : 0;
+}
+
+int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+{
+    size_t length = strlen(text);
+    if (!hr_memory || fault || length >= HR_PEDAL_TEXT_ROOM)
+        return -1;
+    /* the line in a clean buffer: the application cuts it at its first space, and reads what stands behind its end */
+    memset(HR_AT(HR_PEDAL_TEXT), 0, HR_PEDAL_TEXT_ROOM);
+    memcpy(HR_AT(HR_PEDAL_TEXT), text, length);
+    return on_line(console_work, hear, to);
+}
+
+int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+{
+#ifdef HR_PEDAL_TURN
+    if (!hr_memory || fault)
+        return -1;
+    turn_ms = (uint32_t)(frames_gone / 48u);
+    return on_line(turn_work, hear, to);
+#else
+    (void)hear;
+    (void)to;
+    return 0;
+#endif
 }
 
 uint32_t hr_pedal_word(uint32_t address)

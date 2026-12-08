@@ -181,7 +181,7 @@ async function piAnswer(what, request) {
     }
     if (!chosen) return new Response("", { status: 404 });
     if (what === "service") {
-      /* a line for the Pi's service itself (its sound card, its MIDI input: pi.js, ASKS), beside the editor's link; its answer */
+      /* a line for the Pi's service itself (its sound card, its MIDI device: pi.js, ASKS), beside the editor's link; its answer */
       let said = {};
       try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
       if (!pi.asks(said.line)) return json({ error: "no such line for the service" }, 400);

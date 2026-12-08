@@ -34,13 +34,13 @@ The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspbe
 | **Sound card** | Off, as installed: nothing goes through the card. On: the input goes through HyperRig to both outputs. |
 | **Card** | The sound card to use: the Pisound. |
 | **Instrument on** | Which of the Pisound's two inputs your guitar is plugged into: left or right. |
-| **MIDI input** | The device whose MIDI the Pi hears: the Pisound's MIDI in, or a USB MIDI controller plugged into the Pi. |
+| **MIDI device** | The MIDI device the Pi hears and sends to: the Pisound's MIDI in and out, or a USB MIDI controller plugged into the Pi. |
 
 The Pi keeps these settings and has them again when it starts. HyperRig's own path takes about 2.4 milliseconds from the input to the output; the Pisound adds its own.
 
 ## MIDI
 
-With a **MIDI input** chosen, program changes choose presets and controllers do what they do on the pedal: see [MIDI mapping and feedback](midi.md). The Pi does not send MIDI yet, so a controller's lights do not follow it.
+With a **MIDI device** chosen, program changes choose presets and controllers do what they do on the pedal: see [MIDI mapping and feedback](midi.md). The Pi also sends its own changes to the device's MIDI output, as the pedal does over its port: the preset, the scene, the bypass, the blocks and the tuner, so a controller's lights follow it. When the device is chosen it gets the whole state at once. A device with no MIDI output is only heard.
 
 ## From a phone
 

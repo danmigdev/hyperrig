@@ -63,13 +63,21 @@ which is not part of this project's work.
     card's two outputs, block for block of 128 frames at 48 kHz. Whether, with which card and from which of its two inputs
     is said to the service itself and kept in its own file (`--settings FILE`): as installed the sound is off. A card that
     fails is let go, and the service goes on without it and says why.
-  - **MIDI in.** What comes in at a chosen device's MIDI input is given to the pedal as its console takes it, so presets,
-    scenes and controllers work as over the pedal's own port.
+  - **MIDI in and out.** What comes in at a chosen MIDI device is given to the pedal as its console takes it, so presets,
+    scenes and controllers work as over the pedal's own port. What the pedal sends (its preset, scene, bypass, blocks, tuner
+    and the player's own map) goes out at the same device's output, when it has one: the pedal's Bluetooth MIDI link, which
+    `midi.c` tells beside its cable, is the Pi's MIDI output here (`hrpedal.c`, `lift_base_pedal.py`, `MIDI_LINK`). It
+    gets the whole state when it opens.
+  - **The control's turn.** On a pedal the control scan runs HyperRig's own turn every 10 ms: the switches' ramps, the
+    input's low-pass and the tone's changes as they glide, MIDI, the end of a level, the cab's cuts as they glide, the
+    volume. The service runs the parts of it that need none of the pedal's hardware every 10 ms between two lines
+    (`hr_pedal_turn`; `lift_base_pedal.py`, `TURN`). Not run: the switches' pairs, USB audio, Bluetooth, the wheel and the
+    battery. The volume is then the MIDI volume's alone, as on a pedal whose wheel was never read.
   - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [on|off] [card=hw:NAME]
     [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
     connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
     the console: the desktop program reads and sets the Pi's sound that way. What takes long (the lists of devices, the
-    opening of a MIDI input, the writing of the settings' file) is done by a thread of its own, not the sound's.
+    opening of a MIDI device, the writing of the settings' file) is done by a thread of its own, not the sound's.
   - **Another device.** `HRPI pair`, from an editor that is in, opens a minute and gives a code of six digits; a device that
     answers the greeting with `HRPC CODE` in that minute is given the key, once (three wrong codes end the minute). A phone
     then needs neither the 64 digits of the key nor the desktop program's copy of it. The key goes over the network that
@@ -210,9 +218,12 @@ card running and its outputs silent; nothing was listened to, and none of this i
 - 122 lines of an editor's sessions (the long list of effects, saves, loads, a capture and a cab response uploaded) with the
   card running: the card did not have to begin again once. Before lines gave way to the sound it did at every long list.
 - Switched off and on, the service comes back with its preset, its high-pass and its other kept settings.
-- A program change sent into a virtual MIDI device changed the pedal's preset.
+- A program change sent into a virtual MIDI device (the kernel's `snd-virmidi`, loaded for the trial only) changed the
+  pedal's preset, and the Pi sent that preset's program change back out; opened, the device got the whole state (the
+  preset, the bypass, the amp, the tuner and each block). With the turn every 10 ms, 62,431 blocks went by with the
+  longest at 845 microseconds and none late.
 - The desktop program finds the Pi, installs HyperRig on it with the name and the password of the Pi's user, connects with
-  the key that install made, edits the chain, and reads and sets the Pi's sound card and MIDI input in its settings.
+  the key that install made, edits the chain, and reads and sets the Pi's sound card and MIDI device in its settings.
 
 ## More room than on the pedal
 
@@ -230,9 +241,9 @@ most four reverbs of the kind that keep a large state (a number of the applicati
 - The pedal's clock goes on with the blocks, not inside one: the application's own count of what an effect costs stays 0.
 - USB: the Pi's side comes up (`setup.sh usb on`, the adapter is there after a start), but no computer was on the cable.
 - The Android app's way to a Pi.
-- Of the pedal's main task only its start is run. Its loop is not: the scan of the switches, which a Pi has none of, and
-  MIDI's own turn, so nothing is sent out by MIDI. A preset that MIDI changes is seen by an editor when it next asks, which
-  it does several times a second.
+- Of the pedal's main task its start is run, and of its loop HyperRig's turn without the hardware (above). The rest of the
+  loop is the scan of the switches, which a Pi has none of. A preset that MIDI changes is seen by an editor when it next
+  asks, which it does several times a second.
 - Two effects of the base application (`pitchpro`, `spectral`) and its own cab responses: they need the chip's transform.
 
 In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.

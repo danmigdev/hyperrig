@@ -4,7 +4,7 @@
  * pi/open, pi/write, pi/read and pi/close carry the pedal's lines; pi/status says which Pi is the port, if any; pi/choose takes a
  * name and, where the Pi asks for it, its key, and keeps them when HyperRig answers there; pi/forget goes back to a pedal;
  * pi/find lists the HyperRigs that answer on the networks the computer is in; pi/install puts HyperRig on a Pi; pi/service
- * asks the Pi's service itself, beside the pedal's lines: its sound card and its MIDI input.
+ * asks the Pi's service itself, beside the pedal's lines: its sound card and its MIDI device.
  *
  * Here the first four are made into what the editor's serial transport wants of a port: open, a stream to read, a stream to
  * write, close. When a Pi is chosen, that port is the one the page is given when it asks for the pedal's, and the editor goes on
@@ -389,7 +389,7 @@
     show();
   }
   /* The Pi's own settings, in the editor's: whether its sound card is used, which one, which of its two inputs is the
-   * instrument, and the device whose MIDI input the pedal hears. They are the service's, not the pedal's: asked and said
+   * instrument, and the MIDI device that the pedal hears and sends to. They are the service's, not the pedal's: asked and said
    * through pi/service, kept on the Pi, and in force at once. As installed the sound is off, so that nothing is heard before
    * the person says so here. */
   const service = async line => {
@@ -405,8 +405,8 @@
     return m ? { state: m[1], card: m[2], input: m[3], playing: m[4] === "1", why: m[5] || "" } : null;
   }
   function midiParse(answer) {
-    const m = /^HRPI midi (\S+) open=([01]) bytes=(\d+)(?: why=(.*))?$/.exec(answer);
-    return m ? { device: m[1], open: m[2] === "1", bytes: +m[3], why: m[4] || "" } : null;
+    const m = /^HRPI midi (\S+) open=([01]) bytes=(\d+)(?: out=([01]) sent=(\d+))?(?: why=(.*))?$/.exec(answer);
+    return m ? { device: m[1], open: m[2] === "1", bytes: +m[3], out: m[4] === "1", sent: +(m[5] || 0), why: m[6] || "" } : null;
   }
   function options(select, list, chosen) {
     const all = list.some(([value]) => value === chosen) ? list : [[chosen, chosen], ...list];
@@ -429,8 +429,9 @@
       : !s.playing ? "The card is not in use: " + (s.why || "it could not be opened") + "."
       : s.state === "mute" ? "The card runs with silent outputs, as a trial on the Raspberry Pi set it. Turn it off and on to hear it."
       : "On: the " + s.input + " input goes through the pedal's sound to both outputs." + (s.about ? " " + s.about : "");
-    section.querySelector("#hrPiMidiSay").textContent = s.midi.device === "off" ? "" : s.midi.open ? "The pedal hears this MIDI input: presets, scenes and controllers, as over its own port."
-      : "This MIDI input is not in use: " + (s.midi.why || "it could not be opened") + ".";
+    section.querySelector("#hrPiMidiSay").textContent = s.midi.device === "off" ? "" : s.midi.open ? (s.midi.out ? "HyperRig hears this MIDI device and sends it its own changes: presets, scenes, switches and controllers, as over the pedal's port."
+      : "HyperRig hears this MIDI device: presets, scenes and controllers, as over the pedal's port. The device has no MIDI output, so nothing is sent to it.")
+      : "This MIDI device is not in use: " + (s.midi.why || "it could not be opened") + ".";
   }
   async function soundRead() {
     if (!is.place || sound.busy) return;
@@ -465,7 +466,7 @@
       el("label", { className: "spill" }, el("span", {}, "Card"), " ", el("select", { id: "hrPiCard" })),
       seg("hrPiInputL", "Instrument on", "hrpiinput", [["left", "Left input"], ["right", "Right input"]]),
       el("p", { className: "hrmsay", id: "hrPiSoundSay", role: "status" }),
-      el("label", { className: "spill" }, el("span", {}, "MIDI input"), " ", el("select", { id: "hrPiMidi" })),
+      el("label", { className: "spill" }, el("span", {}, "MIDI device"), " ", el("select", { id: "hrPiMidi" })),
       el("p", { className: "hrmsay", id: "hrPiMidiSay", role: "status" }),
       el("div", { className: "row wrap" }, el("button", { type: "button", className: "btn mini", id: "hrPiPair" }, "Let a device in")),
       el("p", { className: "hrmsay", id: "hrPiPairSay", role: "status" }));
