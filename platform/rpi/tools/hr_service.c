@@ -23,6 +23,11 @@
  *     HRPI midi [DEVICE|off]   the device whose MIDI input the pedal hears: "HRPI midi DEVICE|off open=0|1 bytes=N [why=TEXT]"
  *     HRPI midis       the devices with a MIDI input, as the cards are listed
  *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
+ *     HRPI pair        a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
+ *                      own addresses (a comma between two, "-" for none). A device that answers
+ *                      the greeting with "HRPC CODE" in that minute is told "HRPC KEY", the key in 64 digits, and the minute
+ *                      ends; three wrong codes end it too. The key then goes over the network once, as the pedal gives its
+ *                      own in its minute: anyone who listens on the network then has it. Only one who is in opens the minute.
  * A connection that answers the greeting with "HRPS MARK" ("HRPS" where there is no key) does not ask for the console: it is
  * told "HRPS ok", sends such lines only, and is taken while an editor has the console.
  *
@@ -51,6 +56,8 @@
  * it did. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -490,6 +497,13 @@ static double longest_line_us;                          /* the line that took lo
 static char longest_line[16];
 static char broke_in[96];                               /* the lines in which the card began again */
 static char version[40] = "-", machine[64] = "-";
+/* The minute for letting another device in (HRPI pair): its code, when it ends, the wrong codes that were tried. */
+enum { PAIR_SECONDS = 60, PAIR_TRIES = 3 };
+static struct {
+    char code[7];
+    long long until;
+    int wrong;
+} pairing;
 
 /* What the pedal answers and the editor's connection does not take at once waits here: the sound is not kept waiting for a
  * network. An editor that leaves more than WAITS bytes untaken is let go. */
@@ -797,6 +811,33 @@ static void service_line(struct visitor *v, char *text)
         if (errand_ask(word[0] == 'm' ? E_MIDIS : E_CARDS, v, 0))
             return;                                     /* the answer comes when the list is made */
         snprintf(answer, sizeof answer, "HRPI ERR the service is busy: ask again\n");
+    } else if (!strcmp(word, "pair")) {
+        uint8_t random[HR_KEY_NONCE];
+        if (!keyed)
+            snprintf(answer, sizeof answer, "HRPI ERR this service asks for no key\n");
+        else if (hr_key_nonce(random))
+            snprintf(answer, sizeof answer, "HRPI ERR no random number\n");
+        else {
+            uint64_t n = 0;
+            int k;
+            for (k = 0; k < 8; ++k)
+                n = n << 8 | random[k];
+            snprintf(pairing.code, sizeof pairing.code, "%06u", (unsigned)(n % 1000000u));
+            pairing.until = now_ns() + PAIR_SECONDS * 1000000000LL;
+            pairing.wrong = 0;
+            char where[160] = "";                       /* the Pi's own addresses, for a phone that does not know its name */
+            struct ifaddrs *all = 0, *one;
+            if (!getifaddrs(&all))
+                for (one = all; one; one = one->ifa_next)
+                    if (one->ifa_addr && one->ifa_addr->sa_family == AF_INET && !(one->ifa_flags & IFF_LOOPBACK) && strlen(where) + 20 < sizeof where) {
+                        char text[INET_ADDRSTRLEN];
+                        inet_ntop(AF_INET, &((struct sockaddr_in *)(void *)one->ifa_addr)->sin_addr, text, sizeof text);
+                        snprintf(where + strlen(where), sizeof where - strlen(where), "%s%s", where[0] ? "," : "", text);
+                    }
+            if (all)
+                freeifaddrs(all);
+            snprintf(answer, sizeof answer, "HRPI pair %s %d %s\n", pairing.code, PAIR_SECONDS, where[0] ? where : "-");
+        }
     } else if (!strcmp(word, "about"))
         snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
     else
@@ -807,6 +848,27 @@ static void service_line(struct visitor *v, char *text)
 static void a_line(struct visitor *v)
 {
     char *text = v->line;
+    if (v->state == GREETED && !strncmp(text, "HRPC ", 5)) {     /* a new device with the code of the minute, for the key */
+        int open = pairing.until && now_ns() < pairing.until, same = open && strlen(text) == 11, k;
+        unsigned differs = 0;
+        for (k = 0; same && k < 6; ++k)                 /* every digit looked at: the time says nothing of where it differs */
+            differs |= (unsigned)(text[5 + k] ^ pairing.code[k]);
+        if (same && !differs) {
+            char digits[2 * HR_KEY_BYTES + 1], answer[16 + 2 * HR_KEY_BYTES];
+            hr_key_hex(key, HR_KEY_BYTES, digits);
+            snprintf(answer, sizeof answer, "HRPC %s\n", digits);
+            say(v, answer);
+            pairing.until = 0;                          /* one device a minute */
+        } else {
+            say(v, "HRPI no\n");
+            ++refused;
+            quiet_until = now_ns() + 1000000000LL;
+            if (open && ++pairing.wrong >= PAIR_TRIES)
+                pairing.until = 0;
+        }
+        let_go(v);
+        return;
+    }
     if (v->state == GREETED) {                          /* before anything else: the mark of the nonce under the key, and what is asked for */
         uint8_t said[HR_KEY_MARK], wanted[HR_KEY_MARK];
         int side = !strncmp(text, "HRPS ", 5);

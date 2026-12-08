@@ -66,10 +66,14 @@ which is not part of this project's work.
   - **MIDI in.** What comes in at a chosen device's MIDI input is given to the pedal as its console takes it, so presets,
     scenes and controllers work as over the pedal's own port.
   - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [on|off] [card=hw:NAME]
-    [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`. One line answers each. A
+    [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
     connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
     the console: the desktop program reads and sets the Pi's sound that way. What takes long (the lists of devices, the
     opening of a MIDI input, the writing of the settings' file) is done by a thread of its own, not the sound's.
+  - **Another device.** `HRPI pair`, from an editor that is in, opens a minute and gives a code of six digits; a device that
+    answers the greeting with `HRPC CODE` in that minute is given the key, once (three wrong codes end the minute). A phone
+    then needs neither the 64 digits of the key nor the desktop program's copy of it. The key goes over the network that
+    once, as the pedal gives its own in its pairing minute.
   - **Found on the network.** A datagram `HRPI?` to the same port is answered with whether a key is asked for, the port, the
     version and the machine's name; the desktop program asks every network the computer is in.
   - **A web view.** The Android app has no plain connections: it reaches the same on the next port (5156) with a WebSocket at

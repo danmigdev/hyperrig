@@ -93,8 +93,35 @@
         };
       });
     }
+    /* The key, for the code of the minute that an editor which is in opened (app/desktop/pi.js, pair): null when the Pi asks
+     * for none. */
+    const codeOf = text => (typeof text === "string" && /^\d{3} ?\d{3}$/.test(text.trim()) ? text.trim().replace(" ", "") : null);
+    function paired(place, code) {
+      return new Promise((yes, no) => {
+        let ws;
+        try { ws = new WebSocket("ws://" + place.host + ":" + (place.port + 1) + "/hyperrig"); } catch (e) { no(new Error("the Raspberry Pi could not be reached")); return; }
+        ws.binaryType = "arraybuffer";
+        let got = "", step = 0, over = false;
+        const end = (error, key) => { if (over) return; over = true; clearTimeout(timer); ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch (e) {} if (error) no(new Error(error)); else yes(key); };
+        const timer = setTimeout(() => end("the Raspberry Pi did not answer"), 6000);
+        ws.onerror = () => end("the Raspberry Pi could not be reached: its name or address, or HyperRig on it");
+        ws.onclose = () => end(step ? "the code is not right, or its minute is over" : "the Raspberry Pi ended the connection");
+        ws.onmessage = m => {
+          got += new TextDecoder().decode(new Uint8Array(m.data));
+          for (let at; !over && (at = got.indexOf("\n")) >= 0;) {
+            const text = got.slice(0, at).trim(), words = text.split(/\s+/);
+            got = got.slice(at + 1);
+            if (step === 0 && text === "HRPI 0") end(null, null);
+            else if (step === 0 && words.length === 3 && words[0] === "HRPI" && words[1] === "1" && /^[0-9a-f]{32}$/.test(words[2])) { step = 1; ws.send(enc.encode("HRPC " + code + "\n")); }
+            else if (step === 1 && /^HRPC [0-9a-f]{64}$/.test(text)) end(null, text.slice(5));
+            else if (step === 1 && text === "HRPI no") end("the code is not right, or its minute is over");
+            else end(text === "ERR busy" ? "the Raspberry Pi is in use by another editor" : "what answers there is no HyperRig");
+          }
+        };
+      });
+    }
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
-    const ASKS = [/^HRPI (?:about|cards|midis|midi)$/, /^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+    const ASKS = [/^HRPI (?:about|cards|midis|midi|pair)$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
       /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
     async function ask(k, line) {
       const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
@@ -124,9 +151,10 @@
       try {
         if (what === "status") return json({ place: k ? k.place : "", keyed: !!(k && k.key), fixed: false, carries: "", web: true });
         if (what === "choose") {
-          const place = placeOf(said.place), key = said.key ? keyOf(said.key) : null;
+          const place = placeOf(said.place), code = codeOf(said.key);
           if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
-          if (said.key && !key) return json({ error: "the key is 64 digits and the letters a to f" }, 400);
+          const key = code ? await paired(place, code) : said.key ? keyOf(said.key) : null;
+          if (said.key && !code && !key) return json({ error: "the key is 64 digits and the letters a to f, or the code six digits" }, 400);
           const { ws } = await visit(place, key, "HRPI");
           try { ws.close(); } catch (e) {}
           keep({ place: labelOf(place), key });
@@ -261,7 +289,8 @@
         el("div", { id: "hrPiForm", hidden: true },
           el("div", { id: "hrPiFound", role: "status" }),
           el("input", { id: "hrPiName", type: "text", spellcheck: false, autocomplete: "off", placeholder: "hyperrig.local", title: "The name or the address of the Raspberry Pi on this network" }),
-          el("input", { id: "hrPiKey", type: "password", spellcheck: false, autocomplete: "off", placeholder: "Its key, when it asks for one", title: "The key that was made when HyperRig was installed on the Raspberry Pi: 64 digits and letters" }),
+          el("input", { id: "hrPiKey", type: "password", spellcheck: false, autocomplete: "off", placeholder: "Its key, or the code that another editor shows",
+            title: "The key that was made when HyperRig was installed on the Raspberry Pi (64 digits and letters), or the six digits that an editor connected to it shows under Settings, Connections, Raspberry Pi, Let a device in" }),
           el("button", { id: "hrPiUse", type: "button", className: "btn", onclick: choose }, "Use this Raspberry Pi"), " ",
           el("button", { id: "hrPiNo", type: "button", className: "btn", onclick: forget }, "Use a pedal"),
           el("div", { id: "hrPiErr", role: "status" }),
@@ -437,7 +466,9 @@
       seg("hrPiInputL", "Instrument on", "hrpiinput", [["left", "Left input"], ["right", "Right input"]]),
       el("p", { className: "hrmsay", id: "hrPiSoundSay", role: "status" }),
       el("label", { className: "spill" }, el("span", {}, "MIDI input"), " ", el("select", { id: "hrPiMidi" })),
-      el("p", { className: "hrmsay", id: "hrPiMidiSay", role: "status" }));
+      el("p", { className: "hrmsay", id: "hrPiMidiSay", role: "status" }),
+      el("div", { className: "row wrap" }, el("button", { type: "button", className: "btn mini", id: "hrPiPair" }, "Let a device in")),
+      el("p", { className: "hrmsay", id: "hrPiPairSay", role: "status" }));
     for (const g of section.querySelectorAll(".fseg")) g.setAttribute("aria-labelledby", g.previousElementSibling.id);
     section.dataset.hrSettingsGroup = "connections";    // with the connections (product-settings.js), where a pedal has its ports
     const first = drawer.querySelector(".dbox > section");
@@ -453,6 +484,21 @@
     };
     section.querySelector("#hrPiCard").onchange = () => void soundSay("HRPI sound card=" + card() + " input=" + sound.is.input, "");
     section.querySelector("#hrPiMidi").onchange = e => void soundSay("HRPI midi " + e.target.value, "");
+    /* Another phone or computer: for a minute the Pi gives its key to one device that types the code shown here. */
+    let pairEnd = null;
+    section.querySelector("#hrPiPair").onclick = async () => {
+      const say = section.querySelector("#hrPiPairSay"), button = section.querySelector("#hrPiPair");
+      button.disabled = true;
+      try {
+        const m = /^HRPI pair (\d{6}) (\d+)(?: ([0-9.,]+|-))?$/.exec(await service("HRPI pair"));
+        if (!m) throw new Error("The Raspberry Pi did not open its minute.");
+        clearTimeout(pairEnd);
+        const address = (m[3] || "-").split(",").find(a => a !== "-" && !a.startsWith("169.254.")) || "";
+        say.textContent = "Code " + m[1].slice(0, 3) + " " + m[1].slice(3) + ": on the other phone or computer, in the box that asks to connect, choose Connect to a Raspberry Pi, type "
+          + (address && address !== is.place ? address + " (or " + is.place + ")" : is.place) + " and this code in place of the key, within a minute. It lets one device in.";
+        pairEnd = setTimeout(() => { say.textContent = "The minute is over. Ask again for another code."; }, 1000 * +m[2]);
+      } catch (e) { say.textContent = e.message; } finally { button.disabled = false; }
+    };
     new MutationObserver(() => { if (drawer.classList.contains("on")) void soundRead(); }).observe(drawer, { attributes: true, attributeFilter: ["class"] });
   }
   globalThis.hrPiSoundRead = soundRead;

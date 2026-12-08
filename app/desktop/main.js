@@ -125,12 +125,15 @@ async function piAnswer(what, request) {
     carries: manifest && manifest.rpi ? manifest.rpi.version : "" });
   try {
     if (what === "choose" && !piFixed) {
-      /* a name and, where the Pi asks for it, its key: taken only when HyperRig answers there and takes the key */
+      /* a name and, where the Pi asks for it, its key, or the code of the minute that an editor which is in opened, for which the
+       * Pi gives the key: taken only when HyperRig answers there and takes the key */
       let said = {};
       try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
-      const place = pi.placeOf(said.place), key = said.key ? pi.keyOf(said.key) : null;
+      const place = pi.placeOf(said.place), code = pi.codeOf(said.key);
       if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
-      if (said.key && !key) return json({ error: "the key is 64 digits and the letters a to f" }, 400);
+      const key = code ? await pi.pair(place, code) : said.key ? pi.keyOf(said.key) : null;
+      if (said.key && !code && !key) return json({ error: "the key is 64 digits and the letters a to f, or the code six digits" }, 400);
+      if (code) note("pi", { paired: pi.labelOf(place) });
       await piLink.open(place, key);
       piLink.close();
       piKeep({ place, key });

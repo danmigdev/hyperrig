@@ -156,7 +156,7 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
 /* A line for the service itself (platform/rpi/tools/hr_service.c: "HRPI sound", "HRPI cards", ...), and its one line of
  * answer. A visit of its own beside the editor's link: it says that it does not want the pedal's console ("HRPS"), so it is
  * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
-const ASKS = [/^HRPI (?:about|cards|midis|midi)$/, /^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+const ASKS = [/^HRPI (?:about|cards|midis|midi|pair)$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
   /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
 const asks = line => typeof line === "string" && ASKS.some(r => r.test(line));
 function ask(place, key, line, { connect = net.connect, waiting = 6000 } = {}) {
@@ -193,4 +193,35 @@ function ask(place, key, line, { connect = net.connect, waiting = 6000 } = {}) {
   });
 }
 
-module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link, find, everyoneOf, ask, asks };
+/* The key, against the code of the minute that an editor which is in opened ("HRPI pair"): six digits, typed in place of the key.
+ * Resolves with the key (32 bytes), or null when the Pi asks for none. The service ends the minute after one device, and after
+ * three wrong codes. */
+const codeOf = text => (typeof text === "string" && /^\d{3} ?\d{3}$/.test(text.trim()) ? text.trim().replace(" ", "") : null);
+function pair(place, code, { connect = net.connect, waiting = 6000 } = {}) {
+  if (!place || typeof place.host !== "string" || !Number.isInteger(place.port)) return Promise.reject(new PiError("no such place"));
+  if (!codeOf(code)) return Promise.reject(new PiError("the code is six digits"));
+  return new Promise((yes, no) => {
+    const s = connect({ host: place.host, port: place.port });
+    let got = Buffer.alloc(0), step = 0;
+    const end = (error, key) => { clearTimeout(timer); s.removeAllListeners(); s.on("error", () => {}); s.destroy(); if (error) no(new PiError(error)); else yes(key); };
+    const timer = setTimeout(() => end("the Raspberry Pi did not answer"), waiting);
+    s.once("error", e => end(e && e.code === "ECONNREFUSED" ? "HyperRig is not running on that Raspberry Pi"
+      : e && (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN") ? "no Raspberry Pi of that name was found" : "the Raspberry Pi could not be reached"));
+    s.on("close", () => end("the code is not right, or its minute is over"));
+    s.on("data", piece => {
+      got = Buffer.concat([got, piece]);
+      for (let at; (at = got.indexOf(10)) >= 0;) {
+        const text = got.subarray(0, at).toString("latin1").trim(), words = text.split(/\s+/);
+        got = got.subarray(at + 1);
+        if (step === 0 && text === "HRPI 0") { end(null, null); return; }
+        if (step === 0 && words.length === 3 && words[0] === "HRPI" && words[1] === "1" && /^[0-9a-f]{32}$/.test(words[2])) { s.write("HRPC " + codeOf(code) + "\n"); step = 1; }
+        else if (step === 1 && /^HRPC [0-9a-f]{64}$/.test(text)) { end(null, Buffer.from(text.slice(5), "hex")); return; }
+        else if (step === 1 && text === "HRPI no") { end("the code is not right, or its minute is over"); return; }
+        else { end(text === "ERR busy" ? "the Raspberry Pi is in use by another editor" : "what answers there is no HyperRig"); return; }
+      }
+      if (got.length > 256) end("what answers there is no HyperRig");
+    });
+  });
+}
+
+module.exports = { PORT, PiError, placeOf, labelOf, keyOf, markOf, link, find, everyoneOf, ask, asks, codeOf, pair };

@@ -211,5 +211,34 @@ function service(key, sockets) {
   for (const s of sockets) s.destroy();
   await new Promise(yes => older.close(yes));
   await failsWith(pi.ask(olderPlace, null, "HRPI sound", { waiting: 2000 }), "not running");
+
+  /* the key for the code of the minute: six digits, with a space in the middle or none; the service gives the key once */
+  assert.equal(pi.codeOf("123456"), "123456");
+  assert.equal(pi.codeOf(" 123 456 "), "123456");
+  for (const bad of ["12345", "1234567", "12 3456", "abcdef", KEY, null]) assert.equal(pi.codeOf(bad), null, String(bad));
+  let minute = { code: "424242", open: true };
+  const pairing = await listen(socket => {
+    sockets.push(socket);
+    socket.on("error", () => {});
+    socket.write("HRPI 1 " + crypto.randomBytes(16).toString("hex") + "\n");
+    socket.on("data", piece => {
+      const text = piece.toString("latin1").trim();
+      if (minute.open && text === "HRPC " + minute.code) { socket.write("HRPC " + KEY + "\n"); minute.open = false; } else socket.write("HRPI no\n");
+      socket.end();
+    });
+  });
+  const pairPlace = { host: "127.0.0.1", port: pairing.address().port };
+  assert.equal((await pi.pair(pairPlace, "424 242")).toString("hex"), KEY);
+  await failsWith(pi.pair(pairPlace, "424242"), "minute is over");                     // once
+  minute = { code: "424242", open: true };
+  await failsWith(pi.pair(pairPlace, "111111"), "not right");
+  await failsWith(pi.pair(pairPlace, "12345"), "six digits");
+  for (const s of sockets) s.destroy();
+  await new Promise(yes => pairing.close(yes));
+  const openOne = await listen(socket => { sockets.push(socket); socket.on("error", () => {}); socket.write("HRPI 0\n"); });
+  assert.equal(await pi.pair({ host: "127.0.0.1", port: openOne.address().port }, "424242"), null);   // a Pi that asks for no key
+  for (const s of sockets) s.destroy();
+  await new Promise(yes => openOne.close(yes));
+  assert.equal(pi.asks("HRPI pair"), true);
   console.log("pi.js: ok");
 })().catch(e => { console.error(e); process.exit(1); });
