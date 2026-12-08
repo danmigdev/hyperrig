@@ -2,8 +2,9 @@
  *
  * Nine tenths of a block's time are in four functions of the application: a layer of the capture's network with six or with
  * fifteen taps, each in two forms. Beside them the network's head (capture_live_head3) and, in a HyperRig build, its copy of
- * words (hr_capture_copy_words) are done here too; and, at the end of the file, the effects' pieces that have been written
- * so far, readable, in whole numbers or in the pedal's order of floating point. The translator leaves these functions to this file
+ * words (hr_capture_copy_words) are done here too, and in a build that has HyperRig's join of the taps the capture's driver
+ * around the layers; and, at the end of the file, the effects' pieces that have been written so far, readable, in whole
+ * numbers or in the pedal's order of floating point. The translator leaves these functions to this file
  * (tools/lift_listing.py --native; the names are in tools/lift_base_pedal.py) and writes its own translation of each beside
  * them as NAME_translated. What is here does what those do, to the bit: the same numbers into the same places of the pedal's
  * memory, the same registers left for the caller. It is written as what the layer is, so that a compiler can do it well:
@@ -2542,6 +2543,317 @@ static void scaled_clip(struct hr_cpu *c)
 #define HR_FAST_SCALED_CLIP(x)
 #endif
 
+/* --- the capture's driver, in a build that has HyperRig's join of the taps (firmware/ultrarig/bt/ring.c) ---
+ *
+ * capture_live_rechannel3: the block's input into the three channels the network works on. Its record, by the offset of each
+ * word: 0 the input, 4 where a copy of the input goes, 8 the ring of the three channels (three words a sample), 12 the input's
+ * end, 16, 20, 24 the three gains, 28 a shift, 32 what each sum begins with (64 bits), 48 the ring's end, 52 its start. Each
+ * sample is copied, and for each channel the 64-bit beginning plus the sample times the gain, shifted right, held within 32 bits
+ * (a value that does not fit becomes the largest of its sign), goes into the ring. The input's end is reached, never passed: the
+ * pedal's loop ends only on it.
+ *
+ * hr_capture_join_taps (r0 a layer's record, r1 its part of the network's description, r2 the samples of a turn, r3 the half of
+ * the capture): a tap that reads across the end of the ring behind the layer would read beyond it. The words from the first such
+ * tap to the ring's end, then as many from the ring's start as the furthest one needs, are copied in a row into the half's own
+ * scratch (HR_PEDAL_CAPTURE_JOINED, 1,512 bytes each), and those taps are pointed into the copy; the last tap is also kept at the
+ * record's word 60. The source is ring.c; this is its C on the pedal's memory, with the registers the pedal's build leaves.
+ *
+ * capture_live_layer (r0 the capture, r1 the layer, r2 the dry input, r3 where the block is; on the stack the samples of a turn,
+ * the head's sums, the ring the layer writes, that ring's length in samples, the half): the layer's record (HR_PEDAL_CAPTURE_RECORDS,
+ * 200 bytes for each half; core/hrfast.c's enum above has its words) made from the network's description, 80 bytes a layer: 0
+ * the taps (a byte), 2 how far apart they look back (in samples), 6, 8, 9, 10, 64 the shifts (signed bytes), 11 the kind, 12 the
+ * slope, 32 the mix's weights, 36 the beginnings of the mix (three numbers of 64 bits, rounded here by half of the mix's shift),
+ * 44 the weights, 52 to 60 the biases, 68 the ring the layer reads, 76 its length in samples. The taps, from the last (where
+ * the block is in that ring) back, each that much before the next, wrapping at the ring's start. Then the join above; for the
+ * first layer the head's sums are cleared (capture_live_zero); then the layer of its kind: 1 six taps, 2 six in the second form,
+ * 3 fifteen, 4 fifteen in the second form, any other the general one.
+ *
+ * hr_capture_chunks (r0 the capture, r1 the first layer, r2 the layer to stop before, r3 the dry input; on the stack where the
+ * block is, the head's sums, the half): each layer from the first, up to the network's size, writes the next one's ring; the last
+ * writes a ring of one sample for the head (HR_PEDAL_CAPTURE_LAST, 64 bytes on, 24 more for the second half). A turn is 64
+ * samples: the tile ring.c is built with here (the translator checks it).
+ *
+ * The calls are made as the pedal makes them (see "pieces that call other functions" above). */
+#ifdef HR_NATIVE_capture_live_rechannel3
+static void rechannel3(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0];
+    const uint32_t gain[3] = { LD32(record + 16u), LD32(record + 20u), LD32(record + 24u) }, by = LD32(record + 28u);
+    uint32_t in = LD32(record), copy = LD32(record + 4u), out = LD32(record + 8u), end = LD32(record + 12u);
+    kept_for_caller(c);
+    do {
+        const uint32_t x = LD32(in);
+        unsigned k;
+        in += 4u;
+        ST32(copy, x);
+        copy += 4u;
+        for (k = 0; k < 3; ++k) {
+            const uint64_t sum = SAR64(LD64(record + 32u) + SMUL64(gain[k], x), by);
+            const uint32_t low = (uint32_t)sum, high = (uint32_t)(sum >> 32);
+            ST32(out + 4u * k, high == SAR(low, 31u) ? low : (high >> 31) + 0x7FFFFFFFu);
+        }
+        out += 12u;
+        if (out == LD32(record + 48u))
+            out = LD32(record + 52u);
+    } while (in != end);
+    c->r[0] = in;                                       /* as the pedal's function leaves them */
+    c->r[1] = copy;
+    c->r[2] = out;
+    c->r[3] = end;
+}
+#define HR_FAST_RECHANNEL3(x) x(capture_live_rechannel3, rechannel3)
+#else
+#define HR_FAST_RECHANNEL3(x)
+#endif
+
+#ifdef HR_NATIVE_hr_capture_join_taps
+static void join_taps(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], layer = c->r[1], count = c->r[2], taps = LD8U(layer);
+    const uint32_t half = (c->r[3] & 1u) * 1512u, scratch = HR_PEDAL_CAPTURE_JOINED + half;
+    uint32_t ring, end, boundary, tail, last, sample, k;
+    struct hr_cpu own;
+    kept_these(c, 0x3FF0u, 1);                          /* r4 to r13, the return */
+    if (!taps)
+        return;
+    ring = LD32(layer + 68u);
+    end = ring + LD32(layer + 76u) * 12u;
+    boundary = end - 12u * count + 12u;                 /* a tap from here on reads beyond the end */
+    tail = end;
+    last = boundary;
+    sample = c->r[6];
+    for (k = 0; k < taps; ++k) {
+        sample = LD32(record + 4u * k);
+        if (sample >= boundary) {
+            last = UMAX(sample, last);
+            tail = UMIN(sample, tail);
+        }
+    }
+    if (tail == end) {                                  /* none does: as the pedal's function leaves them */
+        c->r[0] = scratch;
+        c->r[1] = boundary;
+        c->r[2] = 0;
+        c->r[3] = record + 4u * taps;
+        return;
+    }
+    own = *c;
+    own.sp = c->sp - 44u;
+    own.r[0] = scratch;
+    own.r[1] = tail;
+    own.r[2] = SAR(end - tail, 2u);
+    own.r[3] = record + 4u * taps;
+    own.r[4] = half;
+    own.r[5] = tail;
+    own.r[6] = sample;
+    own.r[7] = last;
+    own.r[8] = ring;
+    own.r[9] = record;
+    own.r[10] = count;
+    own.r[11] = HR_PEDAL_CAPTURE_JOINED;
+    own.r[12] = taps;
+    own.r[13] = end;
+    own.rets = HR_PEDAL_BACK_hr_capture_join_taps_hr_capture_copy_words;
+    f_hr_capture_copy_words(&own);                      /* the end of the ring, from the first tap that crosses it */
+    own.r[1] = ring;
+    own.r[2] = count * 3u - SAR(end - last, 2u);
+    own.rets = HR_PEDAL_BACK_hr_capture_join_taps_hr_capture_copy_words_2;
+    f_hr_capture_copy_words(&own);                      /* then its start, as far as the furthest one reads */
+    for (k = 0; k < taps; ++k) {
+        sample = LD32(record + 4u * k);
+        if (sample >= tail) {
+            sample = sample - tail + half + HR_PEDAL_CAPTURE_JOINED;
+            ST32(record + 4u * k, sample);
+        }
+    }
+    c->r[0] = LD32(record + 4u * taps - 4u);
+    ST32(record + 60u, c->r[0]);
+    c->r[1] = record + 4u * taps;                       /* as the pedal's function leaves them */
+    c->r[2] = sample;
+    c->r[3] = own.r[3];
+}
+#define HR_FAST_JOIN_TAPS(x) x(hr_capture_join_taps, join_taps)
+#else
+#define HR_FAST_JOIN_TAPS(x)
+#endif
+
+#ifdef HR_NATIVE_capture_live_layer
+static void live_layer(struct hr_cpu *c)
+{
+    const uint32_t context = c->r[0], index = c->r[1], position = c->r[3], sp = c->sp - 64u;
+    const uint32_t desc = LD32(context + 92u) + index * 80u, taps = LD8U(desc);
+    const uint32_t record = HR_PEDAL_CAPTURE_RECORDS + (LD32(c->sp + 16u) & 1u) * 200u;
+    const uint32_t length = LD32(desc + 76u), ring = LD32(desc + 68u), apart = LD16U(desc + 2u);
+    const uint32_t period = LD32(c->sp + 12u), dest = LD32(c->sp + 8u);
+    uint32_t at, bias, mix_shift, round_shift, input_right, head_shift, low = 0, high = 0, kind, back, k;
+    struct hr_cpu own;
+    void (*layer)(struct hr_cpu *);
+    kept_for_caller(c);
+    ST32(sp, c->r[2]);                                  /* the dry input, the head's sums and the count, where the pedal keeps them */
+    ST32(sp + 4u, LD32(c->sp + 4u));
+    at = ring + (position - UDIV(position, length) * length) * 12u;
+    ST32(sp + 8u, LD32(c->sp));
+    ST32(record + 4u * (taps - 1u), at);                /* the last tap: where the block is in the ring the layer reads */
+    if (taps - 1u) {
+        const uint32_t back = (length - apart) * 3u, start = ring + apart * 12u;
+        k = taps;
+        do {                                            /* each tap before it that far back, wrapping at the ring's start */
+            at += (at < start ? back : 0u - apart * 3u) << 2;
+            ST32(record + 4u * k - 8u, at);
+        } while (--k != 1u);
+        at = LD32(record + 4u * (taps - 1u));
+    }
+    ST32(record + 60u, at);
+    bias = LD32(desc + 36u);
+    mix_shift = LD8S(desc + 8u);
+    for (k = 0; k < 3; ++k) {                           /* the mix's beginnings, rounded by half of its shift; the biases */
+        uint64_t sum;
+        low = LD32(bias + 8u * k);
+        high = LD32(bias + 8u * k + 4u);
+        sum = PAIR(high, low) + SHL64(1u, mix_shift - 1u);
+        ST32(record + 64u + 8u * k, (uint32_t)sum);
+        ST32(record + 68u + 8u * k, (uint32_t)(sum >> 32));
+        ST32(record + 116u + 4u * k, LD32(desc + 52u + 4u * k));
+    }
+    ST32(record + 88u, LD32(desc + 44u));
+    ST32(record + 92u, LD32(sp));
+    ST32(record + 96u, LD32(sp + 4u));
+    ST32(record + 100u, dest);
+    ST32(record + 104u, LD32(desc + 32u));
+    ST32(record + 196u, 1u);
+    round_shift = LD8S(desc + 6u);
+    ST32(record + 108u, SHL(1u, round_shift - 1u));
+    ST32(record + 112u, round_shift);
+    ST32(record + 128u, LD32(desc + 12u));
+    head_shift = LD8S(desc + 10u);
+    ST32(record + 132u, head_shift);
+    ST32(record + 136u, head_shift - 1u);
+    ST32(record + 140u, mix_shift);
+    input_right = LD8S(desc + 9u);
+    ST32(record + 144u, input_right);
+    ST32(record + 148u, LD8S(desc + 64u));
+    ST32(record + 152u, (position - UDIV(position, period) * period) * 12u);
+    ST32(record + 156u, period * 12u);
+    ST32(record + 160u, LD32(sp + 8u) * 12u);
+    ST32(record + 164u, taps);
+    ST32(record + 168u, record + taps * 4u);
+    ST32(record + 172u, input_right - 1u);
+    ST32(record + 176u, 0u - input_right);
+    ST32(record + 180u, input_right + 32u);
+    ST32(record + 184u, 0u);
+    own = *c;
+    own.sp = sp;
+    own.r[0] = record;
+    own.r[1] = desc;
+    own.r[2] = LD32(sp + 8u);
+    own.r[3] = LD32(sp + 80u);
+    own.r[4] = record + 60u;
+    own.r[5] = desc;
+    own.r[6] = low;
+    own.r[7] = high;
+    own.r[8] = bias;
+    own.r[9] = record;
+    own.r[10] = mix_shift;
+    own.r[11] = position;
+    own.r[12] = taps;
+    own.r[13] = period;
+    own.r[14] = dest;
+    own.r[15] = index;
+    own.rets = HR_PEDAL_BACK_capture_live_layer_hr_capture_join_taps;
+    f_hr_capture_join_taps(&own);
+    layer = f_capture_live_layer_generic;
+    back = HR_PEDAL_BACK_capture_live_layer_capture_live_layer_generic;
+    if (index == 0) {                                   /* the first layer clears the head's sums */
+        own.r[1] = LD32(sp + 8u) * 3u;
+        own.r[0] = LD32(sp + 4u);
+        own.rets = HR_PEDAL_BACK_capture_live_layer_capture_live_zero;
+        f_capture_live_zero(&own);
+        if (!LD32(record + 196u))
+            goto chosen;
+    }
+    kind = LD8U(desc + 11u);
+    own.r[1] = kind - 1u;
+    switch (kind) {
+    case 1: layer = f_capture_live_layer6; back = HR_PEDAL_BACK_capture_live_layer_capture_live_layer6; break;
+    case 2: layer = f_capture_live_layer6_shift; back = HR_PEDAL_BACK_capture_live_layer_capture_live_layer6_shift; break;
+    case 3: layer = f_capture_live_layer15; back = HR_PEDAL_BACK_capture_live_layer_capture_live_layer15; break;
+    case 4: layer = f_capture_live_layer15_shift; back = HR_PEDAL_BACK_capture_live_layer_capture_live_layer15_shift; break;
+    }
+chosen:
+    own.r[0] = record;
+    own.rets = back;
+    layer(&own);
+    c->r[0] = own.r[0];                                 /* as the layer leaves them */
+    c->r[1] = own.r[1];
+    c->r[2] = own.r[2];
+    c->r[3] = own.r[3];
+}
+#define HR_FAST_LIVE_LAYER(x) x(capture_live_layer, live_layer)
+#else
+#define HR_FAST_LIVE_LAYER(x)
+#endif
+
+#ifdef HR_NATIVE_hr_capture_chunks
+static void chunks(struct hr_cpu *c)
+{
+    const uint32_t context = c->r[0], dry = c->r[3], sp = c->sp - 68u, size = LD16U(context + 8u), stop = UMIN(size, c->r[2]);
+    uint32_t layer = c->r[1], worker, skip, position, final, next, place;
+    struct hr_cpu own;
+    kept_these(c, 0x7FF0u, 1);                          /* r4 to r14, the return */
+    if (stop <= layer) {
+        c->r[0] = size;
+        return;
+    }
+    worker = LD32(c->sp + 8u);
+    place = LD32(context + 92u) + layer * 80u + 148u;   /* the next layer's ring, in its description */
+    skip = LD32(c->sp + 4u);
+    position = LD32(c->sp);
+    final = HR_PEDAL_CAPTURE_LAST + ((0u - (worker & 1u)) & 6u) * 4u + 64u;
+    own = *c;
+    do {
+        uint32_t period = 1u, to = final;
+        next = layer + 1u;
+        if (size - 1u != layer) {
+            period = LD32(place + 8u);
+            to = LD32(place);
+        }
+        ST32(sp + 16u, worker);
+        ST32(sp + 12u, period);
+        ST32(sp + 8u, to);
+        ST32(sp + 4u, skip);
+        ST32(sp, 64u);
+        own.r[0] = context;
+        own.r[1] = layer;
+        own.r[2] = dry;
+        own.r[3] = position;
+        own.r[4] = final;
+        own.r[5] = size - 1u;
+        own.r[6] = next;
+        own.r[7] = place;
+        own.r[8] = dry;
+        own.r[9] = worker;
+        own.r[10] = stop;
+        own.r[11] = context;
+        own.r[12] = skip;
+        own.r[13] = 64u;
+        own.r[14] = position;
+        own.sp = sp;
+        own.rets = HR_PEDAL_BACK_hr_capture_chunks_capture_live_layer;
+        f_capture_live_layer(&own);
+        place += 80u;
+        layer = next;
+    } while (next < stop);
+    c->r[0] = own.r[0];                                 /* as the last layer leaves them */
+    c->r[1] = next;
+    c->r[2] = own.r[2];
+    c->r[3] = own.r[3];
+}
+#define HR_FAST_CHUNKS(x) x(hr_capture_chunks, chunks)
+#else
+#define HR_FAST_CHUNKS(x)
+#endif
+
+#define HR_FAST_DRIVER(x) HR_FAST_RECHANNEL3(x) HR_FAST_JOIN_TAPS(x) HR_FAST_LIVE_LAYER(x) HR_FAST_CHUNKS(x)
+
 #define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x) HR_FAST_SECTIONS(x) HR_FAST_ONE_POLE(x) \
     HR_FAST_READ_RATE(x) HR_FAST_PEAK(x) HR_FAST_SHIFT(x) HR_FAST_GAIN_SHIFT(x) HR_FAST_CONVERT(x) HR_FAST_STAGE_COPY(x) \
     HR_FAST_GAIN_RAMP(x) HR_FAST_GAIN_SCALE(x) HR_FAST_GAIN_CLIP(x) HR_FAST_REMOVAL_PEAK(x) HR_FAST_TAP(x) HR_FAST_DOWN4(x) HR_FAST_UP4(x) \
@@ -2552,7 +2864,7 @@ static void scaled_clip(struct hr_cpu *c)
 
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \
-    x(capture_live_layer15_shift, layer15_shift) HR_FAST_HEAD(x) HR_FAST_COPY(x) HR_FAST_EFFECTS(x)
+    x(capture_live_layer15_shift, layer15_shift) HR_FAST_HEAD(x) HR_FAST_COPY(x) HR_FAST_DRIVER(x) HR_FAST_EFFECTS(x)
 
 #ifndef HR_FAST_CHECK
 #define PLAIN(name, mine) void f_##name(struct hr_cpu *c) { mine(c); }

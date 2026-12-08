@@ -53,6 +53,11 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
           'dsp_dynamics_processing_kernel', 'switched_high_pass_switch', 'effect_resampling_down', 'effect_resampling_up',
           'upsampler_upsample', 'modulated_delay_line', 'cubic_drive_cubic_drive', 'tilt_drive_tilt_drive',
           'scaled_clip_scaled_clip')
+# The capture's driver of a build that has HyperRig's join of the taps (firmware/ultrarig/bt/ring.c): the input into three
+# channels, a layer's record, the join, the layers of a turn. Written by hand for that form only: another build keeps its own
+# capture_live_layer, translated. The three places of the application they name by address, in this order of the functions.
+DRIVER = ('capture_live_rechannel3', 'hr_capture_join_taps', 'capture_live_layer', 'hr_capture_chunks')
+DRIVER_PLACES = (('RECORDS', 'capture_live_layer'), ('JOINED', 'hr_capture_join_taps'), ('LAST', 'hr_capture_chunks'))
 # The high-pass's record that switched_high_pass_switch works on (a fixed place of the application), and the function whose
 # instructions name the two tables of the resamplers' filters (the number of pairs of taps, then where the taps are).
 HIGH_PASS, RESAMPLING = 'L01c21cb8', 'effect_resampling_down'
@@ -152,6 +157,27 @@ def resampling_tables(program):
     return found[0]
 
 
+def ram_constant(program, name):
+    """The one address of the pedal's RAM that the function NAME's instructions name."""
+    function = lift_listing.Function(program, name, program.functions[name])
+    found = []
+    for at in sorted(function.items):
+        m = re.fullmatch(r'r\d+ = (\d+)', program.decode(at)[3])
+        if m and 0x1C00000 <= int(m[1]) < 0x2000000:
+            found.append(int(m[1]))
+    if len(found) != 1:
+        raise SystemExit(f"{name} names {len(found)} places of the RAM: hrfast.c's form of it expects one")
+    return found[0]
+
+
+def driver_places(program):
+    """The capture driver's places (DRIVER_PLACES), after a look that the turn is the 64 samples hrfast.c's form has."""
+    function = lift_listing.Function(program, 'hr_capture_chunks', program.functions['hr_capture_chunks'])
+    if not any(program.decode(at)[3] == 'r13 = 64' for at in function.items):
+        raise SystemExit("hr_capture_chunks has a turn other than 64 samples: hrfast.c's form of it has no such turn")
+    return [(word, ram_constant(program, name)) for word, name in DRIVER_PLACES]
+
+
 def layers_mirror(lifted):
     """Whether the build's layers write their outputs a second time below the mark: all four read it, or none."""
     found = set()
@@ -179,9 +205,11 @@ def main(argv=None):
     link = MIDI_LINK if all(name in where for name in MIDI_LINK) else ()
     main_task = (MAIN,) if MAIN in where and SWITCHES in where else ()
     absent = tuple(name for name in NO_HARDWARE if name in where) if main_task else ()
+    driver = DRIVER if 'hr_capture_join_taps' in program.functions else ()
+    native = NATIVE + driver
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
     more = (MORE + (HEAD,) + main_task + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
-            + tuple(x for name in NATIVE + OWN + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
+            + tuple(x for name in native + OWN + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
     hooks = (console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM) + ((DELAY, NOW) if main_task else ())
     if sound.lift(elf, args.out, where, at, more=more, hooks=hooks, by_hand=console.BY_HAND + absent, flash=True):
         print('some function that these reach is not translated: see above')
@@ -231,7 +259,9 @@ def main(argv=None):
              "/* 1: the capture's layers write an output a second time below the ring's mirror mark (the standard application); 0: not */",
              f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
              "/* where the calls of the functions written by hand return to (returns_of) */",
-             *returns_of(program, NATIVE),
+             *returns_of(program, native),
+             "/* the capture driver's places, when it is written by hand: the layers' records, the joined taps, the last layer's output */",
+             *(f'#define HR_PEDAL_CAPTURE_{word} {address:#x}u' for word, address in (driver_places(program) if driver else ())),
              "/* the high-pass's record (switched_high_pass_switch), the resamplers' tables of filters: pairs of taps, and where the taps are */",
              f'#define HR_PEDAL_HIGH_PASS {where[HIGH_PASS]:#x}u',
              *(f'#define HR_PEDAL_RESAMPLING_{name} {address:#x}u' for name, address in zip(('COUNTS', 'TAPS'), resampling_tables(program))),

@@ -804,6 +804,174 @@ static int clip(struct hr_cpu *c, char *what, size_t room)
 }
 #endif
 
+/* --- the capture's driver ---
+ *
+ * rechannel3: COUNT samples (never 0: the pedal's loop ends only on the input's end), their copy (sometimes over the input, a
+ * word or more ahead), and a ring of three channels of SIZE samples that the outputs begin within, so that it wraps, often several
+ * times; gains, shifts and beginnings of any size, so that sums do not fit 32 bits. */
+#ifdef HR_NATIVE_capture_live_rechannel3
+static int rechannel(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = 1u + below(chance(50) ? 9u : 140u), size = 1u + below(chance(50) ? 8u : 200u);
+    const uint32_t in = take(4u * count + 16u), ring = take(12u * size), kind = below(3);
+    const uint32_t copy = kind == 1u ? in + 4u * below(3) : take(4u * count + 16u);
+    fill(in, 4u * count + 16u, 0);
+    fill(ring, 12u * size, 0);
+    if (kind != 1u)
+        fill(copy, 4u * count + 16u, 0);
+    ST32(RECORD, in);
+    ST32(RECORD + 4u, copy);
+    ST32(RECORD + 8u, ring + 12u * below(size));
+    ST32(RECORD + 12u, in + 4u * count);
+    ST32(RECORD + 16u, value());
+    ST32(RECORD + 20u, value());
+    ST32(RECORD + 24u, value());
+    ST32(RECORD + 28u, shift());
+    ST32(RECORD + 32u, value());
+    ST32(RECORD + 36u, value());
+    ST32(RECORD + 48u, ring + 12u * size);
+    ST32(RECORD + 52u, ring);
+    snprintf(what, room, "count=%u size=%u copy=%s shift=%u", count, size, kind == 1u ? "over the input" : "apart", LD32(RECORD + 28u));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+#endif
+
+/* One layer's part of the network's description (80 bytes at DESC) with all a layer reads made up: the ring of LENGTH samples
+ * that it reads, its taps (as many as its kind has: 6, 15, or any up to 15 for the general one) each APART samples before the
+ * next, the weights, the mix, the beginnings of the mix and the biases, its shifts. COUNT is the samples of a turn. The ring is
+ * where the layer before writes, so a network of these is a chain. */
+#if defined(HR_NATIVE_capture_live_layer) || defined(HR_NATIVE_hr_capture_chunks)
+static void network_layer(uint32_t desc, uint32_t ring, uint32_t length, uint32_t count)
+{
+    const uint32_t kind = chance(85) ? 1u + below(4) : chance(50) ? 0u : 5u + below(250);
+    const uint32_t taps = kind == 1u || kind == 2u ? 6u : kind == 3u || kind == 4u ? 15u : 1u + below(15);
+    const uint32_t apart = 1u + below(taps > 1u ? (length - 1u) / (taps - 1u) + 1u : length);
+    const uint32_t weights = take(2u * (9u * taps + 3u) + 4u), mix = take(20u), bias = take(24u);
+    uint32_t k;
+    (void)count;
+    fill(weights, 2u * (9u * taps + 3u) + 4u, 1);
+    fill(mix, 20u, 1);
+    fill(bias, 24u, 0);
+    fill(desc, 80u, 0);
+    ST8(desc, taps);
+    ST16(desc + 2u, apart);
+    ST8(desc + 6u, chance(90) ? below(24) : below(256));                        /* the sums' shift */
+    ST8(desc + 8u, chance(90) ? below(24) : below(256));                        /* the mix's */
+    ST8(desc + 9u, chance(70) ? below(16) : (uint32_t)-(int32_t)(1u + below(40)));    /* the input's, or below 0 */
+    ST8(desc + 10u, chance(90) ? below(24) : below(256));                       /* the head's */
+    ST8(desc + 11u, kind);
+    ST32(desc + 12u, chance(70) ? below(1u << 24) : value());                   /* the slope */
+    ST32(desc + 32u, mix);
+    ST32(desc + 36u, bias);
+    ST32(desc + 44u, weights);
+    for (k = 52; k < 64; k += 4)
+        ST32(desc + k, value());
+    ST8(desc + 64u, chance(90) ? below(24) : below(256));                       /* the conditioning value's */
+    ST32(desc + 68u, ring);
+    ST32(desc + 76u, length);
+}
+
+static uint32_t network_ring(uint32_t length)
+{
+    const uint32_t ring = take(12u * length + 16u);
+    fill(ring, 12u * length + 16u, 0);
+    return ring;
+}
+#endif
+
+/* join_taps: a record whose TAPS (0 to 15) look into a ring of LENGTH samples, many of them within a turn of its end, some exactly
+ * at a turn's distance, some on words that are not a sample's first; COUNT up to 64, the half 0 or 1. */
+#ifdef HR_NATIVE_hr_capture_join_taps
+static int join(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(40) ? 64u : 1u + below(64), length = count + below(chance(50) ? 8u : 400u);
+    const uint32_t ring = network_ring(length), desc = take(80u), taps = chance(5) ? 0u : 1u + below(15), end = ring + 12u * length;
+    uint32_t k;
+    fill(desc, 80u, 0);
+    ST8(desc, taps);
+    ST32(desc + 68u, ring);
+    ST32(desc + 76u, length);
+    fill(RECORD, 200u, 0);
+    for (k = 0; k < taps; ++k) {
+        uint32_t at;
+        switch (below(5)) {
+        case 0: at = ring + 12u * below(length); break;                        /* anywhere */
+        case 1: at = end - 12u * (count - 1u); break;                          /* the first that crosses */
+        case 2: at = end - 12u * (1u + below(count)); break;
+        case 3: at = end - 4u * (1u + below(3u * count)); break;               /* not on a sample's first word */
+        default: at = end - 12u * (1u + below(count - 1u ? count - 1u : 1u)); break;
+        }
+        ST32(RECORD + 4u * k, at);
+    }
+    snprintf(what, room, "taps=%u count=%u length=%u ring %#x", taps, count, length, ring);
+    registers(c, RECORD, desc, count);
+    c->r[3] = (uint32_t)next();
+    return top < AREA_END;
+}
+#endif
+
+/* capture_live_layer: one layer of a network of up to four (the one asked for, 0 the first, which clears the head's sums), its turn
+ * of COUNT samples at any place of the block counter, the ring it writes of any length, the half 0 or 1. */
+#ifdef HR_NATIVE_capture_live_layer
+static int live_layer(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(50) ? 64u : 1u + below(64), layers = 1u + below(4), index = below(layers);
+    const uint32_t descriptors = take(80u * layers), context = take(96u), period = 1u + below(chance(50) ? 8u : 300u);
+    const uint32_t dry = take(4u * count + 16u), skip = take(12u * count + 16u), dest = network_ring(period);
+    uint32_t k, position = chance(20) ? 0xFFFFFFFFu - below(200) : (uint32_t)next();
+    if (chance(30))
+        position = below(1000);
+    fill(context, 96u, 0);
+    fill(dry, 4u * count + 16u, 0);
+    fill(skip, 12u * count + 16u, 0);
+    for (k = 0; k < layers; ++k) {
+        const uint32_t length = count + below(chance(50) ? 40u : 600u);
+        network_layer(descriptors + 80u * k, network_ring(length), length, count);
+    }
+    ST16(context + 8u, layers);
+    ST32(context + 92u, descriptors);
+    ST32(STACK, count);
+    ST32(STACK + 4u, skip);
+    ST32(STACK + 8u, dest);
+    ST32(STACK + 12u, period);
+    ST32(STACK + 16u, chance(50) ? 0u : chance(50) ? 1u : (uint32_t)next());
+    snprintf(what, room, "layer %u of %u, kind %u, taps %u apart %u, count=%u period=%u position=%u", index, layers,
+             LD8U(descriptors + 80u * index + 11u), LD8U(descriptors + 80u * index), LD16U(descriptors + 80u * index + 2u), count, period, position);
+    registers(c, context, index, dry);
+    c->r[3] = position;
+    return top < AREA_END;
+}
+#endif
+
+/* hr_capture_chunks: a network of up to five layers, each writing the next one's ring, the last the head's ring of one sample;
+ * the first layer and the one to stop before of any order (beyond the network's size too), the half 0 or 1. */
+#ifdef HR_NATIVE_hr_capture_chunks
+static int chunks(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t layers = chance(5) ? 0u : 1u + below(5), descriptors = take(80u * (layers + 1u)), context = take(96u);
+    const uint32_t dry = take(4u * 64u + 16u), skip = take(12u * 64u + 16u);
+    const uint32_t first = below(layers + 2u), stop = below(layers + 3u);
+    uint32_t k;
+    fill(context, 96u, 0);
+    fill(dry, 4u * 64u + 16u, 0);
+    fill(skip, 12u * 64u + 16u, 0);
+    for (k = 0; k < layers; ++k) {
+        const uint32_t length = 64u + below(chance(50) ? 40u : 600u);
+        network_layer(descriptors + 80u * k, network_ring(length), length, 64u);
+    }
+    ST16(context + 8u, layers);
+    ST32(context + 92u, descriptors);
+    ST32(STACK, chance(20) ? 0xFFFFFFFFu - below(200) : (uint32_t)next());
+    ST32(STACK + 4u, skip);
+    ST32(STACK + 8u, chance(50) ? 0u : chance(50) ? 1u : (uint32_t)next());
+    snprintf(what, room, "layers=%u first=%u stop=%u position=%u", layers, first, stop, LD32(STACK));
+    registers(c, context, first, stop);
+    c->r[3] = dry;
+    return top < AREA_END;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -927,6 +1095,18 @@ int main(int argc, char **argv)
 #ifdef HR_NATIVE_scaled_clip_scaled_clip
         { "scaled_clip_scaled_clip", f_scaled_clip_scaled_clip, -39, 0 },
 #endif
+#ifdef HR_NATIVE_capture_live_rechannel3
+        { "capture_live_rechannel3", f_capture_live_rechannel3, -40, 0 },
+#endif
+#ifdef HR_NATIVE_hr_capture_join_taps
+        { "hr_capture_join_taps", f_hr_capture_join_taps, -41, 0 },
+#endif
+#ifdef HR_NATIVE_capture_live_layer
+        { "capture_live_layer", f_capture_live_layer, -42, 0 },
+#endif
+#ifdef HR_NATIVE_hr_capture_chunks
+        { "hr_capture_chunks", f_hr_capture_chunks, -43, 0 },
+#endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
     unsigned long t;
@@ -980,6 +1160,18 @@ int main(int argc, char **argv)
 #endif
 #ifdef HR_NATIVE_scaled_clip_scaled_clip
         case -39: fits = clip(&c, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_capture_live_rechannel3
+        case -40: fits = rechannel(&c, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_hr_capture_join_taps
+        case -41: fits = join(&c, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_capture_live_layer
+        case -42: fits = live_layer(&c, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_hr_capture_chunks
+        case -43: fits = chunks(&c, what, sizeof what); break;
 #endif
         case -20: case -21: case -22: case -23: fits = by_two(&c, list[k].taps == -21 || list[k].taps == -23, what, sizeof what); break;
         default: fits = layer(&c, list[k].taps, what, sizeof what); break;
