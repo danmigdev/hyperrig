@@ -26,6 +26,7 @@
 #include "hr_pedal_table.h"
 #include "hrpedal.h"
 #include "hrfft.h"
+#include "hrtune.h"
 
 /* The sides that take turns: the two tasks, a line of the console, and the program that calls this. */
 enum { TASKS = 2, LINE = 2, SIDES = 3, CALLER = SIDES, OWN_STACK = 16 << 20, PLACES = 16 };
@@ -43,6 +44,7 @@ static int line_done;
 static void (*slice)(int on, void *to);                 /* the program's own clock for hr_due: on before a line goes on, off behind it */
 static void *slice_to;
 static const char *fault;
+static struct hr_tune tune;                             /* a tuner of this program's own (hrtune.c) */
 static int type_at[PLACES];
 static void (*said)(const uint8_t *bytes, unsigned count, void *to);    /* who hears what the console answers to the line it has now */
 static void *said_to;
@@ -624,7 +626,7 @@ void f_hyperrig_ble_midi_send(struct hr_cpu *c)
  * counts of where lines gave way. */
 #define PEDAL_STATE(x) x(hr_memory) x(cpu) x(task_cpu) x(side) x(let_by) x(waits) x(idles) x(running) x(line_done) x(fault) \
     x(type_at) x(said) x(said_to) x(out) x(flash) x(flash_file) x(in_line) x(free_room) x(taken) x(frees) x(takens) \
-    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh)
+    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh) x(tune)
 #define KEPT(name) __typeof__(name) name;
 static struct { PEDAL_STATE(KEPT) } kept[HR_PEDAL_PEDALS];
 #undef KEPT
@@ -803,6 +805,7 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
     ST32(HR_PEDAL_CLOCK, LD32(HR_PEDAL_CLOCK) + HR_PEDAL_CLOCK_STEP);     /* the pedal's clock goes on with the blocks: nothing else counts it here */
 #endif
     frames_gone += HR_PEDAL_FRAMES;
+    hr_tune_feed(&tune, in, HR_PEDAL_FRAMES);
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);
@@ -902,6 +905,21 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
     size_t length = strlen(text);
     if (!hr_memory || fault || length >= HR_PEDAL_TEXT_ROOM)
         return -1;
+#if defined(HR_PEDAL_TUNER_OPEN) && defined(HR_PEDAL_TUNER_REF)
+    /* The tuner's note: the application's own TUNE hears nothing here (its tuner works in the main task's loop, which does
+     * not run), so while its tuner is open hrtune.c answers, in its words and with its reference. */
+    if (!strcmp(text, "TUNE") && LD8U(HR_PEDAL_TUNER_OPEN)) {
+        char line[200];
+        float reference;
+        const uint32_t word = LD32(HR_PEDAL_TUNER_REF);
+        size_t n;
+        memcpy(&reference, &word, 4);
+        n = hr_tune_line(&tune, reference >= 415.0f && reference <= 466.0f ? reference : 440.0, line, sizeof line);
+        if (hear)
+            hear((const uint8_t *)line, (unsigned)n, to);
+        return 0;
+    }
+#endif
     /* the line in a clean buffer: the application cuts it at its first space, and reads what stands behind its end */
     memset(HR_AT(HR_PEDAL_TEXT), 0, HR_PEDAL_TEXT_ROOM);
     memcpy(HR_AT(HR_PEDAL_TEXT), text, length);

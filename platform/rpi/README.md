@@ -50,6 +50,12 @@ which is not part of this project's work.
   machine with NEON a layer sums, bends and puts out four samples at once. In the standard application a layer writes each
   output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
   from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
+- `core/hrtune.c`: a tuner of the Pi's own. On the pedal the tuner's work is part of the application's main task, whose
+  loop does not run here (only its start), so the application's own `TUNE` hears nothing. `hrpedal.c` keeps the input in
+  `hrtune.c`'s rings, and while the application's tuner is open (`HR_PEDAL_TUNER_OPEN`) answers `TUNE` itself, in the pedal's
+  words, with the application's reference of A (`HR_PEDAL_TUNER_REF`): YIN's period at 12 kHz, found again at 48 kHz to a
+  fraction of a sample. Its notes are within a cent on tones of the six open strings (`tests/test_rpi_tune.py`); its counts
+  (`n`, `ons`) are its own. The application still mutes the output while its tuner is open, as on a pedal.
 - `tools/hr_fast_try.c` (`make ... fast-try`): `hrfast.c` against the translation on records it makes up, every call both
   ways, where runs over sound never go: counts that are no multiple of four, rings that wrap within a call, every kind of
   mirror mark, shift counts up to 255, values that do not fit, and data that a call writes while it reads them (where

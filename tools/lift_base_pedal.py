@@ -153,6 +153,8 @@ def main(argv=None):
              f'#define HR_PEDAL_ACCELERATED {where[ACCELERATED]:#x}u       /* not 0: the capture\'s last stage is the accelerator\'s */',
              "/* where the application starts the chip's transform; the word that lets the cab block hand its transforms to the chip */",
              f'#define HR_PEDAL_TRANSFORM {where[TRANSFORM]:#x}u', f'#define HR_PEDAL_CAB_ACCELERATED {where[CAB_ACCELERATED]:#x}u',
+             "/* the tuner: open (a byte of the state, TUNER's first number) and its reference of A (a float of the settings, in Hz) */",
+             f'#define HR_PEDAL_TUNER_OPEN {where["L01c26890"] + 52:#x}u', f'#define HR_PEDAL_TUNER_REF {where[SETTINGS] + 144:#x}u',
              "/* 1: the capture's layers write an output a second time below the ring's mirror mark (the standard application); 0: not */",
              f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
              *clock,
