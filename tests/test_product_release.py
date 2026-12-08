@@ -458,6 +458,91 @@ class Release(unittest.TestCase):
         for path in release.LICENSES.values():
             self.assertTrue((ROOT / path).is_file(), path)
 
+    def finished_with_a_pi(self, carried=None):
+        """finish of parts that have HyperRig for a Raspberry Pi; the program that the desktop builder makes carries `carried`
+        (the parts' package when None). Returns the folder of the release and the package."""
+        version = (ROOT / 'firmware/ultrarig/mini/product/VERSION').read_text(encoding='ascii').strip()
+        parts, image, loader, package = self.out / 'parts', b'image of the firmware', b'loader', b'package for a Raspberry Pi'
+        for folder in ('firmware', 'loader', 'editor/editor/web', 'rpi'):
+            (parts / folder).mkdir(parents=True)
+        (parts / 'firmware/hyperrig-mini.app-area.bin').write_bytes(image)
+        (parts / 'firmware/build-manifest.json').write_text(json.dumps({'area_sha256': release.sha(image), 'product': {'build_id': 'b' * 16}}), encoding='ascii')
+        (parts / 'loader/stage-package.bin').write_bytes(loader)
+        (parts / 'loader/report.json').write_bytes(b'{}')
+        (parts / release.RPI_PACKAGE).write_bytes(package)
+        inner = {**{f'editor/web/{n}': v for n, v in self.PAGES.items()}, **{f'editor/{n}': b'n' for n in ('NOTICE.md', 'LICENSE.md', 'THIRD_PARTY_LICENSES.md')}}
+        for name, data in inner.items():
+            (parts / 'editor' / name).write_bytes(data)
+        (parts / 'editor/bundle.json').write_text(json.dumps({'kind': 'k', 'area': {'area_sha256': release.sha(image), 'product': {'version': version}},
+                                                              'files': {n: release.sha(v) for n, v in inner.items()}}), encoding='ascii')
+        (parts / 'parts.json').write_text(json.dumps({'version': version, 'commit': 'c' * 40, 'firmware': {'build_id': 'b' * 16}, 'area_sha256': release.sha(image),
+                                                      'loader_package_sha256': release.sha(loader), 'one_firmware': True,
+                                                      'rpi': {'file': release.RPI_PACKAGE, 'sha256': release.sha(package)}}), encoding='ascii')
+        asked = []
+
+        def program(name, *argv):                            # tools/build_desktop_editor.py: the program, with the package for a Pi when it is asked to carry one
+            asked.append(argv)
+            folder = ROOT / argv[argv.index('--output') + 1] / 'HyperRig'
+            files = {'resources/app/installer/firmware/image.bin': image, 'resources/app/installer/firmware/stage-package.bin': loader, 'licenses/NOTICE.md': b'n',
+                     'HyperRig.exe': b'MZ', **{f'resources/app/editor/web/{n}': v for n, v in self.PAGES.items()}}
+            if '--rpi' in argv:
+                files['resources/app/rpi/hyperrig-rpi.tar.gz'] = package if carried is None else carried
+            for path, data in files.items():
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                (folder / path).write_bytes(data)
+
+        out = self.out / 'finished'
+        with mock.patch.object(release, 'source', return_value='c' * 40), mock.patch.object(release, 'tool', side_effect=program), \
+                mock.patch.object(release, 'changes', return_value='- new'):
+            release.finish(version, parts.relative_to(ROOT), out.relative_to(ROOT))
+        self.assertEqual(asked[0][asked[0].index('--rpi') + 1], f'{parts.relative_to(ROOT).as_posix()}/{release.RPI_PACKAGE}')
+        return out, package, version
+
+    def test_a_release_with_a_pi_has_its_package_as_the_program_carries_it(self):
+        out, package, version = self.finished_with_a_pi()
+        name = f'HyperRig-{version}-RaspberryPi.tar.gz'
+        self.assertIn(name, release.attached(out))
+        self.assertEqual((out / name).read_bytes(), package)
+        about = json.loads((out / 'provenance.json').read_bytes())
+        self.assertEqual(about['artifacts'][name]['sha256'], release.sha(package))
+        self.assertIn(f'{release.sha(package)}  {name}\n', (out / 'SHA256SUMS').read_text(encoding='ascii'))
+        self.assertIn(f'`{name}`: HyperRig for a Raspberry Pi', (out / 'NOTES.md').read_text(encoding='utf-8'))
+        self.assertEqual(release.verify(out.relative_to(ROOT))['result'], 'pass')
+        (out / name).unlink()                                # a record that names a package is not whole without it
+        with self.assertRaises(ValueError):
+            release.verify(out.relative_to(ROOT))
+
+    def test_a_program_that_carries_another_package_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'Raspberry Pi'):
+            self.finished_with_a_pi(carried=b'another package')
+
+    def test_the_pis_program_is_built_twice_and_must_be_the_same(self):
+        out, made = self.out / 'parts', []
+        (out / 'firmware').mkdir(parents=True)
+        rel = out.relative_to(ROOT).as_posix()
+
+        def shell(command, outputs=iter((b'program', b'program', b'program', b'other'))):
+            folder = out / ('rpi-build-again' if 'rpi-build-again' in command else 'rpi-build')
+            (folder / 'hr_service').write_bytes(next(outputs))
+
+        def tool(name, *argv):
+            made.append(name)
+            if name == 'lift_base_pedal':
+                (out / 'rpi-pedal').mkdir()
+            if name == 'package_rpi':
+                (out / 'rpi').mkdir(exist_ok=True)
+                (out / release.RPI_PACKAGE).write_bytes(b'package')
+
+        with mock.patch.object(release, 'tool', side_effect=tool), mock.patch.object(release, 'linux_shell', side_effect=shell), \
+                mock.patch('tools.rpi_toolchain.toolchain', return_value='zig cc'):
+            about = release.rpi_parts(out, rel)
+            self.assertEqual(made, ['lift_base_pedal', 'package_rpi'])
+            self.assertEqual(about['rpi']['sha256'], release.sha(b'package'))
+            self.assertEqual(about['rpi']['service_sha256'], release.sha(b'program'))
+            self.assertFalse(any((out / n).exists() for n in ('rpi-pedal', 'rpi-build', 'rpi-build-again')))     # the translated C is not kept
+            with self.assertRaisesRegex(ValueError, 'not the same'):
+                release.rpi_parts(out, rel)
+
 
 if __name__ == '__main__':
     unittest.main()

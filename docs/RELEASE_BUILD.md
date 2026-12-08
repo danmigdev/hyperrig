@@ -26,6 +26,7 @@ version that is not the one in
 | `HyperRig-X.Y.Z-editor.zip` | The editor's checked bundle (`editor/`, with `bundle.json`), byte for byte the editor in the program: what `tools/build_android_editor.py --bundle` takes |
 | `HyperRig-X.Y.Z-guide.zip` | The guide's site, made of `docs/guide`: plain pages that open from `index.html` without a network ([the guide](#the-guide)) |
 | `HyperRig-X.Y.Z-Android.apk` | The Android app of the same version, signed; added to the draft after the workflow |
+| `HyperRig-X.Y.Z-RaspberryPi.tar.gz` | With `rpi` in the lock (from 1.5.0): HyperRig for a Raspberry Pi 4 with a Pisound, the package that the program carries and installs ([HyperRig for a Raspberry Pi](#hyperrig-for-a-raspberry-pi)) |
 | `provenance.json` | The commit, the inputs, the checksums of the firmware, the loader and the archives |
 | `SHA256SUMS`, `NOTES.md` | Checksums of the files above, and the text of the release |
 
@@ -44,6 +45,27 @@ The firmwares and the loader are compiled from the source of the commit, twice: 
 give the same bytes. The application without the product option must still be the MINI v4 area,
 byte for byte: that shows that nothing of its tree was changed outside the option. The
 same commit gives the same firmware and loader on Windows with WSL and on a fresh Linux clone.
+
+## HyperRig for a Raspberry Pi
+
+With an entry `rpi` in `release/product.lock.json`, `parts` makes HyperRig for a Raspberry Pi of the release's
+own firmware, after the editor:
+
+1. `tools/lift_base_pedal.py` translates the firmware's application (`firmware/link/app.elf`) to C.
+2. The Pi's service (`platform/rpi`) is built with that C for a Raspberry Pi, twice, each time with an empty
+   cache of its own; both must give the same bytes. The compiler is Zig's `zig cc` and the ALSA library of
+   Debian 13 for arm64, as `tools/rpi_toolchain.py` pins them (each file by its SHA-256); `fetch` fetches
+   them into `build/rpi-toolchain` when the lock has the entry. On Windows the build runs in WSL.
+3. `tools/package_rpi.py` makes the package: the service, the pedal's memory, the setup script, the
+   application's licence and notice.
+
+The translated C is the application's code in another form and is not kept in the parts. `finish` gives the
+package to `tools/build_desktop_editor.py --rpi`, so that the program installs it from its box, and attaches it
+as `HyperRig-X.Y.Z-RaspberryPi.tar.gz`; `verify` wants the attached package, the one the program carries and
+the parts' record to be the same. A lock without the entry makes a release as before.
+
+On a Windows PC with WSL the step was run on a firmware build of 1.4.0-dev.6: the two builds were the same,
+and a service built so ran on a Raspberry Pi 4 as the one built on the Pi did.
 
 ## The firmware with Bluetooth audio
 

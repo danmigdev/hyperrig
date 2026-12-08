@@ -15,6 +15,12 @@ firmware (release/mini-firmware.lock.json, made and checked by tools/seal_mini_f
 by its SHA-256 and by that of each of its files: 1.1.0 was released so, before its Bluetooth parts were in the repository. The
 firmware of the commit is then still built twice and compared, but what goes into the program and the archives is the sealed one.
 
+A lock with "rpi" (from 1.5.0) makes HyperRig for a Raspberry Pi of the release's firmware as well: its application translated to C
+(tools/lift_base_pedal.py), the Pi's service built with the compiler that tools/rpi_toolchain.py pins, twice and compared, and the
+package that tools/package_rpi.py makes of it. The program carries the package and installs it from its box (--rpi of
+tools/build_desktop_editor.py), and it is a file of the release of its own. The translated C is the application's code in another
+form, and is not kept.
+
 Usage, from the repository root:
     python -B tools/build_product_release.py fetch [--editor-base HyperRig-MINI-v4-inputs-02.zip] [--firmware SEALED.zip]
     python -B tools/build_product_release.py parts --version X.Y.Z --output build/release-parts      (Linux, or Windows with WSL)
@@ -30,6 +36,7 @@ commit their lock pins. --no-firmware leaves out what only parts takes (the SDK'
     HyperRig-X.Y.Z-firmware.zip      the firmware and the loader by themselves, with their records and licences
     HyperRig-X.Y.Z-editor.zip        the editor's checked bundle, the one in the program: what tools/build_android_editor.py takes
     HyperRig-X.Y.Z-guide.zip         the guide (docs/guide), as tools/build_guide_site.py makes its site: read from index.html, offline
+    HyperRig-X.Y.Z-RaspberryPi.tar.gz  with "rpi" in the lock: HyperRig for a Raspberry Pi, as the program installs it
     provenance.json, SHA256SUMS, NOTES.md
 draft puts them into a draft release of GitHub, which nobody sees until a person publishes it, and runs only in the workflow.
 android adds the signed Android app of the same version to a folder of those files (HyperRig-X.Y.Z-Android.apk), after checking
@@ -60,6 +67,8 @@ LICENSES = {'NOTICE.md': 'release/NOTICE.md', 'LICENSE.md': 'third_party/ultrari
             'btstack-LICENSE.txt': 'third_party/btstack/LICENSE', 'm-bootloader.md': 'firmware/mini_stage/THIRD_PARTY.md'}
 FIRMWARE_FILES = ('hyperrig-mini.app-area.bin', 'build-manifest.json', 'app.bin', 'ram-image.bin', 'link/app.elf')
 STAMP = (2026, 1, 1, 0, 0, 0)                # one time for every file of an archive, so that it is the same when it is made again
+RPI_TOOLS = ROOT / 'build/rpi-toolchain'    # the compiler for a Raspberry Pi and its sound library, as tools/rpi_toolchain.py fetches them
+RPI_PACKAGE = 'rpi/hyperrig-rpi.tar.gz'      # in the parts
 PATCHSTORAGE = 12712                         # HyperRig's platform on Patchstorage (patchstorage.com/platform/hyperrig/), which is public
 
 
@@ -202,6 +211,9 @@ def fetch(editor_base=None, electron=True, base=True, firmware=None, sealed=True
     if sealed and 'bluetooth' in lock:                    # the same: only parts builds the Bluetooth parts
         from tools import mini_bt_sdk
         out['bluetooth_sdk'] = sorted(mini_bt_sdk.fetch())
+    if sealed and 'rpi' in lock:                          # only parts builds the Pi's program
+        from tools import rpi_toolchain
+        out['rpi_toolchain'] = rpi_toolchain.toolchain(RPI_TOOLS)
     if electron:
         out['electron'] = fetch_electron()
     return out
@@ -226,6 +238,33 @@ def fresh(path):
 
 def tool(name, *argv):
     return run(sys.executable, '-B', f'tools/{name}.py', *argv)
+
+
+def linux_shell(command):
+    """A command of a shell of Linux: here, or WSL's on Windows."""
+    done = subprocess.run(['sh', '-c', command] if os.name != 'nt' else ['wsl', '-e', 'sh', '-c', command], cwd=ROOT)
+    require(done.returncode == 0, 'a build for a Raspberry Pi failed')
+
+
+def rpi_parts(out, rel):
+    """HyperRig for a Raspberry Pi of the parts' firmware: translated, its service built twice for the Pi and compared, packaged.
+    Returns what the parts record of it."""
+    from tools import rpi_toolchain
+    words = rpi_toolchain.toolchain(RPI_TOOLS)
+    tool('lift_base_pedal', f'{rel}/firmware', f'{rel}/rpi-pedal')
+    built = []
+    for name in ('rpi-build', 'rpi-build-again'):
+        (out / name).mkdir()
+        linux_shell(f'export ZIG_GLOBAL_CACHE_DIR=/tmp/hyperrig-zig-{name} ZIG_LOCAL_CACHE_DIR=/tmp/hyperrig-zig-{name}-local && rm -rf "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR" && '
+                    f'make -s -C {rpi_toolchain.linux(ROOT / "platform/rpi")} OUT={rpi_toolchain.linux(out / name)} PEDAL={rpi_toolchain.linux(out / "rpi-pedal")} '
+                    f'ALSA=1 CC="{words}" service')
+        built.append((out / name / 'hr_service').read_bytes())
+    require(built[0] == built[1], 'the program for a Raspberry Pi is not the same when it is built again')
+    tool('package_rpi', '--programs', f'{rel}/rpi-build', '--pedal', f'{rel}/rpi-pedal', '--build', f'{rel}/firmware', '--output', f'{rel}/{RPI_PACKAGE}')
+    for name in ('rpi-pedal', 'rpi-build', 'rpi-build-again'):
+        shutil.rmtree(out / name)
+    return {'rpi': {'file': RPI_PACKAGE, 'sha256': sha((out / RPI_PACKAGE).read_bytes()), 'service_sha256': sha(built[0]), 'compiler': rpi_toolchain.ZIG[0],
+                    'built_twice': True}}
 
 
 def area_of(directory):
@@ -316,13 +355,14 @@ def parts(version, output):
     loader = json.loads((out / 'loader/report.json').read_bytes())
     require(loader['package_sha256'] == json.loads((out / 'loader-again/report.json').read_bytes())['package_sha256'], 'the loader is not the same when it is built again')
     tool('build_mini_dev_editor', '--output', f'{rel}/editor', '--area', f'{rel}/firmware', *(['--also', f'{rel}/firmware-bt'] if bluetooth and not one else []))
+    more_rpi = rpi_parts(out, rel) if 'rpi' in lock else {}
     for name in (built + '-again', 'loader-again', 'v4', *([built] if sealed else []), *(['firmware-bt-again'] if bluetooth and not one else [])):
         shutil.rmtree(out / name)
     about = {'schema': 1, 'kind': 'hyperrig-release-parts', 'version': version, 'commit': commit, 'firmware': record['product'], 'area_sha256': record['area_sha256'],
              'loader': loader['build'], 'loader_package_sha256': loader['package_sha256'],
              'built_twice': ['firmware of the commit' if sealed else 'firmware', *(['firmware with Bluetooth audio'] if bluetooth and not one else []), 'loader'],
              'v4_area_without_the_option': V4_AREA,
-             'inputs': lock, 'device_io': False, **more, **more_bt}
+             'inputs': lock, 'device_io': False, **more, **more_bt, **more_rpi}
     (out / 'parts.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
     return about
 
@@ -455,7 +495,9 @@ def notes(about):
             + f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
             f'- `HyperRig-{version}-editor.zip`: the editor\'s files, as in the program, to build the Android editor from; most people do not need it.\n'
             f'- `HyperRig-{version}-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n'
-            '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
+            + (f'- `HyperRig-{version}-RaspberryPi.tar.gz`: HyperRig for a Raspberry Pi 4 with a Pisound; the Windows program installs it by itself.\n'
+               if about.get('rpi') else '')
+            + '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
             f"Noncommercial use only: [licence]({docs}/LICENSE.md), [notice]({docs}/release/NOTICE.md). Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
 
 
@@ -472,8 +514,12 @@ def finish(version, parts_dir, output, key=None):
     if with_bt:
         bt_image, bt_record = area_of(made / 'firmware-bt')
         require(bt_record['area_sha256'] == about['area_bt_sha256'], 'the firmware with Bluetooth audio is not the one of the parts')
+    pi = about.get('rpi')
+    require(bool(pi) == (made / RPI_PACKAGE).is_file(), 'the parts and their record differ about the Raspberry Pi')
+    if pi:
+        require(sha((made / RPI_PACKAGE).read_bytes()) == pi['sha256'], 'the package for a Raspberry Pi is not the one of the parts')
     tool('build_desktop_editor', '--bundle', f'{parts_rel}/editor', '--output', f'{rel}/program', '--firmware', f'{parts_rel}/firmware', '--loader', f'{parts_rel}/loader',
-         *(['--firmware-bt', f'{parts_rel}/firmware-bt'] if with_bt else []),
+         *(['--firmware-bt', f'{parts_rel}/firmware-bt'] if with_bt else []), *(['--rpi', f'{parts_rel}/{RPI_PACKAGE}'] if pi else []),
          '--patchstorage-platform', str(PATCHSTORAGE), *(['--tone3000-key', Path(key).resolve()] if key else []))
     folder = out / 'program/HyperRig'
     program = {f'HyperRig/{p.relative_to(folder).as_posix()}': p.read_bytes() for p in folder.rglob('*') if p.is_file()}
@@ -498,11 +544,13 @@ def finish(version, parts_dir, output, key=None):
             {'README.txt': EDITOR_README.format(version=version, build=record['product']['build_id'], commit=commit).replace('\n', '\r\n').encode(),
              **{f'editor/{p.relative_to(bundle).as_posix()}': p.read_bytes() for p in bundle.rglob('*') if p.is_file()}})
     shutil.rmtree(out / 'program')
+    if pi:
+        (out / f'HyperRig-{version}-RaspberryPi.tar.gz').write_bytes((made / RPI_PACKAGE).read_bytes())
     guide, guide_record = guide_files(version, commit)
     archive(out / guide_record['file'], guide)
     (out / 'NOTES.md').write_bytes(notes(about).encode())
     about = {**about, 'kind': 'hyperrig-release', 'tone3000': bool(key), 'patchstorage': PATCHSTORAGE, 'signed': False, 'guide': guide_record,
-             'artifacts': {p.name: {'sha256': sha(p.read_bytes()), 'bytes': p.stat().st_size} for p in sorted(out.glob('*.zip'))}}
+             'artifacts': {p.name: {'sha256': sha(p.read_bytes()), 'bytes': p.stat().st_size} for p in sorted([*out.glob('*.zip'), *out.glob('*.tar.gz')])}}
     (out / 'provenance.json').write_bytes(json.dumps(about, indent=1, sort_keys=True).encode() + b'\n')
     (out / 'SHA256SUMS').write_bytes(''.join(f'{sha((out / n).read_bytes())}  {n}\n' for n in attached(out)).encode())
     return verify(output)
@@ -548,6 +596,12 @@ def verify(output):
         require(guide['file'] == f"HyperRig-{about['version']}-guide.zip", 'the guide is not the one of the record')
         with zipfile.ZipFile(out / guide['file']) as g:
             guide_archive(g, about)
+    pis, pi = [n for n in attached(out) if n.endswith('.tar.gz')], about.get('rpi')
+    require(pis == ([f"HyperRig-{about['version']}-RaspberryPi.tar.gz"] if pi else []), 'a package for a Raspberry Pi that the record does not have')
+    if pi:
+        with zipfile.ZipFile(out / f"HyperRig-{about['version']}-Windows-x64.zip") as z:
+            carried = z.read('HyperRig/resources/app/rpi/hyperrig-rpi.tar.gz') if 'HyperRig/resources/app/rpi/hyperrig-rpi.tar.gz' in z.namelist() else b''
+        require(sums[pis[0]] == pi['sha256'] == sha(carried), 'the package for a Raspberry Pi is not the one of the record, or not the one the program carries')
     apps = [n for n in attached(out) if n.lower().endswith('.apk')]
     app = about.get('android')
     require(apps == ([app['file']] if app else []), 'an Android app that the record does not have')
