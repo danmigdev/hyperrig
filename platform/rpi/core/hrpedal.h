@@ -74,5 +74,6 @@ int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), 
 void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to);
 
 uint32_t hr_pedal_word(uint32_t address);               /* a word of the pedal's memory, for a program that looks */
+int hr_pedal_has_transform(void);                       /* 1: the chip's transform is done here (hrfft.c), for the effects that need it */
 const char *hr_pedal_fault(void);                       /* 0, or why the translated code stopped: then nothing of it can be trusted */
 #endif

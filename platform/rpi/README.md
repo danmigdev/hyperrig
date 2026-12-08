@@ -37,9 +37,11 @@ which is not part of this project's work.
   processor does: the same samples, 64 frames sooner than through the accelerator. (Were the word left, `hrpedal.c` would do
   the stage where the application hands it over, with the application's own software form of it, `capture_live_head`: that
   was compared too, sample for sample.) The second processor's half is done here behind each block of the sound task.
-  The same chip does a transform for two effects of the base application (`pitchpro`, `spectral`) and for its own cab
-  responses: that is not done here; HyperRig's own cab block is software and works. The service does not give the pedal a
-  line that asks for one of the two effects, and answers it as the pedal answers what it cannot do.
+  The same chip does a transform (the real transform of 256 to 2,048 points and back) for two effects of the base
+  application (`pitchpro`, `spectral`) and for the cab block. The cab block has it in software as well and takes that way
+  when a word it reads as it is made says so: `hrpedal.c` puts 0 there. For the two effects, which have no other way,
+  `hrpedal.c` does the transform where the application starts it (`ir_processing_start`, `HR_PEDAL_TRANSFORM`) with
+  `core/hrfft.c`, at once, so the application's wait for it finds nothing running.
 - `core/hrfast.c`: the four functions of the application where nine tenths of a block's time are, the layers of the capture's
   network, with the network's head and HyperRig's copy of words that the capture uses, as C of the machine's own instead of
   their translation. `lift_base_pedal.py` leaves them out of the translated C (`lift_listing.py --native`) and writes the
@@ -274,7 +276,9 @@ each with its capture and a chain (one of four effects with a reverb and a delay
 - Of the pedal's main task its start is run, and of its loop HyperRig's turn without the hardware (above). The rest of the
   loop is the scan of the switches, which a Pi has none of. A preset that MIDI changes is seen by an editor when it next
   asks, which it does several times a second.
-- Two effects of the base application (`pitchpro`, `spectral`) and its own cab responses: they need the chip's transform.
+- `pitchpro` and `spectral` use `core/hrfft.c` in place of the chip's transform: close to it, not the same to the bit (the
+  forward way checked against the cab block's own software form, 256 points; the larger sizes by the same rule). Tried off
+  the pedal with a tone: `pitchpro` an octave up gives 2 kHz of 1 kHz, a fifth down 665 Hz; nobody has listened to them.
 
 In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.
 HyperRig's effects work on whole numbers as on the pedal (full level is 2^23 in 32 bits); the rig around them works in

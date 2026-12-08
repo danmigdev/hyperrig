@@ -66,7 +66,8 @@
  * channel) say what it does with it; what both send goes out.
  *
  * Two effects of the pedal's application (pitchpro, spectral) work with a transform of the pedal's chip, which no other
- * machine has: a line that asks for one is told so ("ERR ..."), and not given to the pedal.
+ * machine has: core/hrfft.c does it in its place (close to the chip's, not the same to the bit). A program built from a pedal
+ * folder that is older than that tells a line that asks for one so ("ERR ..."), and does not give it to the pedal.
  *
  * Lines are done between two blocks, and a line gives way to the sound (below). Stops at SIGINT or SIGTERM, and says what
  * it did. */
@@ -1149,9 +1150,10 @@ static void a_line(struct visitor *v)
         say(v, "HRPI ERR not a line for the service\n");
         return;
     }
-    if (!strncmp(text, "FX", 2)) {
-        /* Two effects of the pedal's application do their work with a transform of the pedal's chip, which is not here: what
-         * they would give is not their sound. A line that asks for one is answered as the pedal answers what it cannot do. */
+    if (!hr_pedal_has_transform() && !strncmp(text, "FX", 2)) {
+        /* Two effects of the pedal's application do their work with a transform of the pedal's chip, which a build without
+         * hrfft.c's stand-in does not have: what they would give is not their sound. A line that asks for one is answered as
+         * the pedal answers what it cannot do. */
         static const char *const chips[] = { "pitchpro", "spectral" };
         size_t k, word = strcspn(text, " ");
         for (k = 0; k < sizeof chips / sizeof *chips; ++k) {

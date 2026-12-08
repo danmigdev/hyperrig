@@ -70,6 +70,11 @@ ACCELERATED = 'L01c1f7c8'
 # pedal nothing counts there. The processor's rate in MHz stands in the application's settings (SETTINGS + 44), from which
 # the program that runs the C knows how far the counter goes in a block, and lets it go on with the blocks.
 CLOCK, SETTINGS = 0x10704, 'L01c1f180'
+# The chip's transform: the application starts it at TRANSFORM (the size, the way, where the numbers are, where the results
+# go) and waits for it elsewhere. Two effects (pitchpro, spectral) have no other form of it; the program that runs the C does
+# it there itself (hrfft.c). The cab block has the transforms in software as well, and takes that way where CAB_ACCELERATED,
+# a word it reads when it is made, is 0: the program puts 0 there.
+TRANSFORM, CAB_ACCELERATED = 'ir_processing_start', 'L01c1fa14'
 # The capture's four layers. In the standard application each writes an output a second time, a ring's length further on,
 # while its place in the ring is below a mark (the word at 184 of the layer's record); in the application with Bluetooth
 # audio they do not. The program's own form of them (hrfast.c) does what the build does: it is told by the table, from what
@@ -105,7 +110,7 @@ def main(argv=None):
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
     more = (MORE + (HEAD,) + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
             + tuple(x for name in NATIVE + OWN + link for x in ('--native', name)))
-    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT), by_hand=console.BY_HAND, flash=True):
+    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -146,6 +151,8 @@ def main(argv=None):
              "/* where the capture's last stage is handed to the chip's accelerator; the record of the capture's two halves and their places of work */",
              f'#define HR_PEDAL_SUBMIT {where[SUBMIT]:#x}u', f'#define HR_PEDAL_RUNNER {where[RUNNER]:#x}u', f'#define HR_PEDAL_SLOTS {where[SLOTS]:#x}u',
              f'#define HR_PEDAL_ACCELERATED {where[ACCELERATED]:#x}u       /* not 0: the capture\'s last stage is the accelerator\'s */',
+             "/* where the application starts the chip's transform; the word that lets the cab block hand its transforms to the chip */",
+             f'#define HR_PEDAL_TRANSFORM {where[TRANSFORM]:#x}u', f'#define HR_PEDAL_CAB_ACCELERATED {where[CAB_ACCELERATED]:#x}u',
              "/* 1: the capture's layers write an output a second time below the ring's mirror mark (the standard application); 0: not */",
              f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
              *clock,

@@ -25,6 +25,7 @@
 #include "lifted.h"
 #include "hr_pedal_table.h"
 #include "hrpedal.h"
+#include "hrfft.h"
 
 /* The sides that take turns: the two tasks, a line of the console, and the program that calls this. */
 enum { TASKS = 2, LINE = 2, SIDES = 3, CALLER = SIDES, OWN_STACK = 16 << 20, PLACES = 16 };
@@ -405,6 +406,18 @@ static void hook(struct hr_cpu *c, uint32_t address)
         ST32(record + 72u, low);
         ST32(record + 76u, high);
         c->r[0] = 0;
+#ifdef HR_PEDAL_TRANSFORM
+    } else if (address == HR_PEDAL_TRANSFORM) {
+        /* The chip's transform (ir_processing_start: r0 the size, r1 not 0 for the way back, r2 where the numbers are, r3 where
+         * the results go), which two of the application's effects have no other form of: done here at once by hrfft.c, so the
+         * application's wait for it (ir_processing_wait) finds nothing running. 0 when it was made, as the pedal's start says
+         * when the accelerator took it; all ones for a size it does not take. */
+        const uint32_t n = c->r[0], back = c->r[1] != 0, from = c->r[2], to = c->r[3];
+        const uint32_t ins = 4u * (back ? n + 2u : n), outs = 4u * (back ? n : n + 2u);
+        c->r[0] = 0xFFFFFFFFu;
+        if (n <= 2048u && from <= HR_PEDAL_END - ins && to <= HR_PEDAL_END - outs && !hr_fft((const int32_t *)HR_AT(from), (int32_t *)HR_AT(to), n, (int)back))
+            c->r[0] = 0;
+#endif
     } else if (address == HR_PEDAL_RESUME) {            /* the pause's end runs: this is before its first instruction */
         if (running == LINE)
             out.paused = 0;
@@ -756,6 +769,11 @@ static int begin(const char *image, int mode, int switched_on)
      * would be done where the application hands it over: HR_PEDAL_SUBMIT, below.) */
     ST32(HR_PEDAL_ACCELERATED, 0);
 #endif
+#ifdef HR_PEDAL_CAB_ACCELERATED
+    /* The same for the cab block's transforms: the application has them in software too, and takes that way from the
+     * cab's first block instead of after waiting in vain for the accelerator. */
+    ST32(HR_PEDAL_CAB_ACCELERATED, 0);
+#endif
     go_on(0);                                           /* each task to its first wait */
     go_on(1);
 #ifdef HR_PEDAL_SWITCH_ON
@@ -907,6 +925,15 @@ int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), 
 uint32_t hr_pedal_word(uint32_t address)
 {
     return hr_memory && address <= HR_PEDAL_END - 4u ? LD32(address) : 0;
+}
+
+int hr_pedal_has_transform(void)
+{
+#ifdef HR_PEDAL_TRANSFORM
+    return 1;
+#else
+    return 0;
+#endif
 }
 
 const char *hr_pedal_fault(void)
