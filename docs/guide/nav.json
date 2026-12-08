@@ -42,7 +42,8 @@
         {"page": "bluetooth-editor", "label": "The editor over Bluetooth"},
         {"page": "bluetooth-midi", "label": "MIDI over Bluetooth"},
         {"page": "bluetooth-audio", "label": "Music from a phone"},
-        {"page": "android", "label": "Android app"}
+        {"page": "android", "label": "Android app"},
+        {"page": "raspberry-pi", "label": "Raspberry Pi"}
       ]
     },
     {

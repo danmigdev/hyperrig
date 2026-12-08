@@ -1,0 +1,67 @@
+# HyperRig on a Raspberry Pi
+
+HyperRig also runs on a Raspberry Pi 4 with a Blokas Pisound: the pedal's own firmware, with its presets, its effects, its captures and its cab IRs, played through the Pisound and edited with the same Windows program and Android app, over your network instead of a cable.
+
+::: note In development
+This is new in 1.5.0 and not released yet. It was built, installed and tried on a Raspberry Pi 4 with a Pisound, with the editor and the Android app connected and the sound card running with its outputs silent. Nobody has listened to it yet: the first time you turn the sound on, turn your amplifier or headphones down first.
+:::
+
+## What you need
+
+- A Raspberry Pi 4 (it was tried with 4 GB), its power supply, and a microSD card of 8 GB or more.
+- A Blokas Pisound on the Pi.
+- Raspberry Pi OS Lite (64-bit) on the card, written with Raspberry Pi Imager. In its settings: the host name `hyperrig`, a user and a password, SSH with a password, and your Wi-Fi if the Pi has no network cable.
+- The Pi and the computer on the same network.
+
+## Install HyperRig on the Pi
+
+1. Start the Windows program. In the box that asks to connect, choose **Connect to a Raspberry Pi**. The program looks for HyperRig on your network: a new Pi has none yet.
+2. Type the Pi's name, `hyperrig.local`, or its address. Below, type the Pi's user and that user's password, and choose **Install HyperRig on it**. It takes about ten seconds.
+3. The program makes the Pi's key, keeps it, and connects. From then on it finds the Pi and connects by itself, as with a pedal.
+
+The password is used for the install and is not kept. To update HyperRig on the Pi, install again from a newer program: your presets, captures and cab IRs stay on the Pi.
+
+::: note The key
+The Pi only takes an editor that has its key. The key itself never goes over the network: the editor shows that it has it. That keeps other computers of your network away from the Pi; it does not hide what an editor and the Pi say to each other, so use it on a network of your own.
+:::
+
+## Turn the sound on
+
+The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspberry Pi**.
+
+| Setting | What it does |
+|---|---|
+| **Sound card** | Off, as installed: nothing goes through the card. On: the input goes through HyperRig to both outputs. |
+| **Card** | The sound card to use: the Pisound. |
+| **Instrument on** | Which of the Pisound's two inputs your guitar is plugged into: left or right. |
+| **MIDI input** | The device whose MIDI the Pi hears: the Pisound's MIDI in, or a USB MIDI controller plugged into the Pi. |
+
+The Pi keeps these settings and has them again when it starts. HyperRig's own path takes about 2.4 milliseconds from the input to the output; the Pisound adds its own.
+
+## MIDI
+
+With a **MIDI input** chosen, program changes choose presets and controllers do what they do on the pedal: see [MIDI mapping and feedback](midi.md). The Pi does not send MIDI yet, so a controller's lights do not follow it.
+
+## From a phone
+
+The [Android app](android.md) reaches the Pi over your Wi-Fi, not over Bluetooth:
+
+1. In the Windows program, connected to the Pi: **Settings**, **Connections**, **Raspberry Pi**, **Let a device in**. It shows a code of six digits and the Pi's address.
+2. In the app, in the box that asks to connect: **Connect to a Raspberry Pi**. Type the address and, in place of the key, the code, within a minute.
+
+The code lets one device in. The app keeps the key it gets with it, and connects with it from then on. **Use a pedal** goes back to Bluetooth.
+
+## What is different from the pedal
+
+| On the Pi | Why |
+|---|---|
+| No footswitches, lights or battery | The Pi has none: play it with MIDI. |
+| No Bluetooth, no USB audio, no processor speed test | Those are the pedal's hardware; the editor does not show them for a Pi. |
+| Two effects of the base set are refused: **pitchpro** and **spectral** | They need a part of the pedal's chip that the Pi does not have. |
+| The memory and the time for effects are the pedal's | The Pi runs the pedal's firmware as it is, with its limits ([CPU and memory limits](limits.md)). |
+
+## If it does not connect
+
+- **No Raspberry Pi of that name was found**: type its address instead of `hyperrig.local`; your router shows it, and the Windows program shows it when it finds the Pi.
+- **The key is not this Raspberry Pi's**: the Pi was installed again from another program, which made a new key. Use **Let a device in** from that program, or install again.
+- **The Raspberry Pi is in use by another editor**: one editor at a time. Disconnect the other one.
