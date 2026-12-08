@@ -131,7 +131,9 @@ async function piAnswer(what, request) {
       try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
       const place = pi.placeOf(said.place), code = pi.codeOf(said.key);
       if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
-      const key = code ? await pi.pair(place, code) : said.key ? pi.keyOf(said.key) : null;
+      /* the other line of the same Pi (another port of the same name): the key it has is the same one */
+      const same = said.same === true && chosen && chosen.place.host === place.host ? chosen.key : null;
+      const key = same || (code ? await pi.pair(place, code) : said.key ? pi.keyOf(said.key) : null);
       if (said.key && !code && !key) return json({ error: "the key is 64 digits and the letters a to f, or the code six digits" }, 400);
       if (code) note("pi", { paired: pi.labelOf(place) });
       await piLink.open(place, key);

@@ -11,7 +11,12 @@
 #define HYPERRIG_RPI_HRPEDAL_H
 #include <stdint.h>
 
-enum { HR_PEDAL_FRAMES = 128 };                          /* a block of the pedal */
+enum { HR_PEDAL_FRAMES = 128, HR_PEDAL_PEDALS = 2 };    /* a block of the pedal; how many pedals a program may run */
+
+/* The pedal that the calls below are about, from 0, until another is named: each has its own memory, flash, chain and
+ * console. Named from the program, never from inside a call of this file (a block between lines may name another, and
+ * names the one it found again before it returns). The pedal that was in use. At first it is pedal 0. */
+int hr_pedal_use(int pedal);
 
 /* Before the start: the pedal's flash chip is this file, a megabyte, made with every bit 1 when it is not there; what the pedal
  * keeps (presets, settings) is kept in it. Without this the chip is in memory only and forgets. 0, or -1. */

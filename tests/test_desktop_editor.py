@@ -113,6 +113,10 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     assert web.count('new WebSocket(') == web.count('new WebSocket("ws://" + place.host + ":" + (place.port + 1) + "/hyperrig")') == 2 and 'fetch(' not in web
     same = lambda text: ''.join(text.split())                                                       # noqa: E731
     assert same(web[web.index('const ASKS'):web.index('async function ask')]) == same(link[link.index('const ASKS'):link.index('const asks')])
+    # the other line of the same Pi is chosen with the key that the editor has for that Pi: only for a place of the same name
+    assert 'said.same === true && chosen && chosen.place.host === place.host ? chosen.key : null' in MAIN
+    assert 'said.same === true && k && placeOf(k.place).host === place.host ? k.key : null' in web
+    assert page.count('post("choose", JSON.stringify({ place, same: true }))') == 1
     assert 'if (what === "find") return json({ found: [], web: true });' in web and 'if (what === "install") return json({ error:' in web
     assert 'crypto.subtle.sign("HMAC"' in web and 'localStorage' in web and 'localStorage' not in page[:page.index('function webSide()')]
 

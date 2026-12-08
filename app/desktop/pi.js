@@ -157,7 +157,7 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
  * answer. A visit of its own beside the editor's link: it says that it does not want the pedal's console ("HRPS"), so it is
  * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
 const ASKS = [/^HRPI (?:about|cards|midis|midi|pair)$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
-  /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
+  /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/];
 const asks = line => typeof line === "string" && ASKS.some(r => r.test(line));
 function ask(place, key, line, { connect = net.connect, waiting = 6000 } = {}) {
   if (!place || typeof place.host !== "string" || !Number.isInteger(place.port)) return Promise.reject(new PiError("no such place"));

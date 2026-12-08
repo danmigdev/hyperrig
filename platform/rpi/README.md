@@ -235,9 +235,27 @@ a budget of ticks a block; the Pi's budget is four times the pedal's (`audio_tas
 of twelve effects (three reverbs among them, 240 KB) ran with the longest block at 818 microseconds of 2,667. What stays: at
 most four reverbs of the kind that keep a large state (a number of the application's own), and sixteen places.
 
+## Two lines
+
+The service runs one pedal, or two: a guitar and a microphone, say, each with a chain, presets, flash and console of its own.
+`hrpedal.c` keeps the few variables it has besides the pedal's memory in a copy for each pedal, and `hr_pedal_use` puts
+one pedal's away and takes the other's (the translated code keeps everything else in the pedal's memory, which is one
+pointer). Line 1 takes the input that the settings name, line 2 the other. Their outputs are added into the card's two, or
+line 1's left side goes to the left output and line 2's to the right (`HRPI lines 2 out=split`). Line 2's console is on
+the two ports behind line 1's (5157, and 5158 for a web view): the finder answers once for each line, and the same key lets
+an editor in. Its flash is a file beside line 1's (`flash-2.bin`). Line 2's pedal starts the first time it is asked for and
+stays in memory when the service goes back to one line. MIDI that comes in goes to both pedals, whose own MIDI settings
+(their channels) say what each does with it; what both send goes out. The editor's Raspberry Pi settings have **Lines**,
+**Outputs** and **Edit line 2** (the same Pi on the other port, with the key the editor has).
+
+Checked: on a PC, pedal 0's output was the same to the bit with and without a pedal 1 beside it that played another chain
+on another tone and was given console lines between the blocks. On the Raspberry Pi 4, with the outputs silent: two lines,
+each with its capture and a chain (one of four effects with a reverb and a delay), 65,382 blocks, none late, the longest
+1,494 microseconds of 2,667; the desktop program turned two lines on, edited line 2 and line 1 again, and went back to one.
+
 ## What is not here yet
 
-- The first listening, and a measure of the delay from input to output.
+- The first listening, and a measure of the delay from input to output; two lines with an instrument and a microphone.
 - The pedal's clock goes on with the blocks, not inside one: the application's own count of what an effect costs stays 0.
 - USB: the Pi's side comes up (`setup.sh usb on`, the adapter is there after a start), but no computer was on the cable.
 - The Android app's way to a Pi.

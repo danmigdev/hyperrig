@@ -202,7 +202,7 @@ static int in_line;
  * Time. The application admits an effect when the estimate of the chain's cost fits the ticks of a block (the word
  * HR_PEDAL_BUDGET). Its estimates are the pedal's; on the Pi a block of the whole pedal costs a seventh of the time it lasts.
  * The budget is BUDGET_TIMES the pedal's. */
-enum { EXTENTS = 2048, BUDGET_TIMES = 4 };
+enum { EXTENTS = 512, BUDGET_TIMES = 4 };
 static struct extent { uint32_t at, size; } free_room[EXTENTS], taken[EXTENTS];
 static unsigned frees, takens;
 static uint32_t budget_set;                             /* the budget as this program last wrote it */
@@ -567,11 +567,11 @@ static void turn_work(void)
  * Bluetooth MIDI link that listens (ble_midi.c), as events of USB-MIDI. The Pi has neither: its MIDI output is that link
  * here. It listens while the program has given it a way out (hr_pedal_midi_out), and the first time it says so as a link
  * that has just come, for which midi.c tells the whole state. */
+static int midi_fresh;                                  /* the way out is new: the pedal's link says so, once */
 #ifdef HR_PEDAL_MIDI_LINK
 enum { EVENT_BYTES = 0x7affe7e0 };                       /* the bytes of each code of USB-MIDI 1.0's events, two bits each, as midi.c has it */
 static void (*midi_send)(const uint8_t *bytes, unsigned count, void *to);
 static void *midi_send_to;
-static int midi_fresh;
 
 void f_hyperrig_ble_midi_listening(struct hr_cpu *c)
 {
@@ -601,16 +601,56 @@ void f_hyperrig_ble_midi_send(struct hr_cpu *c)
 }
 #endif
 
+/* --- two pedals in one program ---
+ *
+ * A program may run two pedals, each with its own memory, flash and chain: a line each. The translated code keeps all of a
+ * pedal's state in the pedal's memory, which is one pointer (hr_memory); this file keeps the rest in the variables below.
+ * Each pedal has a copy of them, and the one in use has them in place: hr_pedal_use puts them away and takes the other's.
+ * A pedal's contexts are put away with the rest, and are always taken up again at the addresses they were saved at. What
+ * the program shares stays as it is: hr_due, the program's clock and its block between lines, the way out of MIDI, the
+ * counts of where lines gave way. */
+#define PEDAL_STATE(x) x(hr_memory) x(cpu) x(task_cpu) x(side) x(let_by) x(waits) x(idles) x(running) x(line_done) x(fault) \
+    x(type_at) x(said) x(said_to) x(out) x(flash) x(flash_file) x(in_line) x(free_room) x(taken) x(frees) x(takens) \
+    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh)
+#define KEPT(name) __typeof__(name) name;
+static struct { PEDAL_STATE(KEPT) } kept[HR_PEDAL_PEDALS];
+#undef KEPT
+static int in_use, kept_ready;
+
+int hr_pedal_use(int pedal)
+{
+    int was = in_use, k;
+    if (!kept_ready) {                                  /* a pedal that was not used yet is as this file is when the program begins */
+        for (k = 0; k < HR_PEDAL_PEDALS; ++k) {
+            kept[k].running = CALLER;
+            kept[k].flash_file = -1;
+        }
+        kept_ready = 1;
+    }
+    if (pedal < 0 || pedal >= HR_PEDAL_PEDALS || pedal == in_use || running != CALLER)
+        return was;
+#define PUT(name) memcpy(&kept[in_use].name, &name, sizeof name);
+#define TAKE(name) memcpy(&name, &kept[pedal].name, sizeof name);
+    PEDAL_STATE(PUT)
+    PEDAL_STATE(TAKE)
+#undef PUT
+#undef TAKE
+    in_use = pedal;
+    return was;
+}
+
 void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
+    int k;
 #ifdef HR_PEDAL_MIDI_LINK
     midi_send = send;
     midi_send_to = to;
-    midi_fresh = send != 0;
 #else
-    (void)send;
     (void)to;
 #endif
+    midi_fresh = send != 0;                             /* every pedal's link is new */
+    for (k = 0; k < HR_PEDAL_PEDALS; ++k)
+        kept[k].midi_fresh = send != 0;
 }
 
 static void task_body(int n)

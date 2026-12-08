@@ -24,6 +24,8 @@
  *                      "HRPI midi DEVICE|off open=0|1 bytes=N out=0|1 sent=N [why=TEXT]", bytes that came in and went out
  *     HRPI midis       the devices with a MIDI input, as the cards are listed
  *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
+ *     HRPI lines [1|2] [out=mix|split]   one line or two, and how two come out: "HRPI lines N out=mix|split line=K [why=TEXT]",
+ *                      K the line whose console asks (1 or 2)
  *     HRPI pair        a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
  *                      own addresses (a comma between two, "-" for none). A device that answers
  *                      the greeting with "HRPC CODE" in that minute is told "HRPC KEY", the key in 64 digits, and the minute
@@ -53,6 +55,15 @@
  *
  * Every 10 ms, between two lines, the pedal's control has its turn (core/hrpedal.h, hr_pedal_turn): what the pedal does
  * every 10 ms of its own that needs none of its hardware, MIDI out among it. What the pedal says in it goes to the editor.
+ *
+ * Two lines. The service runs one pedal, or two (lines=2 in the settings, "HRPI lines 2"): a guitar and a microphone, say,
+ * each with a chain, presets and a console of its own (core/hrpedal.h, hr_pedal_use). Line 1 takes the input that the
+ * settings name, line 2 the other one. Their outputs are added into the card's two (out=mix), or line 1's left side goes to
+ * the left output and line 2's to the right (out=split). Line 2's console is on the two ports behind line 1's (5157, and
+ * 5158 for a web view), an editor finds it as a HyperRig of its own on that port, and the same key lets it in; its flash
+ * is a file beside line 1's ("-2" before ".bin"). Its pedal is switched on the first time it is asked for, and stays in
+ * memory when the service goes back to one line. MIDI that comes in goes to both: each pedal's own MIDI settings (its
+ * channel) say what it does with it; what both send goes out.
  *
  * Two effects of the pedal's application (pitchpro, spectral) work with a transform of the pedal's chip, which no other
  * machine has: a line that asks for one is told so ("ERR ..."), and not given to the pedal.
@@ -89,6 +100,27 @@
 
 enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48, TURN_NS = 10000000 };
 
+/* The lines: a pedal each. Lane k is line k + 1. */
+enum { LANES = HR_PEDAL_PEDALS };
+struct visitor;
+struct lane {
+    int started;                                        /* its pedal was switched on: it stays in memory when the lane is not run */
+    int listener, web_listener, port, web_port;         /* its console's ports */
+    struct visitor *editor;                             /* the one that has its console */
+    uint8_t *waiting;                                   /* what its pedal answered and its editor's connection did not take yet */
+    size_t waiting_from, waiting_count;
+};
+static struct lane lanes[LANES];
+static int lanes_on = 1, split;                         /* the lanes that run; their outputs added (0), or one to each side (1) */
+static char lanes_says[200];                            /* why line 2 is not there when it was asked for */
+
+/* Two samples of 24 bits added, kept in 24 bits. */
+static int32_t added(int32_t a, int32_t b)
+{
+    int32_t s = a + b;
+    return s > 8388607 ? 8388607 : s < -8388608 ? -8388608 : s;
+}
+
 static volatile sig_atomic_t stop;
 
 static void on_signal(int number)
@@ -121,11 +153,25 @@ static unsigned long blocks, late, again;               /* blocks made; blocks t
 static unsigned long again_at[8];                       /* after how many blocks the card began again, the first eight times */
 static double longest_us;
 
-static void one_block(const int32_t *in, int32_t *left, int32_t *right)
+static void one_block(const int32_t *first, const int32_t *second, int32_t *left, int32_t *right)
 {
     long long from = now_ns();
     double took;
-    hr_pedal_block(in, left, right);
+    int was = hr_pedal_use(0), i;
+    hr_pedal_block(first, left, right);
+    if (lanes_on > 1) {
+        int32_t left2[FRAMES], right2[FRAMES];
+        hr_pedal_use(1);
+        hr_pedal_block(second, left2, right2);
+        for (i = 0; i < FRAMES; ++i)
+            if (split)
+                right[i] = left2[i];
+            else {
+                left[i] = added(left[i], left2[i]);
+                right[i] = added(right[i], right2[i]);
+            }
+    }
+    hr_pedal_use(was);
     took = (double)(now_ns() - from) / 1e3;
     if (took > longest_us)
         longest_us = took;
@@ -208,16 +254,18 @@ static void card_again(void)
 /* A block of the card: its input through the pedal, to its outputs. The card's words have 32 bits, the pedal's samples 24. */
 static void card_block(void)
 {
-    int32_t frames[2 * FRAMES], in[FRAMES], left[FRAMES], right[FRAMES];
+    int32_t frames[2 * FRAMES], in[FRAMES], other[FRAMES], left[FRAMES], right[FRAMES];
     int i;
     if (snd_pcm_readi(card_in, frames, FRAMES) != (snd_pcm_sframes_t)FRAMES) {
         if (!stop)                                      /* when the program is ending, the read was cut short for that */
             card_again();
         return;
     }
-    for (i = 0; i < FRAMES; ++i)
+    for (i = 0; i < FRAMES; ++i) {
         in[i] = frames[2 * i + input_channel] >> 8;
-    one_block(in, left, right);
+        other[i] = frames[2 * i + !input_channel] >> 8;   /* line 2's */
+    }
+    one_block(in, other, left, right);
     for (i = 0; i < FRAMES; ++i) {
         frames[2 * i] = sound == SOUND_MUTE ? 0 : (int32_t)((uint32_t)left[i] << 8);
         frames[2 * i + 1] = sound == SOUND_MUTE ? 0 : (int32_t)((uint32_t)right[i] << 8);
@@ -263,7 +311,7 @@ static void a_block(void)
     {
         static const int32_t silence[FRAMES];
         int32_t left[FRAMES], right[FRAMES];
-        one_block(silence, left, right);
+        one_block(silence, silence, left, right);
     }
 }
 
@@ -483,7 +531,11 @@ static void midi_turn(void)
         return;
     midi_bytes += (at - 6) / 2;
     doing = text;
-    hr_pedal_line(text, 0, 0);
+    for (i = 0; i < lanes_on; ++i) {                    /* each line's pedal: its own MIDI channel says what it does with it */
+        int was = hr_pedal_use((int)i);
+        hr_pedal_line(text, 0, 0);
+        hr_pedal_use(was);
+    }
     doing = "";
 #endif
 }
@@ -515,6 +567,10 @@ static void settings_read(void)
             input_channel = !strcmp(value, "right");
         else if (!strcmp(row, "midi") && (device_named(value) || !strcmp(value, "off")))
             strcpy(midi_name, value);
+        else if (!strcmp(row, "lines"))
+            lanes_on = !strcmp(value, "2") ? 2 : 1;
+        else if (!strcmp(row, "out"))
+            split = !strcmp(value, "split");
     }
     if (f)
         fclose(f);
@@ -523,7 +579,8 @@ static void settings_read(void)
 /* The settings as the file has them. */
 static void settings_text(char *to, size_t room)
 {
-    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", midi_name);
+    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", midi_name,
+             lanes_on, split ? "split" : "mix");
 }
 
 /* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
@@ -540,12 +597,13 @@ static void settings_write(const char *text)
 }
 
 /* --- the visitors: editors and those who ask the service itself --- */
-enum { VISITORS = 3, WAITS = 1 << 20 };
+enum { VISITORS = 6, WAITS = 1 << 20 };
 enum { GONE, GREETED, UNDECIDED, CONSOLE, SIDE, SHAKING };   /* GREETED: the mark is awaited; UNDECIDED: no key, and no line yet; */
                                                                 /* SHAKING: a WebSocket's request is awaited */
 enum { FRAMES_ROOM = 16384 };
 struct visitor {
     int fd, state, web;                                 /* web: a WebSocket's, whose bytes go in frames */
+    int at;                                             /* the lane whose ports it came to */
     uint8_t frames[FRAMES_ROOM];                        /* of a WebSocket: what came and is no whole frame yet, or the request */
     size_t framed;
     unsigned long visit;                                /* counts the visits of this place, so that an answer finds the one that asked */
@@ -555,8 +613,7 @@ struct visitor {
     size_t have;
 };
 static struct visitor visitors[VISITORS];
-static struct visitor *editor;                          /* the one that has the pedal's console */
-static int listener = -1, web_listener = -1, keyed;
+static int keyed;
 /* The pages a WebSocket is taken from: the Android app's (Capacitor's origin there), and this computer's own for a trial. */
 static const char ORIGINS[] = "https://localhost\0capacitor://localhost\0http://localhost\0http://localhost:\0http://127.0.0.1:\0";
 static uint8_t key[HR_KEY_BYTES];
@@ -574,10 +631,8 @@ static struct {
     int wrong;
 } pairing;
 
-/* What the pedal answers and the editor's connection does not take at once waits here: the sound is not kept waiting for a
- * network. An editor that leaves more than WAITS bytes untaken is let go. */
-static uint8_t waiting[WAITS];
-static size_t waiting_from, waiting_count;
+/* What a pedal answers and its editor's connection does not take at once waits in its lane (WAITS bytes): the sound is not
+ * kept waiting for a network. An editor that leaves more than that untaken is let go. */
 
 /* Bytes to a visitor that is not the editor with something waiting: as they are, or as a WebSocket's frame. */
 static void say_bytes(struct visitor *v, const void *bytes, size_t count, int opcode)
@@ -606,36 +661,128 @@ static void let_go(struct visitor *v)
     v->have = 0;
     v->framed = 0;
     v->web = 0;
-    if (editor == v) {
-        editor = 0;
-        waiting_from = waiting_count = 0;
+    if (lanes[v->at].editor == v) {
+        lanes[v->at].editor = 0;
+        lanes[v->at].waiting_from = lanes[v->at].waiting_count = 0;
     }
 }
 
-/* As much of what waits as the editor's connection takes now. */
-static void pass_on(void)
+/* --- the lanes' start and their ports --- */
+static const char *image;                               /* what each pedal is switched on from */
+static int start_mode = -1;                             /* -1: switched on as a pedal is; else the mode it is put into */
+static char flash_2[512];                               /* line 2's flash, beside line 1's; "" for one that forgets */
+static struct sockaddr_in bound;                        /* the address the ports are on */
+
+/* A port listened on, or -1. */
+static int listen_on(int port)
 {
-    while (waiting_count && editor) {
-        ssize_t sent = send(editor->fd, waiting + waiting_from, waiting_count, MSG_NOSIGNAL);
+    struct sockaddr_in where = bound;
+    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    if (fd < 0)
+        return -1;
+    where.sin_port = htons((uint16_t)port);
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    if (bind(fd, (struct sockaddr *)&where, sizeof where) || listen(fd, 4)) {
+        close(fd);
+        return -1;
+    }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    return fd;
+}
+
+/* A lane's console: its port, and the next for a web view unless that is 0. 0, or -1 when its port cannot be had. */
+static int lane_listen(int k)
+{
+    struct lane *l = &lanes[k];
+    if (l->listener < 0 && (l->listener = listen_on(l->port)) < 0)
+        return -1;
+    if (l->web_port && l->web_listener < 0 && (l->web_listener = listen_on(l->web_port)) < 0)
+        fprintf(stderr, "port %d cannot be listened on for a web view: %s\n", l->web_port, strerror(errno));
+    return 0;
+}
+
+static void lane_close(int k)
+{
+    struct lane *l = &lanes[k];
+    int i;
+    for (i = 0; i < VISITORS; ++i)
+        if (visitors[i].state != GONE && visitors[i].at == k)
+            let_go(&visitors[i]);
+    if (l->listener >= 0)
+        close(l->listener);
+    if (l->web_listener >= 0)
+        close(l->web_listener);
+    l->listener = l->web_listener = -1;
+}
+
+/* One line or two. Line 2's pedal is switched on the first time (the card is started again behind it: it waited), and its
+ * console's ports are opened; going back to one, its console is closed and its pedal waits in memory. */
+static void lanes_apply(int wanted)
+{
+    lanes_says[0] = 0;
+    if (wanted > 1 && !lanes[1].started) {
+        int was = hr_pedal_use(1);
+        if (flash_2[0] && hr_pedal_flash(flash_2))
+            snprintf(lanes_says, sizeof lanes_says, "line 2's flash cannot be had: %s", strerror(errno));
+        else if (start_mode < 0 ? hr_pedal_switch_on(image) : hr_pedal_start(image, start_mode))
+            snprintf(lanes_says, sizeof lanes_says, "line 2 does not start: %s", hr_pedal_fault() ? hr_pedal_fault() : "-");
+        else
+            lanes[1].started = 1;
+        hr_pedal_use(was);
+        if (playing())
+            sound_apply();
+    }
+    if (wanted > 1 && lanes[1].started && lane_listen(1)) {
+        snprintf(lanes_says, sizeof lanes_says, "line 2's port %d cannot be listened on: %s", lanes[1].port, strerror(errno));
+        lane_close(1);
+    }
+    if (wanted > 1 && lanes[1].started && lanes[1].listener >= 0)
+        lanes_on = 2;
+    else {
+        if (lanes_on > 1)
+            lane_close(1);
+        lanes_on = 1;
+    }
+}
+
+/* Why a running line's pedal stopped, or 0. */
+static const char *lanes_fault(void)
+{
+    int k;
+    for (k = 0; k < lanes_on; ++k) {
+        int was = hr_pedal_use(k);
+        const char *why = hr_pedal_fault();
+        hr_pedal_use(was);
+        if (why)
+            return why;
+    }
+    return 0;
+}
+
+/* As much of what waits as the lane's editor's connection takes now. */
+static void pass_on(struct lane *l)
+{
+    while (l->waiting_count && l->editor) {
+        ssize_t sent = send(l->editor->fd, l->waiting + l->waiting_from, l->waiting_count, MSG_NOSIGNAL);
         if (sent > 0) {
-            waiting_from += (size_t)sent;
-            waiting_count -= (size_t)sent;
+            l->waiting_from += (size_t)sent;
+            l->waiting_count -= (size_t)sent;
         } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
             return;
         else if (!(sent < 0 && errno == EINTR))
-            let_go(editor);
+            let_go(l->editor);
     }
-    waiting_from = 0;
+    l->waiting_from = 0;
 }
 
-/* What the pedal answers goes to the editor in its order: at once when nothing waits and the connection takes it. */
-static void editor_bytes(const uint8_t *bytes, unsigned count)
+/* What a pedal answers goes to its lane's editor in its order: at once when nothing waits and the connection takes it. */
+static void editor_bytes(struct lane *l, const uint8_t *bytes, unsigned count)
 {
-    if (!editor)
+    if (!l->editor)
         return;
-    if (!waiting_count)
+    if (!l->waiting_count)
         while (count) {
-            ssize_t sent = send(editor->fd, bytes, count, MSG_NOSIGNAL);
+            ssize_t sent = send(l->editor->fd, bytes, count, MSG_NOSIGNAL);
             if (sent > 0) {
                 bytes += sent;
                 count -= (unsigned)sent;
@@ -644,33 +791,37 @@ static void editor_bytes(const uint8_t *bytes, unsigned count)
             else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
                 break;
             else {
-                let_go(editor);
+                let_go(l->editor);
                 return;
             }
         }
     if (!count)
         return;
-    if (waiting_from) {                                 /* what waits stands at the buffer's start */
-        memmove(waiting, waiting + waiting_from, waiting_count);
-        waiting_from = 0;
-    }
-    if (count > WAITS - waiting_count) {
-        let_go(editor);
+    if (!l->waiting && !(l->waiting = malloc(WAITS))) {
+        let_go(l->editor);
         return;
     }
-    memcpy(waiting + waiting_count, bytes, count);
-    waiting_count += count;
+    if (l->waiting_from) {                              /* what waits stands at the buffer's start */
+        memmove(l->waiting, l->waiting + l->waiting_from, l->waiting_count);
+        l->waiting_from = 0;
+    }
+    if (count > WAITS - l->waiting_count) {
+        let_go(l->editor);
+        return;
+    }
+    memcpy(l->waiting + l->waiting_count, bytes, count);
+    l->waiting_count += count;
 }
 
-/* The same, as a frame of its own to an editor that came with a WebSocket. */
+/* The same, as a frame of its own to an editor that came with a WebSocket. `to` is the lane. */
 static void to_editor(const uint8_t *bytes, unsigned count, void *to)
 {
-    (void)to;
-    if (editor && editor->web) {
+    struct lane *l = to ? to : &lanes[0];
+    if (l->editor && l->editor->web) {
         uint8_t head[10];
-        editor_bytes(head, (unsigned)hr_ws_head(head, count, HR_WS_BINARY));
+        editor_bytes(l, head, (unsigned)hr_ws_head(head, count, HR_WS_BINARY));
     }
-    editor_bytes(bytes, count);
+    editor_bytes(l, bytes, count);
 }
 
 /* The cards with an input and an output of sound (or, for MIDI, with a MIDI input) behind `to`: " DEVICE|NAME;DEVICE|NAME". */
@@ -904,6 +1055,25 @@ static void service_line(struct visitor *v, char *text)
                 freeifaddrs(all);
             snprintf(answer, sizeof answer, "HRPI pair %s %d %s\n", pairing.code, PAIR_SECONDS, where[0] ? where : "-");
         }
+    } else if (!strcmp(word, "lines")) {
+        int want = lanes_on, side = split, bad = 0;
+        while ((word = strtok(0, " ")) != 0)
+            if (!strcmp(word, "1") || !strcmp(word, "2"))
+                want = word[0] - '0';
+            else if (!strcmp(word, "out=mix") || !strcmp(word, "out=split"))
+                side = word[4] == 's';
+            else
+                bad = 1;
+        if (bad)
+            snprintf(answer, sizeof answer, "HRPI ERR lines [1|2] [out=mix|split]\n");
+        else {
+            if (want != lanes_on || side != split) {
+                split = side;
+                lanes_apply(want);
+                keep_wanted = 1;
+            }
+            snprintf(answer, sizeof answer, "HRPI lines %d out=%s line=%d%s%s\n", lanes_on, split ? "split" : "mix", v->at + 1, lanes_says[0] ? " why=" : "", lanes_says);
+        }
     } else if (!strcmp(word, "about"))
         snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
     else
@@ -947,12 +1117,12 @@ static void a_line(struct visitor *v)
         } else if (side) {
             v->state = SIDE;
             say(v, "HRPS ok\n");
-        } else if (editor) {
+        } else if (lanes[v->at].editor) {
             say(v, "ERR busy\n");
             let_go(v);
         } else {
             v->state = CONSOLE;
-            editor = v;
+            lanes[v->at].editor = v;
             say(v, "HRPI ok\n");
         }
         return;
@@ -967,13 +1137,13 @@ static void a_line(struct visitor *v)
         return;
     }
     if (v->state == UNDECIDED) {                        /* no key: the first line of the pedal's says that this is an editor */
-        if (editor) {
+        if (lanes[v->at].editor) {
             say(v, "ERR busy\n");
             let_go(v);
             return;
         }
         v->state = CONSOLE;
-        editor = v;
+        lanes[v->at].editor = v;
     }
     if (v->state != CONSOLE) {
         say(v, "HRPI ERR not a line for the service\n");
@@ -998,10 +1168,12 @@ static void a_line(struct visitor *v)
         long long from = now_ns();
         unsigned long began = again;
         double took;
+        int was = hr_pedal_use(v->at);
         between_us = 0;
         doing = text;
-        hr_pedal_line(text, to_editor, 0);
+        hr_pedal_line(text, to_editor, &lanes[v->at]);
         doing = "";
+        hr_pedal_use(was);
         took = (double)(now_ns() - from) / 1e3 - between_us;
         if (took > longest_line_us) {
             longest_line_us = took;
@@ -1016,12 +1188,13 @@ static void a_line(struct visitor *v)
 /* An editor that looks for a HyperRig on its network sends "HRPI?" to every machine of it (UDP, the console's port). The answer
  * goes to the one that asked: whether a key is asked for, the console's port, the version of the HyperRig that runs here and
  * the machine's name. No more than ten answers in a second. */
-static int finder = -1, console_port;
+static int finder = -1;
 
 static void found(void)
 {
     static long long from;
     static int answered;
+    int k;
     char got[16], answer[160];
     struct sockaddr_in who;
     socklen_t size = sizeof who;
@@ -1034,8 +1207,11 @@ static void found(void)
     if (n < 5 || memcmp(got, "HRPI?", 5) || (n > 5 && got[5] != '\n' && got[5] != '\r') || answered >= 10)
         return;
     ++answered;
-    snprintf(answer, sizeof answer, "HRPI! %d %d %s %s\n", keyed, console_port, version, machine);
-    sendto(finder, answer, strlen(answer), MSG_NOSIGNAL, (struct sockaddr *)&who, size);
+    for (k = 0; k < lanes_on; ++k)                      /* each line, as a HyperRig of its own on its own port */
+        if (lanes[k].listener >= 0) {
+            snprintf(answer, sizeof answer, "HRPI! %d %d %s %s\n", keyed, lanes[k].port, version, machine);
+            sendto(finder, answer, strlen(answer), MSG_NOSIGNAL, (struct sockaddr *)&who, size);
+        }
 }
 
 /* The version of the HyperRig that runs here, as its own console says it ("HRID 1 VERSION BUILD ..."). */
@@ -1068,7 +1244,7 @@ static void greet(struct visitor *v)
     }
 }
 
-static void welcome(int from)
+static void welcome(int from, int at)
 {
     static const char busy[] = "ERR busy\n";
     struct visitor *v = 0;
@@ -1079,7 +1255,7 @@ static void welcome(int from)
         if (visitors[k].state == GONE)
             v = &visitors[k];
     if (!v || now_ns() < quiet_until) {
-        if (from == listener)                           /* a WebSocket's request has not been read: it is only closed */
+        if (from == lanes[at].listener)                 /* a WebSocket's request has not been read: it is only closed */
             send(come, busy, sizeof busy - 1, MSG_NOSIGNAL);
         close(come);
         return;
@@ -1087,7 +1263,8 @@ static void welcome(int from)
     v->fd = come;
     v->have = 0;
     v->framed = 0;
-    v->web = from == web_listener;
+    v->web = from == lanes[at].web_listener;
+    v->at = at;
     ++v->visit;
     setsockopt(come, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     fcntl(come, F_SETFL, fcntl(come, F_GETFL) | O_NONBLOCK);
@@ -1170,32 +1347,42 @@ static void heard_web(struct visitor *v, const uint8_t *got, size_t n)
 /* What came on the network, for up to `wait` nanoseconds. */
 static void serve(long long wait)
 {
-    struct pollfd p[3 + VISITORS] = { { listener, POLLIN, 0 }, { finder, POLLIN, 0 }, { web_listener, POLLIN, 0 } };   /* one that is not there is passed over */
+    enum { FIRST = 1 + 2 * LANES };                     /* the finder, each lane's two listeners, then the visitors */
+    struct pollfd p[FIRST + VISITORS];
     struct timespec t = { (time_t)(wait / 1000000000LL), (long)(wait % 1000000000LL) };
     int k;
+    memset(p, 0, sizeof p);
+    p[0].fd = finder;                                   /* one that is not there (-1) is passed over */
+    p[0].events = POLLIN;
+    for (k = 0; k < LANES; ++k) {
+        p[1 + 2 * k].fd = k < lanes_on ? lanes[k].listener : -1;
+        p[2 + 2 * k].fd = k < lanes_on ? lanes[k].web_listener : -1;
+        p[1 + 2 * k].events = p[2 + 2 * k].events = POLLIN;
+    }
     for (k = 0; k < VISITORS; ++k) {
         struct visitor *v = &visitors[k];
         if ((v->state == GREETED || v->state == SHAKING) && now_ns() > v->answer_by)
             let_go(v);
-        p[3 + k].fd = v->state == GONE ? -1 : v->fd;
-        p[3 + k].events = (short)(POLLIN | (v == editor && waiting_count ? POLLOUT : 0));
-        p[3 + k].revents = 0;
+        p[FIRST + k].fd = v->state == GONE ? -1 : v->fd;
+        p[FIRST + k].events = (short)(POLLIN | (v == lanes[v->at].editor && lanes[v->at].waiting_count ? POLLOUT : 0));
     }
-    if (ppoll(p, 3 + VISITORS, &t, 0) <= 0)
+    if (ppoll(p, FIRST + VISITORS, &t, 0) <= 0)
         return;
-    if (p[1].revents & POLLIN)
-        found();
     if (p[0].revents & POLLIN)
-        welcome(listener);
-    if (p[2].revents & POLLIN)
-        welcome(web_listener);
+        found();
+    for (k = 0; k < LANES; ++k) {
+        if (p[1 + 2 * k].revents & POLLIN)
+            welcome(p[1 + 2 * k].fd, k);
+        if (p[2 + 2 * k].revents & POLLIN)
+            welcome(p[2 + 2 * k].fd, k);
+    }
     for (k = 0; k < VISITORS; ++k) {
         struct visitor *v = &visitors[k];
-        if (v->state == GONE || p[3 + k].fd != v->fd)
+        if (v->state == GONE || p[FIRST + k].fd != v->fd)
             continue;
-        if (v == editor && (p[3 + k].revents & POLLOUT))
-            pass_on();
-        if (v->state != GONE && (p[3 + k].revents & (POLLIN | POLLHUP | POLLERR))) {
+        if (v == lanes[v->at].editor && (p[FIRST + k].revents & POLLOUT))
+            pass_on(&lanes[v->at]);
+        if (v->state != GONE && (p[FIRST + k].revents & (POLLIN | POLLHUP | POLLERR))) {
             uint8_t got[2048];
             ssize_t n = recv(v->fd, got, sizeof got, 0);
             if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
@@ -1211,7 +1398,7 @@ static void serve(long long wait)
 int main(int argc, char **argv)
 {
     struct sockaddr_in where;
-    int port = 5155, web_port = -1, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
+    int port = 5155, web_port = -1, mode = -1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
     const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0, *input = 0, *midi = 0;
     long long due, turn_due = 0;
     if (argc < 2)
@@ -1257,6 +1444,13 @@ int main(int argc, char **argv)
         return fprintf(stderr, "%s cannot be the pedal's flash: %s\n", flash, strerror(errno)), 1;
     if (mode < 0 ? hr_pedal_switch_on(argv[1]) : hr_pedal_start(argv[1], mode))
         return fprintf(stderr, "the pedal does not start: %s\n", hr_pedal_fault()), 1;
+    image = argv[1];
+    start_mode = mode;
+    if (flash) {                                        /* line 2's flash beside line 1's: "-2" before ".bin", or behind the name */
+        size_t length = strlen(flash), stem = length > 4 && !strcmp(flash + length - 4, ".bin") ? length - 4 : length;
+        if (snprintf(flash_2, sizeof flash_2, "%.*s-2%s", (int)stem, flash, flash + stem) >= (int)sizeof flash_2)
+            flash_2[0] = 0;
+    }
     for (k = 0; k < VISITORS; ++k)
         visitors[k].fd = -1;
     memset(&where, 0, sizeof where);
@@ -1265,28 +1459,17 @@ int main(int argc, char **argv)
     where.sin_addr.s_addr = htonl(INADDR_ANY);
     if (bind_to && inet_pton(AF_INET, bind_to, &where.sin_addr) != 1)
         return fprintf(stderr, "%s is no address\n", bind_to), 2;
-    listener = socket(AF_INET, SOCK_STREAM, 0);
-    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    if (listener < 0 || bind(listener, (struct sockaddr *)&where, sizeof where) || listen(listener, 4))
-        return fprintf(stderr, "port %d cannot be listened on: %s\n", port, strerror(errno)), 1;
-    fcntl(listener, F_SETFL, fcntl(listener, F_GETFL) | O_NONBLOCK);
+    bound = where;
     if (web_port < 0)
         web_port = port + 1;
-    if (web_port > 0) {                                 /* without it the service is there all the same, for all but a web view */
-        struct sockaddr_in web = where;
-        web.sin_port = htons((uint16_t)web_port);
-        web_listener = socket(AF_INET, SOCK_STREAM, 0);
-        if (web_listener >= 0)
-            setsockopt(web_listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        if (web_listener < 0 || bind(web_listener, (struct sockaddr *)&web, sizeof web) || listen(web_listener, 4)) {
-            fprintf(stderr, "port %d cannot be listened on for a web view: %s\n", web_port, strerror(errno));
-            if (web_listener >= 0)
-                close(web_listener);
-            web_listener = -1;
-        } else
-            fcntl(web_listener, F_SETFL, fcntl(web_listener, F_GETFL) | O_NONBLOCK);
+    for (k = 0; k < LANES; ++k) {                       /* line 2's ports behind line 1's two; without a web port none for either */
+        lanes[k].listener = lanes[k].web_listener = -1;
+        lanes[k].port = port + 2 * k;
+        lanes[k].web_port = web_port > 0 ? web_port + 2 * k : 0;
     }
-    console_port = port;
+    lanes[0].started = 1;
+    if (lane_listen(0))
+        return fprintf(stderr, "port %d cannot be listened on: %s\n", port, strerror(errno)), 1;
     hr_pedal_line("HRID", hear_version, 0);
     if (gethostname(machine, sizeof machine - 1) || !machine[0] || strspn(machine, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") != strlen(machine))
         strcpy(machine, "-");
@@ -1309,6 +1492,12 @@ int main(int argc, char **argv)
         input_channel = !strcmp(input, "right");
     if (midi)
         strcpy(midi_name, midi);
+    if (lanes_on > 1) {                                 /* line 2 as it was kept: its pedal starts before the card does */
+        lanes_on = 1;
+        lanes_apply(2);
+        if (lanes_says[0])
+            fprintf(stderr, "hr_service: %s\n", lanes_says);
+    }
 #ifdef HR_ALSA
     {                                                   /* a place before other programs, and the memory held: asked for once, for any card that comes */
         struct sched_param real_time = { .sched_priority = 70 };
@@ -1326,13 +1515,14 @@ int main(int argc, char **argv)
     hr_pedal_slice(slice, 0);
     sound_apply();                                      /* the card starts when everything else is ready: its first blocks are not kept waiting */
     midi_apply();
-    printf("hr_service: the pedal's console on port %d (%s), %s%.0d; sound %s%s%s%s%s; MIDI in %s%s%s\n", port, keyed ? "with its key" : "open to all",
+    printf("hr_service: the pedal's console on port %d (%s), %s%.0d; sound %s%s%s%s%s; MIDI in %s%s%s; %s\n", port, keyed ? "with its key" : "open to all",
            mode < 0 ? "switched on as a pedal is" : "mode ", mode < 0 ? 0 : mode, SOUND_WORD[sound], playing() ? " with " : "", playing() ? card_name : "",
            sound != SOUND_OFF && !playing() ? ", but no card: " : "", sound != SOUND_OFF && !playing() ? sound_says : "",
-           midi_name, midi_says[0] ? ", but: " : "", midi_says);
+           midi_name, midi_says[0] ? ", but: " : "", midi_says,
+           lanes_on > 1 ? (split ? "two lines, line 2 on the next port, line 1 to the left output and line 2 to the right" : "two lines, line 2 on the next port, added") : "one line");
     fflush(stdout);
     due = now_ns();
-    while (!stop && !hr_pedal_fault()) {
+    while (!stop && !lanes_fault()) {
         if (playing()) {
             a_block();                                  /* waits for the card's next block */
             serve(0);
@@ -1350,16 +1540,20 @@ int main(int argc, char **argv)
                 serve(wait);
         }
         midi_turn();
-        if (now_ns() >= turn_due) {                     /* the pedal's control, every 10 ms: what it says goes to the editor */
+        if (now_ns() >= turn_due) {                     /* each pedal's control, every 10 ms: what it says goes to its editor */
             turn_due = now_ns() + TURN_NS;
             doing = "the control's turn";
-            hr_pedal_turn(editor ? to_editor : 0, 0);
+            for (k = 0; k < lanes_on; ++k) {
+                int was = hr_pedal_use(k);
+                hr_pedal_turn(lanes[k].editor ? to_editor : 0, &lanes[k]);
+                hr_pedal_use(was);
+            }
             doing = "";
         }
         errands();
     }
-    if (hr_pedal_fault())
-        fprintf(stderr, "the pedal's code stopped: %s\n", hr_pedal_fault());
+    if (lanes_fault())
+        fprintf(stderr, "the pedal's code stopped: %s\n", lanes_fault());
     for (k = 0; k < 8 && (unsigned long)k < again; ++k)
         printf("hr_service: the card began again after %lu blocks\n", again_at[k]);
     printf("hr_service: the longest that a line went on before it gave way to the sound: %.0f microseconds (%s)\n", longest_piece_us, longest_piece[0] ? longest_piece : "none");
@@ -1375,5 +1569,5 @@ int main(int argc, char **argv)
 #ifdef HR_ALSA
     card_end();
 #endif
-    return hr_pedal_fault() ? 1 : 0;
+    return lanes_fault() ? 1 : 0;
 }

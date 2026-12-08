@@ -122,7 +122,7 @@
     }
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
     const ASKS = [/^HRPI (?:about|cards|midis|midi|pair)$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
-      /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
+      /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/];
     async function ask(k, line) {
       const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
       return new Promise((yes, no) => {
@@ -153,7 +153,8 @@
         if (what === "choose") {
           const place = placeOf(said.place), code = codeOf(said.key);
           if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
-          const key = code ? await paired(place, code) : said.key ? keyOf(said.key) : null;
+          const same = said.same === true && k && placeOf(k.place).host === place.host ? k.key : null;     // the other line of the same Pi
+          const key = same || (code ? await paired(place, code) : said.key ? keyOf(said.key) : null);
           if (said.key && !code && !key) return json({ error: "the key is 64 digits and the letters a to f, or the code six digits" }, 400);
           const { ws } = await visit(place, key, "HRPI");
           try { ws.close(); } catch (e) {}
@@ -404,6 +405,10 @@
     const m = /^HRPI sound (off|on|mute) card=(\S+) input=(left|right) playing=([01])(?: why=(.*))?$/.exec(answer);
     return m ? { state: m[1], card: m[2], input: m[3], playing: m[4] === "1", why: m[5] || "" } : null;
   }
+  function linesParse(answer) {
+    const m = /^HRPI lines ([12]) out=(mix|split) line=([12])(?: why=(.*))?$/.exec(answer);
+    return m ? { count: +m[1], out: m[2], line: +m[3], why: m[4] || "" } : null;
+  }
   function midiParse(answer) {
     const m = /^HRPI midi (\S+) open=([01]) bytes=(\d+)(?: out=([01]) sent=(\d+))?(?: why=(.*))?$/.exec(answer);
     return m ? { device: m[1], open: m[2] === "1", bytes: +m[3], out: m[4] === "1", sent: +(m[5] || 0), why: m[6] || "" } : null;
@@ -421,6 +426,19 @@
     const press = (b, me) => { b.classList.toggle("on", me); b.setAttribute("aria-pressed", String(me)); b.disabled = sound.busy; };
     for (const b of section.querySelectorAll("[data-hrpisound]")) press(b, (b.dataset.hrpisound === "on") === (s.state !== "off"));
     for (const b of section.querySelectorAll("[data-hrpiinput]")) press(b, b.dataset.hrpiinput === s.input);
+    const lines = s.lines || { count: 1, out: "mix", line: 1, why: "" };
+    for (const b of section.querySelectorAll("[data-hrpilines]")) press(b, +b.dataset.hrpilines === lines.count);
+    for (const b of section.querySelectorAll("[data-hrpiout]")) press(b, b.dataset.hrpiout === lines.out);
+    section.querySelector("#hrPiInputL").textContent = lines.count < 2 ? "Instrument on" : "Line 1 on";
+    section.querySelector("#hrPiOutRow").hidden = lines.count < 2;
+    section.querySelector("#hrPiOther").hidden = lines.count < 2;
+    section.querySelector("#hrPiOther").textContent = "Edit line " + (3 - lines.line);
+    section.querySelector("#hrPiOther").disabled = sound.busy;
+    section.querySelector("#hrPiLinesSay").textContent = lines.why ? "Line 2 is not there: " + lines.why + "."
+      : lines.count < 2 ? "One line: one instrument and its chain."
+      : "Two lines, each with its own chain and presets: line 1 takes the " + s.input + " input, line 2 the " + (s.input === "left" ? "right" : "left") + " one. "
+        + (lines.out === "split" ? "Line 1 comes out on the left output, line 2 on the right. " : "Both come out on both outputs. ")
+        + "This editor edits line " + lines.line + ". MIDI goes to both lines: give each its own MIDI channel in its MIDI settings.";
     options(section.querySelector("#hrPiCard"), s.cards, s.card);
     options(section.querySelector("#hrPiMidi"), [["off", "None"], ...s.midis], s.midi.device);
     section.querySelector("#hrPiCard").disabled = section.querySelector("#hrPiMidi").disabled = sound.busy;
@@ -428,7 +446,7 @@
       : s.state === "off" ? "The sound is off: nothing goes through the Raspberry Pi's card. Turn your amplifier or headphones down before you turn it on."
       : !s.playing ? "The card is not in use: " + (s.why || "it could not be opened") + "."
       : s.state === "mute" ? "The card runs with silent outputs, as a trial on the Raspberry Pi set it. Turn it off and on to hear it."
-      : "On: the " + s.input + " input goes through the pedal's sound to both outputs." + (s.about ? " " + s.about : "");
+      : (s.lines && s.lines.count > 1 ? "On: both inputs go through their lines' sound." : "On: the " + s.input + " input goes through the pedal's sound to both outputs.") + (s.about ? " " + s.about : "");
     section.querySelector("#hrPiMidiSay").textContent = s.midi.device === "off" ? "" : s.midi.open ? (s.midi.out ? "HyperRig hears this MIDI device and sends it its own changes: presets, scenes, switches and controllers, as over the pedal's port."
       : "HyperRig hears this MIDI device: presets, scenes and controllers, as over the pedal's port. The device has no MIDI output, so nothing is sent to it.")
       : "This MIDI device is not in use: " + (s.midi.why || "it could not be opened") + ".";
@@ -438,8 +456,9 @@
     try {
       const now = soundParse(await service("HRPI sound")), midi = midiParse(await service("HRPI midi"));
       if (!now || !midi) { sound.is = null; soundShow(); return; }
+      const lines = linesParse(await service("HRPI lines").catch(() => ""));          // a Pi of before two lines answers ERR: one line
       const about = /^HRPI about version=\S+ blocks=(\d+) late=(\d+) again=(\d+) /.exec(await service("HRPI about").catch(() => ""));
-      sound.is = { ...now, midi, cards: listOf(await service("HRPI cards")), midis: listOf(await service("HRPI midis")),
+      sound.is = { ...now, midi, lines, cards: listOf(await service("HRPI cards")), midis: listOf(await service("HRPI midis")),
         about: about ? (+about[2] + +about[3] ? "It was held up " + (+about[2] + +about[3]) + " times since it started." : "It has not been held up since it started.") : "" };
     } catch (e) { sound.is = null; }
     soundShow();
@@ -448,9 +467,11 @@
     if (sound.busy || !sound.is) return;
     sound.busy = true; soundShow();
     try {
-      const answer = await service(line), now = soundParse(answer), midi = midiParse(answer);
+      const answer = await service(line), now = soundParse(answer), midi = midiParse(answer), lines = linesParse(answer);
       if (now) Object.assign(sound.is, now);
       if (midi) sound.is.midi = midi;
+      if (lines) sound.is.lines = lines;
+      if (typeof toast === "function" && lines && lines.why) toast("Line 2 is not there: " + lines.why + ".", "err", { title: "The Raspberry Pi's lines" });
       if (typeof toast === "function" && now && now.state !== "off" && !now.playing) toast((now.why || "The card could not be opened") + ".", "err", { title: "The Raspberry Pi's sound card" });
       else if (typeof toast === "function" && said) toast(said, "ok");
     } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; soundShow(); }
@@ -466,6 +487,10 @@
       el("label", { className: "spill" }, el("span", {}, "Card"), " ", el("select", { id: "hrPiCard" })),
       seg("hrPiInputL", "Instrument on", "hrpiinput", [["left", "Left input"], ["right", "Right input"]]),
       el("p", { className: "hrmsay", id: "hrPiSoundSay", role: "status" }),
+      seg("hrPiLinesL", "Lines", "hrpilines", [["1", "One"], ["2", "Two"]]),
+      el("div", { id: "hrPiOutRow" }, seg("hrPiOutL", "Outputs", "hrpiout", [["mix", "Both lines on both"], ["split", "Line 1 left, line 2 right"]])),
+      el("p", { className: "hrmsay", id: "hrPiLinesSay", role: "status" }),
+      el("div", { className: "row wrap" }, el("button", { type: "button", className: "btn mini", id: "hrPiOther", hidden: true }, "Edit line 2")),
       el("label", { className: "spill" }, el("span", {}, "MIDI device"), " ", el("select", { id: "hrPiMidi" })),
       el("p", { className: "hrmsay", id: "hrPiMidiSay", role: "status" }),
       el("div", { className: "row wrap" }, el("button", { type: "button", className: "btn mini", id: "hrPiPair" }, "Let a device in")),
@@ -485,6 +510,33 @@
     };
     section.querySelector("#hrPiCard").onchange = () => void soundSay("HRPI sound card=" + card() + " input=" + sound.is.input, "");
     section.querySelector("#hrPiMidi").onchange = e => void soundSay("HRPI midi " + e.target.value, "");
+    for (const b of section.querySelectorAll("[data-hrpilines]")) b.onclick = () => {
+      if (b.getAttribute("aria-pressed") === "true") return;
+      void soundSay("HRPI lines " + b.dataset.hrpilines, b.dataset.hrpilines === "2" ? "The Raspberry Pi runs two lines." : "The Raspberry Pi runs one line.");
+    };
+    for (const b of section.querySelectorAll("[data-hrpiout]")) b.onclick = () => {
+      if (b.getAttribute("aria-pressed") === "true") return;
+      void soundSay("HRPI lines 2 out=" + b.dataset.hrpiout, "");
+    };
+    /* The other line: the same Pi on the other line's port (two behind line 1's), with the key this editor has for it. */
+    section.querySelector("#hrPiOther").onclick = async () => {
+      const lines = sound.is && sound.is.lines, here = /^(.*?)(?::(\d+))?$/.exec(is.place);
+      if (!lines || lines.count < 2 || !here) return;
+      const port = (here[2] ? +here[2] : 5155) + (lines.line === 1 ? 2 : -2), place = here[1] + (port === 5155 ? "" : ":" + port);
+      sound.busy = true; soundShow();
+      try {
+        const r = await post("choose", JSON.stringify({ place, same: true }));
+        const said = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(sentence(said.error) || "The other line could not be reached.");
+        if (typeof S !== "undefined" && S.connected && typeof Pedal !== "undefined") { await Pedal.disconnect(); if (typeof onDisconnected === "function") onDisconnected(); }
+        is.place = said.place; is.keyed = !!said.keyed;
+        serialKind();
+        if (typeof setLock === "function") setLock();
+        show();
+        if (typeof toast === "function") toast("Editing line " + (3 - lines.line) + " of the Raspberry Pi.", "ok");
+        if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
+      } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; sound.is = null; soundShow(); void soundRead(); }
+    };
     /* Another phone or computer: for a minute the Pi gives its key to one device that types the code shown here. */
     let pairEnd = null;
     section.querySelector("#hrPiPair").onclick = async () => {
