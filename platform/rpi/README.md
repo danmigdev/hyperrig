@@ -41,10 +41,11 @@ which is not part of this project's work.
   responses: that is not done here; HyperRig's own cab block is software and works. The service does not give the pedal a
   line that asks for one of the two effects, and answers it as the pedal answers what it cannot do.
 - `core/hrfast.c`: the four functions of the application where nine tenths of a block's time are, the layers of the capture's
-  network, as C of the machine's own instead of their translation. `lift_base_pedal.py` leaves them out of the translated C
-  (`lift_listing.py --native`) and writes the translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program
-  that does the first N calls of each both ways on the same memory and compares every byte of the pedal's RAM and every
-  register; that is how the file is checked. On a machine with NEON the sums are taken four values at a time.
+  network, with the network's head and HyperRig's copy of words that the capture uses, as C of the machine's own instead of
+  their translation. `lift_base_pedal.py` leaves them out of the translated C (`lift_listing.py --native`) and writes the
+  translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program that does the first N calls of each both ways
+  on the same memory and compares every byte of the pedal's RAM and every register; that is how the file is checked. On a
+  machine with NEON a layer sums, bends and puts out four samples at once.
 - `tools/hr_service.c`: HyperRig on a Raspberry Pi as a program.
   - **The pedal.** It is switched on as a pedal is (`hr_pedal_switch_on`): its kept settings are loaded and it plays the
     preset it was left with. `--flash FILE` is the pedal's flash chip, where presets, captures, cab responses and settings
@@ -213,6 +214,10 @@ card running and its outputs silent; nothing was listened to, and none of this i
   the Pi; built on the Pi itself, 350 and 383). The capture's
   network is where the time is: an effect of the application's own adds 3 to 22 microseconds, and `core/hrfast.c` took a
   third off the network's four layers.
+- Later (8 Dec 2026), over a file with `hr_pedal` and no card: 223 microseconds a block with an empty chain, 257 with the
+  same five effects, after the head, the copy of words and the layers' four samples at once went into `core/hrfast.c` (348
+  before them, with the five). Timed inside a block before the last of these: the layers' sums took about 107 microseconds,
+  their bending and putting out 88, the head 6.
 - A tone of 1 kHz comes out of the amp 113 frames (2.35 ms) after it went in (177 through the accelerator's way, as on a
   pedal). The sound card adds its two blocks and its converters to that; the whole was not measured.
 - 122 lines of an editor's sessions (the long list of effects, saves, loads, a capture and a cab response uploaded) with the

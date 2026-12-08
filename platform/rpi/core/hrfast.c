@@ -17,8 +17,8 @@
  * The arithmetic is whole numbers throughout, 64 bits wide where the pedal's is, so the order of the additions is free. The
  * three sums are where the time is. They are made for up to CHUNK samples before the first of them is bent, which is the
  * pedal's order of reading and writing wherever what the layer writes is not what the sums read (the layer looks, and goes
- * sample by sample where it is). On a machine with NEON four samples are summed at once, every lane a sample; -DHR_FAST_PLAIN
- * leaves the vectors out. The head and the copy are said where they stand.
+ * sample by sample where it is). On a machine with NEON four samples are summed, bent and put out at once, every lane a
+ * sample; -DHR_FAST_PLAIN leaves the vectors out. The head and the copy are said where they stand.
  *
  * Where the numbers stand in the layer's record (the pedal's address in r0) is said below, as the pedal's code reads them.
  *
@@ -162,6 +162,81 @@ static inline void sums_of_four(const struct sums_of *s, uint32_t at, int32x4_t 
     vst1q_s64(sums[2] + first + 2, b2);
 }
 #undef FOUR
+
+/* Shift counts for NEON's shift by a register (a negative count shifts right), from the pedal's: it takes a count as 0 to 255,
+ * and more than the width shifts a value right to its sign (sar), or out of it (gone: left, or right without the sign). */
+static inline int32_t sar(uint32_t c, uint32_t width)
+{
+    c &= 255u;
+    return -(int32_t)(c > width - 1u ? width - 1u : c);
+}
+
+static inline int32_t gone(uint32_t c)
+{
+    c &= 255u;
+    return (int32_t)(c > 32u ? 32u : c);
+}
+
+struct puts_of {                                        /* what the bending and putting out of four samples at once needs, for a call */
+    int64x2_t scale, mix_scale, mix_bias[3], half;
+    int32x4_t bias[3], slope, head_scale, input_right, input_round, input_left, input_high, one;
+    int32_t mix[9];
+    int pair, second_form;                              /* pair: the input is made a 64-bit number of two shifted words */
+};
+
+/* N samples (a multiple of four) whose sums are made: bent, added to the head's sums, mixed, their input added, kept within
+ * 32 bits and put into OUTS, three words a sample. Y1 gets the last sample's second bent value, LOW2 the low word of its third
+ * output before that was kept within 32 bits (what the pedal's function leaves in two registers). */
+static void put_four(const struct puts_of *p, int64_t (*sums)[CHUNK], uint32_t n, word *head, const word *input, int32_t *outs, int32_t *y1, uint32_t *low2)
+{
+    int32x4_t last_y1 = vdupq_n_s32(0), last_low2 = last_y1;
+    uint32_t i;
+    for (i = 0; i < n; i += 4) {
+        int32x4x3_t y, out, h = vld3q_s32((const int32_t *)(head + 3u * i));
+        const int32x4x3_t x = vld3q_s32((const int32_t *)(input + 3u * i));
+        int j, k;
+        for (j = 0; j < 3; ++j) {
+            const int32x4_t v = vaddq_s32(vcombine_s32(vmovn_s64(vshlq_s64(vld1q_s64(sums[j] + i), p->scale)),
+                                                       vmovn_s64(vshlq_s64(vld1q_s64(sums[j] + i + 2), p->scale))), p->bias[j]);
+            const int32x4_t bent = vcombine_s32(vmovn_s64(vshrq_n_s64(vmlal_s32(p->half, vget_low_s32(v), vget_low_s32(p->slope)), 24)),
+                                                vmovn_s64(vshrq_n_s64(vmlal_high_s32(p->half, v, p->slope), 24)));
+            y.val[j] = vbslq_s32(vcltzq_s32(v), bent, v);
+            h.val[j] = vaddq_s32(h.val[j], vshlq_s32(y.val[j], p->head_scale));
+        }
+        vst3q_s32((int32_t *)(head + 3u * i), h);
+        for (j = 0; j < 3; ++j) {
+            int64x2_t low = p->mix_bias[j], high = p->mix_bias[j], in_low, in_high;
+            int32x4_t v = x.val[j];
+            for (k = 0; k < 3; ++k) {
+                low = vmlal_n_s32(low, vget_low_s32(y.val[k]), p->mix[3 * j + k]);
+                high = vmlal_high_n_s32(high, y.val[k], p->mix[3 * j + k]);
+            }
+            low = vshlq_s64(low, p->mix_scale);
+            high = vshlq_s64(high, p->mix_scale);
+            if (p->pair) {
+                const int32x4_t upper = vshlq_s32(v, p->input_high);
+                v = vreinterpretq_s32_u32(vshlq_u32(vreinterpretq_u32_s32(v), p->input_left));
+                in_low = vreinterpretq_s64_s32(vzip1q_s32(v, upper));
+                in_high = vreinterpretq_s64_s32(vzip2q_s32(v, upper));
+            } else {
+                if (p->second_form)
+                    v = vaddq_s32(vshlq_s32(v, p->input_right),
+                                  vandq_s32(vreinterpretq_s32_u32(vshlq_u32(vreinterpretq_u32_s32(v), p->input_round)), p->one));
+                in_low = vmovl_s32(vget_low_s32(v));
+                in_high = vmovl_high_s32(v);
+            }
+            low = vaddq_s64(low, in_low);
+            high = vaddq_s64(high, in_high);
+            out.val[j] = vcombine_s32(vqmovn_s64(low), vqmovn_s64(high));     /* what does not fit 32 bits is the largest or the smallest that does */
+            if (j == 2)
+                last_low2 = vcombine_s32(vmovn_s64(low), vmovn_s64(high));
+        }
+        vst3q_s32(outs + 3u * i, out);
+        last_y1 = y.val[1];
+    }
+    *y1 = vgetq_lane_s32(last_y1, 3);
+    *low2 = (uint32_t)vgetq_lane_s32(last_low2, 3);
+}
 #endif
 
 /* Do the pedal's addresses [a, a + n) and [b, b + m) share a byte? */
@@ -192,6 +267,9 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
     int32_t y[3] = { 0, 0, 0 };
     int64_t sums[3][CHUNK];
     struct sums_of s;
+#ifdef HR_FAST_VECTORS
+    struct puts_of p;
+#endif
     int k;
     kept_for_caller(c);
     s.weights = (const half *)(m + weights_at);
@@ -211,13 +289,33 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
         if (k < 3 * taps && k % 3 == 2)
             s.by_sample[k / 3][0][3] = s.by_sample[k / 3][1][3] = s.by_sample[k / 3][2][3] = 0;
     }
+    p.scale = vdupq_n_s64(sar(scale, 64));
+    p.mix_scale = vdupq_n_s64(sar(mix_scale, 64));
+    p.half = vdupq_n_s64(0x800000);
+    for (k = 0; k < 3; ++k) {
+        p.mix_bias[k] = vdupq_n_s64((int64_t)mix_bias[k]);
+        p.bias[k] = vdupq_n_s32((int32_t)bias[k]);
+    }
+    for (k = 0; k < 9; ++k)
+        p.mix[k] = mix[k];
+    p.slope = vdupq_n_s32((int32_t)slope);
+    p.head_scale = vdupq_n_s32(sar(head_scale, 32));
+    p.input_right = vdupq_n_s32(sar(input_right, 32));
+    p.input_round = vdupq_n_s32(-gone(input_round));
+    p.input_left = vdupq_n_s32(gone(input_left));
+    p.input_high = vdupq_n_s32(sar(input_high, 32));
+    p.one = vdupq_n_s32(1);
+    p.pair = second_form && (int32_t)input_right < 0;
+    p.second_form = second_form;
 #endif
-    /* Sums made ahead of their samples are the pedal's only where nothing that is written while the samples are bent and put out
-     * (the head's sums, the ring and its second copy) is what the sums read (the taps, the conditioning values, the weights). */
-    if (count && count % 12u == 0 && size % 12u == 0 && start % 12u == 0 && start < size) {
+    /* Sums made ahead of their samples, and samples put out a turn at a time, are the pedal's only where nothing that is written
+     * (the head's sums, the ring and its second copy) is what the sums read (the taps, the conditioning values, the weights), the
+     * mix reads (its weights) or the other is written. */
+    if (count && count % 12u == 0 && size % 12u == 0 && start % 12u == 0 && start < size && size < 0x40000000u) {
         const uint64_t ring_bytes = (uint64_t)size + size;
         int apart = !share(head_at, count, condition_at, count / 3u) && !share(ring_at, ring_bytes, condition_at, count / 3u)
-            && !share(head_at, count, weights_at, 2u * (9u * (uint32_t)taps + 3u)) && !share(ring_at, ring_bytes, weights_at, 2u * (9u * (uint32_t)taps + 3u));
+            && !share(head_at, count, weights_at, 2u * (9u * (uint32_t)taps + 3u)) && !share(ring_at, ring_bytes, weights_at, 2u * (9u * (uint32_t)taps + 3u))
+            && !share(head_at, count, mix_at, 18u) && !share(ring_at, ring_bytes, mix_at, 18u) && !share(head_at, count, ring_at, ring_bytes);
         for (k = 0; k < taps && apart; ++k) {
             const uint32_t tap_at = AT(TAP + 4 * k);
             apart = !share(head_at, count, tap_at, count + 4u) && !share(ring_at, ring_bytes, tap_at, count + 4u);
@@ -245,7 +343,30 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
             for (j = 0; j < 3; ++j)
                 sums[j][i] = (int64_t)sum[j];
         }
-        for (i = 0; i < n; ++i) {
+        i = 0;
+#ifdef HR_FAST_VECTORS
+        if (n >= 4) {
+            const uint32_t four = n & ~3u;
+            int32_t outs[3 * CHUNK];
+            uint32_t low2, from = 0;
+            put_four(&p, sums, four, head + first, s.tap[taps - 1] + first, outs, &y[1], &low2);
+            last_sign = SAR(low2, 31);
+            while (from < four) {                       /* into the ring, in runs up to its end; a run's part below MIRROR_BELOW a second time */
+                const uint32_t run = (size - at) / 12u < four - from ? (size - at) / 12u : four - from;
+                memcpy(ring + at, outs + 3u * from, 12u * run);
+                if ((int32_t)at < (int32_t)mirror_below) {
+                    const uint64_t below = ((uint64_t)mirror_below - at + 11u) / 12u;
+                    memcpy(ring + at + size, outs + 3u * from, 12u * (below < run ? (uint32_t)below : run));
+                }
+                at += 12u * run;
+                if (at == size)
+                    at = 0;
+                from += run;
+            }
+            i = four;
+        }
+#endif
+        for (; i < n; ++i) {
             const uint32_t sample = first + 3u * i;     /* words into each tap */
             uint8_t *to, *mirror;
             const word *input;
