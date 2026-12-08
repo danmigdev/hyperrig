@@ -80,8 +80,8 @@ SERVICE_CARD := -DHR_ALSA
 SERVICE_LIBRARIES := -lasound
 endif
 
-$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
-	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o $(SERVICE_LIBRARIES) -pthread -lm
+$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrkey.c core/hrkey.h core/hrws.c core/hrws.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrkey.c core/hrws.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o $(SERVICE_LIBRARIES) -pthread -lm
 
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
 $(OUT)/obj/lifted.o: $(BASE)/lifted.c | $(OUT)/obj

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HyperRig on a Raspberry Pi is reached on the person's own network, by a name or an address that the app cannot know
+     beforehand, and its service speaks WebSocket without TLS (its key's mark keeps other machines out; it hides nothing of
+     what is said afterwards). So the system lets the web view connect without TLS. The app asks nothing else that way: its
+     pages are its own, and what it fetches from the sites it uses goes through its own plugin, which asks for HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -52,7 +52,7 @@ class AndroidBuilder(unittest.TestCase):
     def write_meta(self):
         (self.bundle / 'bundle.json').write_text(json.dumps(self.meta), encoding='utf-8')
 
-    def make_apk(self, *, build_type='debug', changes=None, bluetooth=True, key=None, version_code=None):
+    def make_apk(self, *, build_type='debug', changes=None, bluetooth=True, key=None, version_code=None, mixed=True):
         _, files = android.payload(self.bundle, key, build_type, version_code)
         files.update(changes or {})
         plugins = [{'classpath': 'com.capacitorjs.community.plugins.bluetoothle.BluetoothLe'}] if bluetooth else []
@@ -63,6 +63,7 @@ class AndroidBuilder(unittest.TestCase):
             for name, data in files.items():
                 archive.writestr('assets/public/' + name, data)
             archive.writestr('assets/capacitor.plugins.json', json.dumps(plugins))
+            archive.writestr('assets/capacitor.config.json', json.dumps({'appId': 'com.hyperrig.editor', 'android': {'allowMixedContent': mixed}}))
             archive.writestr('AndroidManifest.xml', b'manifest')
 
     def test_publishable_key_and_editor_adapter(self):
@@ -180,6 +181,9 @@ class AndroidBuilder(unittest.TestCase):
             archive.writestr('assets/public/index.html', b'editor')
         with self.assertRaisesRegex(ValueError, 'missing APK'):
             android.check(self.bundle, self.apk)
+        self.make_apk(mixed=False)                       # a web view that cannot reach a Raspberry Pi
+        with patch.object(android, 'inspect_manifest'), self.assertRaisesRegex(ValueError, 'allowMixedContent'):
+            android.check(self.bundle, self.apk)
 
     def test_release_check_requires_expected_certificate_but_no_private_key(self):
         self.make_apk(key='t3k_pub_example123', build_type='release')
@@ -193,7 +197,7 @@ class AndroidBuilder(unittest.TestCase):
 
     def test_manifest_checks_version_code_backup_debuggable_and_callback(self):
         badging = "package: name='com.hyperrig.editor' versionCode='1000000' versionName='1.0.0' platformBuildVersionName='16'\n"
-        base = 'android:allowBackup(0x01010280)=(type 0x12)0x0\n'
+        base = 'android:allowBackup(0x01010280)=(type 0x12)0x0\nandroid:networkSecurityConfig(0x01010527)=@0x7f120001\n'
         debug = 'android:debuggable(0x0101000f)=(type 0x12)0xffffffff\n'
         callback = ('android:scheme(0x1)="com.hyperrig.editor"\n'
                     'android:host(0x2)="tone3000"\nandroid:path(0x3)="/callback"\n')
@@ -205,7 +209,8 @@ class AndroidBuilder(unittest.TestCase):
                  (badging.replace("'1.0.0'", "'0.9.0'"), base + debug, 'debug', False, False),
                  (badging, base.replace('0x0\n', '0xffffffff\n') + debug, 'debug', False, False),
                  (badging, base + debug, 'debug', True, False),
-                 (badging, base + debug + callback, 'debug', True, True)]
+                 (badging, base + debug + callback, 'debug', True, True),
+                 (badging, base.replace('android:networkSecurityConfig', 'android:other') + debug, 'debug', False, False)]
         for badge, manifest, kind, tone, valid in cases:
             with self.subTest(kind=kind, tone=tone, valid=valid, badge=badge, manifest=manifest), \
                     patch.object(android, 'sdk_tool', return_value='aapt'), \

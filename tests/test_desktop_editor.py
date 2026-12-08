@@ -80,7 +80,12 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     keep = MAIN[MAIN.index('function piKeep(choice)'):MAIN.index('async function piAnswer')]
     assert 'safeStorage.encryptString(choice.key.toString("hex"))' in keep and 'key: choice.key' not in keep
     page = (ROOT / 'app/mini/product-pi.js').read_text(encoding='utf-8')
-    assert 'fetch("pi/" + what' in page and 'WebSocket' not in page and 'http' not in page
+    # in the desktop program the page asks its own origin; a network of its own it has only on the web side (the Android app),
+    # which the desktop program's page never takes: its origin is hyperrig://editor, and its web view is not the app's
+    body = page[page.index('(() => {'):]
+    desktop = body.replace(body[body.index('/* The requests that the desktop program answers'):body.index('const SERIAL_OF_OWN')], '')
+    assert 'fetch("pi/" + what' in desktop and 'WebSocket' not in desktop and 'http' not in desktop.replace('/^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)', '')
+    assert 'const post = (what, body) => (web ? web.answer(what, body) : fetch("pi/" + what' in desktop
     assert "connect-src 'self'" in (ROOT / 'app/desktop/rules.js').read_text(encoding='utf-8')
     # the search of the network is the person's doing (the box that chooses a Pi is opened, or "Look again"), says one word, and chooses nothing
     assert MAIN.count('pi.find()') == 1 and 'if (what === "find" && !piFixed)' in MAIN
@@ -100,6 +105,15 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     # what is only a pedal's is not shown with a Pi as the port
     for only in ('#hrUac', '#hrBtStart', '#hrClock', '#hrFirmware'):
         assert only in page[page.index('const PEDAL_ONLY'):page.index('function only()')], only
+    # In the Android app (and a page of this computer's own) the page reaches the Pi itself: only there, only the service's
+    # WebSocket at its path, the same lines for the service as the desktop program's, and no search or install of its own
+    web = page[page.index('function webSide()'):page.index('const SERIAL_OF_OWN')]
+    assert 'const WEB = APP || /^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)(?::\\d{1,5})?$/.test(location.origin);' in page
+    assert web.count('new WebSocket(') == 1 and '"ws://" + place.host + ":" + (place.port + 1) + "/hyperrig"' in web and 'fetch(' not in web
+    same = lambda text: ''.join(text.split())                                                       # noqa: E731
+    assert same(web[web.index('const ASKS'):web.index('async function ask')]) == same(link[link.index('const ASKS'):link.index('const asks')])
+    assert 'if (what === "find") return json({ found: [], web: true });' in web and 'if (what === "install") return json({ error:' in web
+    assert 'crypto.subtle.sign("HMAC"' in web and 'localStorage' in web and 'localStorage' not in page[:page.index('function webSide()')]
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='no node')

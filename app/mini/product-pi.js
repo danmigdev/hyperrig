@@ -9,15 +9,179 @@
  * Here the first four are made into what the editor's serial transport wants of a port: open, a stream to read, a stream to
  * write, close. When a Pi is chosen, that port is the one the page is given when it asks for the pedal's, and the editor goes on
  * as with a pedal on a cable: the same lines, the same answers. The choice is made in the box that asks to connect. When no Pi
- * is chosen, or outside the desktop program, nothing changes. */
+ * is chosen, or outside the desktop program, nothing changes.
+ *
+ * In the Android app there is no desktop program, and the web view has no plain connections: the page reaches the Pi itself,
+ * with a WebSocket to the service's next port (platform/rpi/tools/hr_service.c), and answers the requests above here (web,
+ * below), with the same words. The Pi's name and key are kept in the app's own storage, which is the app's alone and is not
+ * backed up. A page of this computer's own (http://localhost) does the same, for a trial. Neither can look for Pis on the
+ * network or install HyperRig on one: the desktop program does those. In the app the Pi is a port of the serial kind, which
+ * the web view has none of otherwise: the page's transport is that one while a Pi is chosen, and Bluetooth again after. */
 (() => {
-  if (typeof navigator === "undefined" || !navigator.serial || typeof fetch !== "function") return;
-  const post = (what, body) => fetch("pi/" + what, { method: "POST", cache: "no-store", body });
+  if (typeof navigator === "undefined" || typeof fetch !== "function") return;
+  const APP = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+  const WEB = APP || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(location.origin);
+  if (!WEB && !navigator.serial) return;
+  const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
+  const web = WEB ? webSide() : null;
+  const post = (what, body) => (web ? web.answer(what, body) : fetch("pi/" + what, { method: "POST", cache: "no-store", body }));
   const is = { here: false, place: "", keyed: false, fixed: false, carries: "" };       // here: the desktop program answers; place: the Pi that is the port, or ""
   const asked = post("status").then(r => (r.ok ? r.json() : null)).then(s => {
     if (s) { is.here = true; is.place = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; is.carries = typeof s.carries === "string" ? s.carries : ""; }
+    serialKind();
   }).catch(() => {});
-  const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
+
+  /* The requests that the desktop program answers, answered in the page: with a WebSocket to the Pi's service, the key's mark
+   * made with the browser's own cryptography. The same answers, as responses, so that everything below is as it is. */
+  function webSide() {
+    const KEPT = "hyperrig.pi.v1", PORT = 5155;
+    const enc = new TextEncoder();
+    const placeOf = text => {
+      const m = /^([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::(\d{1,5}))?$/.exec(typeof text === "string" ? text.trim() : "");
+      if (!m || /\.\./.test(m[1])) return null;
+      const port = m[2] === undefined ? PORT : Number(m[2]);
+      return port >= 1 && port < 65535 ? { host: m[1], port } : null;
+    };
+    const labelOf = p => (p.port === PORT ? p.host : p.host + ":" + p.port);
+    const keyOf = text => (typeof text === "string" && /^[0-9a-fA-F]{64}$/.test(text.trim()) ? text.trim().toLowerCase() : null);
+    const kept = () => { try { const k = JSON.parse(localStorage.getItem(KEPT) || "null"); return k && placeOf(k.place) && (k.key === null || keyOf(k.key)) ? k : null; } catch (e) { return null; } };
+    const keep = value => { try { if (value) localStorage.setItem(KEPT, JSON.stringify(value)); else localStorage.removeItem(KEPT); } catch (e) {} };
+    const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+    const bytesOf = hex => new Uint8Array(hex.match(/../g).map(x => parseInt(x, 16)));
+    async function markOf(key, nonce) {
+      const k = await crypto.subtle.importKey("raw", bytesOf(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const what = enc.encode("hyperrig-pi-1"), n = bytesOf(nonce), all = new Uint8Array(what.length + n.length);
+      all.set(what); all.set(n, what.length);
+      return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, all))].map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+    /* A visit: the WebSocket open and the greeting answered; hello "HRPI" asks for the pedal's console, "HRPS" for the service's
+     * own lines. Resolves with the socket and what came behind the word that it was taken. */
+    function visit(place, key, hello) {
+      return new Promise((yes, no) => {
+        let ws;
+        try { ws = new WebSocket("ws://" + place.host + ":" + (place.port + 1) + "/hyperrig"); } catch (e) { no(new Error("the Raspberry Pi could not be reached")); return; }
+        ws.binaryType = "arraybuffer";
+        let got = new Uint8Array(0), step = 0, over = false, lane = Promise.resolve();
+        const fail = text => { if (over) return; over = true; clearTimeout(timer); try { ws.close(); } catch (e) {} no(new Error(text)); };
+        const timer = setTimeout(() => fail("the Raspberry Pi did not answer"), 6000);
+        const through = () => { over = true; clearTimeout(timer); ws.onmessage = ws.onclose = ws.onerror = null; yes({ ws, rest: got }); };
+        ws.onerror = () => fail(step ? "the link to the Raspberry Pi broke" : "the Raspberry Pi could not be reached: its name or address, or HyperRig on it");
+        ws.onclose = () => fail("the Raspberry Pi ended the connection");
+        const line = async text => {
+          const words = text.split(/\s+/);
+          if (step === 0 && text === "HRPI 0") {
+            if (hello === "HRPI") return through();
+            step = 1; ws.send(enc.encode("HRPS\n"));
+          } else if (step === 0 && words.length === 3 && words[0] === "HRPI" && words[1] === "1" && /^[0-9a-f]{32}$/.test(words[2])) {
+            if (!key) return fail("this Raspberry Pi wants its key");
+            step = 1; ws.send(enc.encode(hello + " " + await markOf(key, words[2]) + "\n"));
+          } else if (step === 1 && text === hello + " ok") return through();
+          else if (step === 1 && text === "HRPI no") return fail("the key is not this Raspberry Pi's");
+          else return fail(text === "ERR busy" ? "the Raspberry Pi is in use by another editor" : step === 1 && hello === "HRPS" ? "the HyperRig on this Raspberry Pi is an older one: install it again from the desktop program" : "what answers there is no HyperRig");
+        };
+        ws.onmessage = m => {
+          const piece = new Uint8Array(m.data), all = new Uint8Array(got.length + piece.length);
+          all.set(got); all.set(piece, got.length); got = all;
+          lane = lane.then(async () => {
+            for (let at; !over && (at = got.indexOf(10)) >= 0;) {
+              const text = new TextDecoder().decode(got.subarray(0, at)).trim();
+              got = got.subarray(at + 1);
+              await line(text);
+            }
+            if (!over && got.length > 256) fail("what answers there is no HyperRig");
+          });
+        };
+      });
+    }
+    /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
+    const ASKS = [/^HRPI (?:about|cards|midis|midi)$/, /^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+      /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/];
+    async function ask(k, line) {
+      const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
+      return new Promise((yes, no) => {
+        let got = new TextDecoder().decode(rest);
+        const end = (error, text) => { clearTimeout(timer); ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch (e) {} if (error) no(new Error(error)); else yes(text); };
+        const timer = setTimeout(() => end("the Raspberry Pi did not answer"), 6000);
+        const look = () => {
+          const at = got.indexOf("\n");
+          if (at < 0) return;
+          const text = got.slice(0, at).trim();
+          if (/^HRPI ERR /.test(text)) end("the Raspberry Pi does not take that");
+          else if (/^HRPI [a-z]+(?: [\x20-\x7e]*)?$/.test(text) && text.length <= 900) end(null, text);
+          else end("what answers there is no HyperRig");
+        };
+        ws.onmessage = m => { got += new TextDecoder().decode(new Uint8Array(m.data)); look(); };
+        ws.onclose = () => end("the Raspberry Pi ended the connection");
+        ws.onerror = () => end("the link to the Raspberry Pi broke");
+        ws.send(enc.encode(line + "\n"));
+        look();
+      });
+    }
+    async function answer(what, body) {
+      let said = {};
+      if (typeof body === "string") try { said = JSON.parse(body); } catch (e) { said = {}; }
+      const k = kept();
+      try {
+        if (what === "status") return json({ place: k ? k.place : "", keyed: !!(k && k.key), fixed: false, carries: "", web: true });
+        if (what === "choose") {
+          const place = placeOf(said.place), key = said.key ? keyOf(said.key) : null;
+          if (!place) return json({ error: "that is no name or address of a Raspberry Pi" }, 400);
+          if (said.key && !key) return json({ error: "the key is 64 digits and the letters a to f" }, 400);
+          const { ws } = await visit(place, key, "HRPI");
+          try { ws.close(); } catch (e) {}
+          keep({ place: labelOf(place), key });
+          return json({ place: labelOf(place), keyed: !!key });
+        }
+        if (what === "forget") { keep(null); return new Response(null, { status: 204 }); }
+        if (what === "find") return json({ found: [], web: true });
+        if (what === "install") return json({ error: "HyperRig is put on a Raspberry Pi from the desktop program" }, 409);
+        if (!k) return new Response("", { status: 404 });
+        if (what === "service") {
+          if (!ASKS.some(r => r.test(said.line || ""))) return json({ error: "no such line for the service" }, 400);
+          return json({ answer: await ask(k, said.line) });
+        }
+      } catch (e) { return json({ error: e.message || "the link to the Raspberry Pi failed" }, 502); }
+      return new Response("", { status: 404 });
+    }
+    /* The port itself: the WebSocket's messages are what the port reads, and what is written goes in messages. */
+    async function open(port) {
+      const k = kept();
+      if (!k) throw Object.assign(new Error("No Raspberry Pi is chosen."), { name: "NotFoundError" });
+      let opened;
+      try { opened = await visit(placeOf(k.place), k.key, "HRPI"); } catch (e) { throw Object.assign(new Error(sentence(e.message)), { name: "NetworkError" }); }
+      const { ws, rest } = opened;
+      port.ws = ws;
+      port.readable = new ReadableStream({
+        start(control) {
+          if (rest.length) control.enqueue(rest);
+          ws.onmessage = m => control.enqueue(new Uint8Array(m.data));
+          ws.onclose = () => { try { control.close(); } catch (e) {} };            // the link is over: the editor sees its port close
+          ws.onerror = () => {};
+        },
+        cancel() { try { ws.close(); } catch (e) {} },
+      });
+      port.writable = new WritableStream({
+        write(piece) {
+          if (ws.readyState !== WebSocket.OPEN) throw Object.assign(new Error("The link to the Raspberry Pi ended."), { name: "NetworkError" });
+          ws.send(piece);
+        },
+      });
+    }
+    return { answer, open };
+  }
+  /* In the app the web view has no serial ports: while a Pi is chosen it has the Pi's, and the page's transport is that kind. */
+  const SERIAL_OF_OWN = !navigator.serial;
+  const fakeSerial = { requestPort: async () => { throw new DOMException("No port is chosen.", "NotFoundError"); }, getPorts: async () => [], addEventListener() {}, removeEventListener() {} };
+  if (SERIAL_OF_OWN) Object.defineProperty(navigator, "serial", { configurable: true, value: fakeSerial });
+  function serialKind() {
+    if (!SERIAL_OF_OWN) return;
+    if (is.place) Object.defineProperty(navigator, "serial", { configurable: true, value: fakeSerial });
+    else delete navigator.serial;
+    try {                                               // the page's own transports, which its script has as constants
+      if (APP && typeof Pedal !== "undefined" && typeof S !== "undefined" && !S.connected && !S.connecting)
+        Pedal.tr = is.place ? SerialTransport : BleTransport;    // eslint-disable-line no-undef
+    } catch (e) {}
+  }
   const failure = async (r, text) => {
     let said = "";
     try { said = (await r.json()).error || ""; } catch (e) {}
@@ -29,6 +193,7 @@
     readable: null, writable: null,
     getInfo: () => ({}),
     async open() {
+      if (web) return web.open(this);
       const r = await post("open");
       if (!r.ok) throw await failure(r, "The Raspberry Pi could not be reached.");
       this.readable = new ReadableStream({
@@ -51,6 +216,7 @@
     },
     async close() {
       this.readable = null; this.writable = null;
+      if (web) { try { if (this.ws) this.ws.close(); } catch (e) {} this.ws = null; return; }
       try { await post("close"); } catch (e) {}
     },
   };
@@ -126,9 +292,13 @@
     if (!box || finding) return;
     finding = true;
     box.textContent = "Looking for HyperRig on this network…";
-    let found = [];
-    try { const r = await post("find"); if (r.ok) found = (await r.json()).found || []; } catch (e) { found = []; }
+    let found = [], looked = true;
+    try { const r = await post("find"); if (r.ok) { const said = await r.json(); found = said.found || []; looked = !said.web; } } catch (e) { found = []; }
     finding = false;
+    if (!looked) {                                       // a web view cannot look: the desktop program finds the Pi and shows its address
+      box.textContent = "Type the Raspberry Pi's name (hyperrig.local) or its address on this network, for example 192.168.1.99: the desktop program shows it when it finds the Pi.";
+      return;
+    }
     const again = el("button", { type: "button", className: "btn mini", onclick: find }, "Look again");
     if (!found.length) { box.replaceChildren("No HyperRig answered on this network. Type the Raspberry Pi's name or address, or install HyperRig on it below. ", again); return; }
     box.replaceChildren("Found: ", ...found.flatMap(one => [el("button", { type: "button", className: "btn mini hrpifound",
@@ -150,6 +320,7 @@
       word.value = "";                                    // whatever came of it, the password is not kept here
       if (!r.ok) { err.textContent = sentence(said.error) || "The install did not go through."; return; }
       is.place = said.place; is.keyed = !!said.keyed; err.textContent = "";
+      serialKind();
       document.getElementById("hrPiForm").hidden = true;
       if (typeof setLock === "function") setLock();
       show();
@@ -161,8 +332,9 @@
   function words() {
     const text = document.getElementById("lockTxt"), sub = document.getElementById("lockSub");
     if (!text || !sub || !is.place) return;
-    if (text.textContent === "Pedal disconnected") text.textContent = "Raspberry Pi disconnected";
-    if (sub.textContent === "Plug it in over USB and click Connect.") sub.textContent = "HyperRig on " + is.place + ": click Connect.";
+    if (text.textContent !== "Pedal disconnected") return;
+    text.textContent = "Raspberry Pi disconnected";
+    sub.textContent = "HyperRig on " + is.place + ": " + (APP ? "tap" : "click") + " Connect.";
   }
   async function choose() {
     const name = document.getElementById("hrPiName"), key = document.getElementById("hrPiKey"), err = document.getElementById("hrPiErr"), use = document.getElementById("hrPiUse");
@@ -172,6 +344,7 @@
       const said = await r.json().catch(() => ({}));
       if (!r.ok) { err.textContent = sentence(said.error) || "The Raspberry Pi could not be reached."; return; }
       is.place = said.place; is.keyed = !!said.keyed; key.value = ""; err.textContent = "";
+      serialKind();
       document.getElementById("hrPiForm").hidden = true;
       if (typeof setLock === "function") setLock();
       show();
@@ -181,6 +354,7 @@
   async function forget() {
     try { await post("forget"); } catch (e) {}
     is.place = ""; is.keyed = false;
+    serialKind();
     document.getElementById("hrPiForm").hidden = true;
     if (typeof setLock === "function") setLock();
     show();

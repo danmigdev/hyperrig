@@ -1,8 +1,8 @@
 /* HyperRig on a Raspberry Pi as a program: the pedal's sound through a sound card, and the pedal's console on the network for
  * an editor (core/hrpedal.c, core/hrkey.c).
  *
- *     hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE]
- *                [--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]
+ *     hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE]
+ *                [--settings FILE] [--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote.
  *
@@ -25,6 +25,11 @@
  *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
  * A connection that answers the greeting with "HRPS MARK" ("HRPS" where there is no key) does not ask for the console: it is
  * told "HRPS ok", sends such lines only, and is taken while an editor has the console.
+ *
+ * An editor in a web view (the Android app) has no plain connections: it reaches the same on the next port (--web-port, 0
+ * for none) with a WebSocket at the path /hyperrig (core/hrws.h). Everything is then as above, in frames: the greeting, the
+ * mark, the lines, the answers. Only the app's own pages are taken there (their origins: the app's, and pages of this
+ * computer's for a trial); a page of any other site that tries is refused before the greeting.
  *
  * --flash names the file that is the pedal's flash chip: what the pedal keeps (presets, settings) is kept there from one run
  * to the next. Without it the pedal forgets when the program ends. The pedal is switched on as a pedal is: its kept settings
@@ -68,6 +73,7 @@
 #endif
 #include "hrkey.h"
 #include "hrpedal.h"
+#include "hrws.h"
 
 enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48 };
 
@@ -459,9 +465,13 @@ static void settings_write(const char *text)
 
 /* --- the visitors: editors and those who ask the service itself --- */
 enum { VISITORS = 3, WAITS = 1 << 20 };
-enum { GONE, GREETED, UNDECIDED, CONSOLE, SIDE };       /* GREETED: the mark is awaited; UNDECIDED: no key, and no line yet */
+enum { GONE, GREETED, UNDECIDED, CONSOLE, SIDE, SHAKING };   /* GREETED: the mark is awaited; UNDECIDED: no key, and no line yet; */
+                                                                /* SHAKING: a WebSocket's request is awaited */
+enum { FRAMES_ROOM = 16384 };
 struct visitor {
-    int fd, state;
+    int fd, state, web;                                 /* web: a WebSocket's, whose bytes go in frames */
+    uint8_t frames[FRAMES_ROOM];                        /* of a WebSocket: what came and is no whole frame yet, or the request */
+    size_t framed;
     unsigned long visit;                                /* counts the visits of this place, so that an answer finds the one that asked */
     uint8_t nonce[HR_KEY_NONCE];
     long long answer_by;
@@ -470,7 +480,9 @@ struct visitor {
 };
 static struct visitor visitors[VISITORS];
 static struct visitor *editor;                          /* the one that has the pedal's console */
-static int listener = -1, keyed;
+static int listener = -1, web_listener = -1, keyed;
+/* The pages a WebSocket is taken from: the Android app's (Capacitor's origin there), and this computer's own for a trial. */
+static const char ORIGINS[] = "https://localhost\0capacitor://localhost\0http://localhost\0http://localhost:\0http://127.0.0.1:\0";
 static uint8_t key[HR_KEY_BYTES];
 static long long quiet_until;
 static unsigned long lines, refused;
@@ -484,10 +496,22 @@ static char version[40] = "-", machine[64] = "-";
 static uint8_t waiting[WAITS];
 static size_t waiting_from, waiting_count;
 
+/* Bytes to a visitor that is not the editor with something waiting: as they are, or as a WebSocket's frame. */
+static void say_bytes(struct visitor *v, const void *bytes, size_t count, int opcode)
+{
+    if (v->state == GONE)
+        return;
+    if (v->web && v->state != SHAKING) {
+        uint8_t head[10];
+        send(v->fd, head, (size_t)hr_ws_head(head, count, opcode), MSG_NOSIGNAL | (count ? MSG_MORE : 0));
+    }
+    if (count)
+        send(v->fd, bytes, count, MSG_NOSIGNAL);
+}
+
 static void say(struct visitor *v, const char *text)
 {
-    if (v->state != GONE)
-        send(v->fd, text, strlen(text), MSG_NOSIGNAL);
+    say_bytes(v, text, strlen(text), HR_WS_BINARY);
 }
 
 static void let_go(struct visitor *v)
@@ -497,6 +521,8 @@ static void let_go(struct visitor *v)
     v->state = GONE;
     v->fd = -1;
     v->have = 0;
+    v->framed = 0;
+    v->web = 0;
     if (editor == v) {
         editor = 0;
         waiting_from = waiting_count = 0;
@@ -520,9 +546,8 @@ static void pass_on(void)
 }
 
 /* What the pedal answers goes to the editor in its order: at once when nothing waits and the connection takes it. */
-static void to_editor(const uint8_t *bytes, unsigned count, void *to)
+static void editor_bytes(const uint8_t *bytes, unsigned count)
 {
-    (void)to;
     if (!editor)
         return;
     if (!waiting_count)
@@ -552,6 +577,17 @@ static void to_editor(const uint8_t *bytes, unsigned count, void *to)
     }
     memcpy(waiting + waiting_count, bytes, count);
     waiting_count += count;
+}
+
+/* The same, as a frame of its own to an editor that came with a WebSocket. */
+static void to_editor(const uint8_t *bytes, unsigned count, void *to)
+{
+    (void)to;
+    if (editor && editor->web) {
+        uint8_t head[10];
+        editor_bytes(head, (unsigned)hr_ws_head(head, count, HR_WS_BINARY));
+    }
+    editor_bytes(bytes, count);
 }
 
 /* The cards with an input and an output of sound (or, for MIDI, with a MIDI input) behind `to`: " DEVICE|NAME;DEVICE|NAME". */
@@ -884,31 +920,13 @@ static void hear_version(const uint8_t *bytes, unsigned count, void *to)
         sscanf(text, "HRID %*d %39[0-9A-Za-z.+-]", version);
 }
 
-static void welcome(void)
+/* The greeting, behind which the visitor is GREETED (it shows the mark) or UNDECIDED (there is no key to show). */
+static void greet(struct visitor *v)
 {
-    static const char busy[] = "ERR busy\n";
-    struct visitor *v = 0;
-    int come = accept(listener, 0, 0), one = 1, k;
-    if (come < 0)
-        return;
-    for (k = 0; k < VISITORS && !v; ++k)
-        if (visitors[k].state == GONE)
-            v = &visitors[k];
-    if (!v || now_ns() < quiet_until) {
-        send(come, busy, sizeof busy - 1, MSG_NOSIGNAL);
-        close(come);
-        return;
-    }
-    v->fd = come;
-    v->have = 0;
-    ++v->visit;
-    setsockopt(come, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    fcntl(come, F_SETFL, fcntl(come, F_GETFL) | O_NONBLOCK);
     if (keyed) {
         char digits[2 * HR_KEY_NONCE + 1], greeting[16 + 2 * HR_KEY_NONCE];
         if (hr_key_nonce(v->nonce)) {
-            close(come);
-            v->fd = -1;
+            let_go(v);
             return;
         }
         hr_key_hex(v->nonce, HR_KEY_NONCE, digits);
@@ -922,49 +940,142 @@ static void welcome(void)
     }
 }
 
+static void welcome(int from)
+{
+    static const char busy[] = "ERR busy\n";
+    struct visitor *v = 0;
+    int come = accept(from, 0, 0), one = 1, k;
+    if (come < 0)
+        return;
+    for (k = 0; k < VISITORS && !v; ++k)
+        if (visitors[k].state == GONE)
+            v = &visitors[k];
+    if (!v || now_ns() < quiet_until) {
+        if (from == listener)                           /* a WebSocket's request has not been read: it is only closed */
+            send(come, busy, sizeof busy - 1, MSG_NOSIGNAL);
+        close(come);
+        return;
+    }
+    v->fd = come;
+    v->have = 0;
+    v->framed = 0;
+    v->web = from == web_listener;
+    ++v->visit;
+    setsockopt(come, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    fcntl(come, F_SETFL, fcntl(come, F_GETFL) | O_NONBLOCK);
+    if (v->web) {                                       /* first the request, then the greeting in a frame */
+        v->state = SHAKING;
+        v->answer_by = now_ns() + 5000000000LL;
+        return;
+    }
+    greet(v);
+}
+
+/* Bytes of the lines of a visitor, as they came. */
+static void heard(struct visitor *v, const uint8_t *got, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n && v->state != GONE; ++i)
+        if (got[i] == '\n') {
+            if (v->have && v->line[v->have - 1] == '\r')
+                --v->have;
+            v->line[v->have] = 0;
+            if (v->have < LINE - 1 && v->have)          /* a line that was too long was cut off and is not given */
+                a_line(v);
+            v->have = 0;
+        } else if (v->have < LINE - 1)
+            v->line[v->have++] = (char)got[i];
+        else
+            v->have = LINE - 1;
+}
+
+/* Bytes of a WebSocket: first its request, then frames, whose payloads are the lines. */
+static void heard_web(struct visitor *v, const uint8_t *got, size_t n)
+{
+    static uint8_t payload[FRAMES_ROOM];
+    if (n > FRAMES_ROOM - v->framed) {
+        let_go(v);
+        return;
+    }
+    memcpy(v->frames + v->framed, got, n);
+    v->framed += n;
+    if (v->state == SHAKING) {
+        char request[FRAMES_ROOM + 1], answer[512], *end;
+        memcpy(request, v->frames, v->framed);
+        request[v->framed] = 0;
+        if (!(end = strstr(request, "\r\n\r\n")))
+            return;
+        end[2] = 0;
+        if (hr_ws_handshake(request, "/hyperrig", ORIGINS, answer)) {
+            say(v, answer);
+            let_go(v);
+            return;
+        }
+        say(v, answer);
+        v->framed = 0;
+        greet(v);
+        return;
+    }
+    while (v->state != GONE && v->framed) {
+        size_t size = 0, k;
+        int opcode = 0;
+        long took = hr_ws_frame(v->frames, v->framed, payload, sizeof payload, &size, &opcode);
+        if (took == 0)
+            return;
+        if (took < 0) {
+            let_go(v);
+            return;
+        }
+        k = (size_t)took;
+        memmove(v->frames, v->frames + k, v->framed - k);
+        v->framed -= k;
+        if (opcode == HR_WS_CLOSE) {
+            say_bytes(v, payload, size < 2 ? size : 2, HR_WS_CLOSE);
+            let_go(v);
+        } else if (opcode == HR_WS_PING)
+            say_bytes(v, payload, size, HR_WS_PONG);
+        else if (opcode <= HR_WS_BINARY)
+            heard(v, payload, size);
+    }
+}
+
 /* What came on the network, for up to `wait` nanoseconds. */
 static void serve(long long wait)
 {
-    struct pollfd p[2 + VISITORS] = { { listener, POLLIN, 0 }, { finder, POLLIN, 0 } };   /* one that is not there is passed over */
+    struct pollfd p[3 + VISITORS] = { { listener, POLLIN, 0 }, { finder, POLLIN, 0 }, { web_listener, POLLIN, 0 } };   /* one that is not there is passed over */
     struct timespec t = { (time_t)(wait / 1000000000LL), (long)(wait % 1000000000LL) };
     int k;
     for (k = 0; k < VISITORS; ++k) {
         struct visitor *v = &visitors[k];
-        if (v->state == GREETED && now_ns() > v->answer_by)
+        if ((v->state == GREETED || v->state == SHAKING) && now_ns() > v->answer_by)
             let_go(v);
-        p[2 + k].fd = v->state == GONE ? -1 : v->fd;
-        p[2 + k].events = (short)(POLLIN | (v == editor && waiting_count ? POLLOUT : 0));
-        p[2 + k].revents = 0;
+        p[3 + k].fd = v->state == GONE ? -1 : v->fd;
+        p[3 + k].events = (short)(POLLIN | (v == editor && waiting_count ? POLLOUT : 0));
+        p[3 + k].revents = 0;
     }
-    if (ppoll(p, 2 + VISITORS, &t, 0) <= 0)
+    if (ppoll(p, 3 + VISITORS, &t, 0) <= 0)
         return;
     if (p[1].revents & POLLIN)
         found();
     if (p[0].revents & POLLIN)
-        welcome();
+        welcome(listener);
+    if (p[2].revents & POLLIN)
+        welcome(web_listener);
     for (k = 0; k < VISITORS; ++k) {
         struct visitor *v = &visitors[k];
-        if (v->state == GONE || p[2 + k].fd != v->fd)
+        if (v->state == GONE || p[3 + k].fd != v->fd)
             continue;
-        if (v == editor && (p[2 + k].revents & POLLOUT))
+        if (v == editor && (p[3 + k].revents & POLLOUT))
             pass_on();
-        if (v->state != GONE && (p[2 + k].revents & (POLLIN | POLLHUP | POLLERR))) {
-            char got[512];
-            ssize_t n = recv(v->fd, got, sizeof got, 0), i;
+        if (v->state != GONE && (p[3 + k].revents & (POLLIN | POLLHUP | POLLERR))) {
+            uint8_t got[2048];
+            ssize_t n = recv(v->fd, got, sizeof got, 0);
             if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
                 let_go(v);
-            for (i = 0; i < n && v->state != GONE; ++i)
-                if (got[i] == '\n') {
-                    if (v->have && v->line[v->have - 1] == '\r')
-                        --v->have;
-                    v->line[v->have] = 0;
-                    if (v->have < LINE - 1 && v->have)  /* a line that was too long was cut off and is not given */
-                        a_line(v);
-                    v->have = 0;
-                } else if (v->have < LINE - 1)
-                    v->line[v->have++] = got[i];
-                else
-                    v->have = LINE - 1;
+            else if (n > 0 && v->web)
+                heard_web(v, got, (size_t)n);
+            else if (n > 0)
+                heard(v, got, (size_t)n);
         }
     }
 }
@@ -972,11 +1083,11 @@ static void serve(long long wait)
 int main(int argc, char **argv)
 {
     struct sockaddr_in where;
-    int port = 5155, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
+    int port = 5155, web_port = -1, mode = -1, one = 1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
     const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0, *input = 0, *midi = 0;
     long long due;
     if (argc < 2)
-        return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
+        return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
                                "[--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]\n"), 2;
     for (k = 2; k < argc; ++k)
         if (!strcmp(argv[k], "--open"))
@@ -987,6 +1098,8 @@ int main(int argc, char **argv)
             return fprintf(stderr, "%s wants a word behind it, or is no option\n", argv[k]), 2;
         else if (!strcmp(argv[k], "--port"))
             port = atoi(argv[++k]);
+        else if (!strcmp(argv[k], "--web-port"))
+            web_port = atoi(argv[++k]);
         else if (!strcmp(argv[k], "--bind"))
             bind_to = argv[++k];
         else if (!strcmp(argv[k], "--mode"))
@@ -1029,6 +1142,22 @@ int main(int argc, char **argv)
     if (listener < 0 || bind(listener, (struct sockaddr *)&where, sizeof where) || listen(listener, 4))
         return fprintf(stderr, "port %d cannot be listened on: %s\n", port, strerror(errno)), 1;
     fcntl(listener, F_SETFL, fcntl(listener, F_GETFL) | O_NONBLOCK);
+    if (web_port < 0)
+        web_port = port + 1;
+    if (web_port > 0) {                                 /* without it the service is there all the same, for all but a web view */
+        struct sockaddr_in web = where;
+        web.sin_port = htons((uint16_t)web_port);
+        web_listener = socket(AF_INET, SOCK_STREAM, 0);
+        if (web_listener >= 0)
+            setsockopt(web_listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        if (web_listener < 0 || bind(web_listener, (struct sockaddr *)&web, sizeof web) || listen(web_listener, 4)) {
+            fprintf(stderr, "port %d cannot be listened on for a web view: %s\n", web_port, strerror(errno));
+            if (web_listener >= 0)
+                close(web_listener);
+            web_listener = -1;
+        } else
+            fcntl(web_listener, F_SETFL, fcntl(web_listener, F_GETFL) | O_NONBLOCK);
+    }
     console_port = port;
     hr_pedal_line("HRID", hear_version, 0);
     if (gethostname(machine, sizeof machine - 1) || !machine[0] || strspn(machine, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-") != strlen(machine))

@@ -108,6 +108,20 @@ Building or checking an APK does not publish it. Store distribution remains a se
 - Level volumes requires the desktop editor over USB and is disabled in Android. The BLE command policy is not widened to support it.
 - Test real document providers, permissions, pairing, foreground/background recovery and interrupted operations before release.
 
+## A Raspberry Pi with HyperRig
+
+In development for 1.5.0. The app reaches a Raspberry Pi with HyperRig (`platform/rpi`) over the phone's own network: in the box
+that asks to connect, "Connect to a Raspberry Pi" takes its name or address and its key, and the editor then works with it as with
+a pedal. The page opens a WebSocket to the Pi's service (port 5156, path `/hyperrig`) and shows the key's mark, as the desktop
+program does over its own connection; the key is kept in the app's storage, which is not backed up. The app cannot look for
+Pis on the network or install HyperRig on one: the desktop program does both, and shows the Pi's address.
+
+For that the web view may connect without TLS (`res/xml/network_security_config.xml`, `allowMixedContent` in
+`capacitor.config.json`); the builder checks both. The app fetches nothing else that way: its sites go through its own plugin,
+which asks for HTTPS. Tried in the dedicated test emulator (Android 16) with a debug build against a Raspberry Pi 4: a wrong
+key is refused, the right one connects, the chain and the Pi's own settings are read, and Bluetooth is the transport again
+after "Use a pedal". Not tried on a phone.
+
 ## TONE3000 and Patchstorage
 
 Both Android integrations are implemented and required for release 1.0.0. Pass `--tone3000-key PATH_TO_PUBLISHABLE_KEY` to both build

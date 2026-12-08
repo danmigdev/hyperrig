@@ -2,5 +2,8 @@
   "appId": "com.hyperrig.editor",
   "appName": "HyperRig",
   "webDir": "www",
-  "loggingBehavior": "none"
+  "loggingBehavior": "none",
+  "android": {
+    "allowMixedContent": true
+  }
 }

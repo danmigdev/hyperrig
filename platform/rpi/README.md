@@ -72,6 +72,9 @@ which is not part of this project's work.
     opening of a MIDI input, the writing of the settings' file) is done by a thread of its own, not the sound's.
   - **Found on the network.** A datagram `HRPI?` to the same port is answered with whether a key is asked for, the port, the
     version and the machine's name; the desktop program asks every network the computer is in.
+  - **A web view.** The Android app has no plain connections: it reaches the same on the next port (5156) with a WebSocket at
+    `/hyperrig` (`core/hrws.c`), in frames: the greeting, the mark, the lines, the answers. Only the app's own pages are taken
+    there; a page of another site that tries is refused before the greeting.
   `make PEDAL=FOLDER service` builds it; `tools/hr_ask.py HOST [--key FILE] LINE...` sends lines to it and prints the
   answers.
 - `setup/setup.sh service FOLDER` installs it on the Pi: the program in `/opt/hyperrig`, a key in `/etc/hyperrig/key`, what

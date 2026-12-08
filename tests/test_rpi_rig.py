@@ -79,7 +79,7 @@ class Sources(unittest.TestCase):
         # One source for the pedal and for the Pi: the effects are the firmware's files, and what is beside them was written for here.
         self.assertEqual(sorted(p.name for p in (PLATFORM / 'core').iterdir()),
                          ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrfast.c', 'hrkey.c', 'hrkey.h', 'hrlimit.c', 'hrlimit.h', 'hrpedal.c', 'hrpedal.h', 'hrrig.c', 'hrrig.h',
-                          'hrwav.c', 'hrwav.h'])
+                          'hrwav.c', 'hrwav.h', 'hrws.c', 'hrws.h'])
         for name in ('hrcab.c', 'hrlimit.c', 'hrrig.c', 'hrwav.c'):
             text = (PLATFORM / 'core' / name).read_text(encoding='utf-8')
             self.assertNotIn('effects.h', text, name)                  # they know the effects only through hrcore.h

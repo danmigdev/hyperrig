@@ -288,6 +288,10 @@ def check_contents(bundle, apk, key=None, *, build_type='debug', version_code=No
             for suffix in ('.BrowserPlugin', '.AppPlugin'):
                 editor.require(any(p.get('classpath', '').endswith(suffix) for p in plugins), f'TONE3000 plugin is missing: {suffix}')
         editor.require('AndroidManifest.xml' in names, 'Android manifest is missing')
+        # a Raspberry Pi with HyperRig is reached by a WebSocket without TLS from the app's own https page (app/mini/product-pi.js)
+        editor.require('assets/capacitor.config.json' in names, 'Capacitor configuration is missing')
+        config = json.loads(archive.read('assets/capacitor.config.json'))
+        editor.require((config.get('android') or {}).get('allowMixedContent') is True, 'the web view must reach a Raspberry Pi: allowMixedContent')
     inspect_manifest(apk, info['version'], bool(key), info['version_code'], build_type)
     return 'pass'
 
@@ -301,6 +305,7 @@ def inspect_manifest(apk, version, tone_enabled, version_code, build_type):
     package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']*)'", badging, re.M)
     editor.require(package and package.groups() == (PACKAGE, str(version_code), version), 'APK package, version or versionCode differs')
     editor.require(re.search(r'android:allowBackup\([^\n]+\)=\(type 0x12\)0x0\b', manifest), 'Android backup must be disabled')
+    editor.require(re.search(r'android:networkSecurityConfig\([^\n]+\)=@0x[0-9a-fA-F]+\b', manifest), 'the network security configuration is missing')
     debug = re.search(r'android:debuggable\([^\n]+\)=\(type 0x12\)(0x[0-9a-fA-F]+)\b', manifest)
     debuggable = bool(debug and int(debug[1], 16))
     editor.require(debuggable == (build_type == 'debug'), 'APK debuggable state differs from the requested build type')
