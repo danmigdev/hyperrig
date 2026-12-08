@@ -50,7 +50,9 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
           'effect_resampling_down4', 'effect_resampling_up4', 'effect_resampling_down5', 'effect_resampling_up5',
           'pattern_removal_removal', 'block_gain_gain', 'rate_leaves_ring_write', 'block_shift_shift_left',
           'dsp_stage_mix', 'biquad_residual', 'switched_high_pass_cascade',
-          'dsp_dynamics_processing_kernel', 'switched_high_pass_switch', 'effect_resampling_down', 'effect_resampling_up')
+          'dsp_dynamics_processing_kernel', 'switched_high_pass_switch', 'effect_resampling_down', 'effect_resampling_up',
+          'upsampler_upsample', 'modulated_delay_line', 'cubic_drive_cubic_drive', 'tilt_drive_tilt_drive',
+          'scaled_clip_scaled_clip')
 # The high-pass's record that switched_high_pass_switch works on (a fixed place of the application), and the function whose
 # instructions name the two tables of the resamplers' filters (the number of pairs of taps, then where the taps are).
 HIGH_PASS, RESAMPLING = 'L01c21cb8', 'effect_resampling_down'

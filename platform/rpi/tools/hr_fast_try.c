@@ -689,6 +689,121 @@ static int resampling_any(struct hr_cpu *c, int up, char *what, size_t room)
 }
 #endif
 
+/* --- the upsampler: its record (where the input is, with eight samples before it; where the output is, over the input or apart;
+ * the size in bytes of each of the input's four parts, a multiple of 16 and never 0, as the pedal's loop ends only on it; four
+ * gains, Q15 mostly), the input, and the output that it mixes into --- */
+#ifdef HR_NATIVE_upsampler_upsample
+static int upsampler(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t size = 16u * (1u + (chance(30) ? 7u : below(chance(50) ? 4u : 40u)));
+    const uint32_t base = take(4u * size + 64u), from = base + 32u;
+    const uint32_t to = chance(20) ? base + 4u * below(48) : take(8u * size);
+    uint32_t k;
+    if (to + 8u * size > top)
+        top = to + 8u * size;
+    fill(base, top - base, 0);                          /* the input and the output, whichever lies over the other */
+    if (chance(50))                                     /* sound of a guitar's size: the sums mostly fit */
+        for (k = 0; k < size + 16u; ++k)
+            ST32(base + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)));
+    ST32(RECORD, from);
+    ST32(RECORD + 4u, to);
+    ST32(RECORD + 8u, size);
+    for (k = 0; k < 4u; ++k)
+        ST32(RECORD + 12u + 4u * k, chance(40) ? value() : chance(50) ? below(0x8001u) : (uint32_t)-(int32_t)below(0x8001u));
+    snprintf(what, room, "size=%u to-from=%d", size, (int32_t)(to - from));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+#endif
+
+/* --- the modulated delay line: its record (core/hrfast.c has each word: the delay, its middle and depth mostly within the ring,
+ * the gains mostly Q16 up to one, the form 2 half the time, the ring's size a power of two now and then masked further), the
+ * block of 16 samples a turn, and the ring with the three words behind its end; the block over the ring now and then --- */
+#ifdef HR_NATIVE_modulated_delay_line
+static int delay_line(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t turns = 1u + below(chance(70) ? 4u : 12u), size = 16u << below(9), samples = size / 4u;
+    const uint32_t ring = take(size + 12u), block = chance(15) ? ring + 4u * below(samples) : take(64u * turns);
+    uint32_t k;
+    if (block + 64u * turns > top)
+        top = block + 64u * turns;
+    fill(ring, top - ring, 0);
+    if (chance(60))                                     /* sound of a guitar's size: the sums mostly fit */
+        for (k = 0; k < (top - ring) / 4u; ++k)
+            ST32(ring + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)));
+    ST32(RECORD, block);
+    ST32(RECORD + 4u, ring);
+    ST32(RECORD + 8u, below(samples));
+    ST32(RECORD + 12u, (uint32_t)next());
+    ST32(RECORD + 16u, chance(70) ? below(samples << 16) : (uint32_t)next());
+    ST32(RECORD + 20u, chance(70) ? below(1u << 22) : (uint32_t)next());
+    ST32(RECORD + 24u, chance(70) ? below(samples << 16) : (uint32_t)next());
+    ST32(RECORD + 28u, chance(70) ? below(samples << 15) : (uint32_t)next());
+    ST32(RECORD + 32u, chance(70) ? (uint32_t)((int32_t)below(0x20001u) - 0x10000) : value());
+    ST32(RECORD + 36u, chance(70) ? below(0x10001u) : value());
+    ST32(RECORD + 40u, chance(70) ? below(0x10001u) : value());
+    ST32(RECORD + 44u, turns);
+    ST32(RECORD + 48u, chance(50) ? 2u : below(4));
+    ST32(RECORD + 52u, chance(85) ? size - 4u : (size - 4u) & (uint32_t)next());
+    snprintf(what, room, "turns=%u size=%u form=%u mask=%#x block-ring=%d", turns, size, LD32(RECORD + 48u), LD32(RECORD + 52u),
+             (int32_t)(block - ring));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+#endif
+
+/* --- the drives: a block of COUNT samples and the word behind it (read, not used), and the drive's state (core/hrfast.c has its
+ * words), most of them of a Q16 coefficient's size, the rest any; the cubic drive's count never 0 (its loop does not end on it) --- */
+#if defined(HR_NATIVE_cubic_drive_cubic_drive) || defined(HR_NATIVE_tilt_drive_tilt_drive)
+static int drive(struct hr_cpu *c, int tilt, char *what, size_t room)
+{
+    const uint32_t count = (tilt ? 0u : 1u) + below(chance(50) ? 9u : 300u), block = take(4u * count + 4u);
+    uint32_t k;
+    fill(block, 4u * count + 4u, 0);
+    if (chance(50))                                     /* sound of a guitar's size */
+        for (k = 0; k <= count; ++k)
+            ST32(block + 4u * k, (uint32_t)((int32_t)below(1u << 25) - (1 << 24)));
+    fill(RECORD, 112u, 0);
+    for (k = 0; k < 112u; k += 4u)
+        if (chance(70))
+            ST32(RECORD + k, chance(80) ? below(0x10001u) : (uint32_t)-(int32_t)below(0x10001u));
+    snprintf(what, room, "%s count=%u", tilt ? "tilt" : "cubic", count);
+    registers(c, block, count, RECORD);
+    return top < AREA_END;
+}
+#endif
+
+/* --- the scaled clip: a block of COUNT samples (never 0: the pedal's loop does not end on it) and the word behind it, any or a
+ * slow walk across the curve's parts (steps up to 2^16, so that two samples are often within 2^17 of each other, or up to 2^21),
+ * and its state: the cubic, the negative half's scale, the two levels, the last sample, mostly of the sizes a curve has --- */
+#ifdef HR_NATIVE_scaled_clip_scaled_clip
+static int clip(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = 1u + below(chance(50) ? 9u : 300u), block = take(4u * count + 4u), kind = below(3);
+    const unsigned step = kind == 1u ? 16u : 21u;
+    uint32_t k, x = (uint32_t)((int32_t)below(1u << 26) - (1 << 25));
+    fill(block, 4u * count + 4u, 0);
+    if (kind)
+        for (k = 0; k <= count; ++k) {
+            x += (uint32_t)((int32_t)below(2u << step) - (1 << step));
+            ST32(block + 4u * k, x);
+        }
+    fill(RECORD, 32u, 0);
+    if (chance(70)) {
+        ST32(RECORD, below(1u << 30));
+        ST32(RECORD + 4u, (uint32_t)-(int32_t)below(1u << 29));
+        ST32(RECORD + 16u, 0x40000000u - below(0x30000000u));
+        ST32(RECORD + 20u, below(1u << 30));
+        ST32(RECORD + 24u, below(1u << 30));
+    }
+    if (chance(70))
+        ST32(RECORD + 28u, (uint32_t)((int32_t)below(1u << 26) - (1 << 25)));
+    snprintf(what, room, "count=%u kind=%u last=%#x", count, kind, LD32(RECORD + 28u));
+    registers(c, block, count, RECORD);
+    return top < AREA_END;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -797,6 +912,21 @@ int main(int argc, char **argv)
 #ifdef HR_NATIVE_effect_resampling_up
         { "effect_resampling_up", f_effect_resampling_up, -34, 0 },
 #endif
+#ifdef HR_NATIVE_upsampler_upsample
+        { "upsampler_upsample", f_upsampler_upsample, -35, 0 },
+#endif
+#ifdef HR_NATIVE_modulated_delay_line
+        { "modulated_delay_line", f_modulated_delay_line, -36, 0 },
+#endif
+#ifdef HR_NATIVE_cubic_drive_cubic_drive
+        { "cubic_drive_cubic_drive", f_cubic_drive_cubic_drive, -37, 0 },
+#endif
+#ifdef HR_NATIVE_tilt_drive_tilt_drive
+        { "tilt_drive_tilt_drive", f_tilt_drive_tilt_drive, -38, 0 },
+#endif
+#ifdef HR_NATIVE_scaled_clip_scaled_clip
+        { "scaled_clip_scaled_clip", f_scaled_clip_scaled_clip, -39, 0 },
+#endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
     unsigned long t;
@@ -838,6 +968,18 @@ int main(int argc, char **argv)
 #endif
 #if defined(HR_NATIVE_effect_resampling_down) || defined(HR_NATIVE_effect_resampling_up)
         case -33: case -34: fits = resampling_any(&c, list[k].taps == -34, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_upsampler_upsample
+        case -35: fits = upsampler(&c, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_modulated_delay_line
+        case -36: fits = delay_line(&c, what, sizeof what); break;
+#endif
+#if defined(HR_NATIVE_cubic_drive_cubic_drive) || defined(HR_NATIVE_tilt_drive_tilt_drive)
+        case -37: case -38: fits = drive(&c, list[k].taps == -38, what, sizeof what); break;
+#endif
+#ifdef HR_NATIVE_scaled_clip_scaled_clip
+        case -39: fits = clip(&c, what, sizeof what); break;
 #endif
         case -20: case -21: case -22: case -23: fits = by_two(&c, list[k].taps == -21 || list[k].taps == -23, what, sizeof what); break;
         default: fits = layer(&c, list[k].taps, what, sizeof what); break;

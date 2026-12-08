@@ -116,6 +116,18 @@ static inline int held(uint64_t sum, unsigned shift, uint32_t *value, uint32_t *
     return 1;
 }
 
+/* A times B as signed 64 bits, shifted right by SHIFT (rounded down), its lower word: the pedal's "r1_r0 = a * b (s); r1_r0 >>>=
+ * shift; then r0". With SHIFT 32 it is the product's upper word. */
+static inline uint32_t times(uint32_t a, uint32_t b, unsigned shift)
+{
+    return (uint32_t)((int64_t)(int32_t)a * (int32_t)b >> shift);
+}
+
+static inline uint32_t halved(uint32_t a)               /* over 2, rounded down */
+{
+    return (uint32_t)((int32_t)a >> 1);
+}
+
 /* The three sums of a sample: every tap's three values, each times its three weights, beginning with ROUND; the conditioning
  * value is added by the caller. With NEON a tap's three values and the word behind them are loaded as four, and the fourth
  * counts for nothing (its weight is 0; the word is in the pedal's memory, whatever it holds); the weights are widened to 32
@@ -1227,7 +1239,7 @@ static void task_tap(struct hr_cpu *c)
  * the outputs mixed with the reads: kept here, for an output that lies over its input. COUNT (outputs down, inputs up) is a
  * multiple of four and not 0: the pedal's loop ends only on it. */
 #if defined(HR_NATIVE_effect_resampling_down4) || defined(HR_NATIVE_effect_resampling_up4) || \
-    defined(HR_NATIVE_effect_resampling_down5) || defined(HR_NATIVE_effect_resampling_up5)
+    defined(HR_NATIVE_effect_resampling_down5) || defined(HR_NATIVE_effect_resampling_up5) || defined(HR_NATIVE_upsampler_upsample)
 static const int32_t BAND4[4] = { 665320397, -177530276, 65670763, -20310474 };
 static const int32_t BAND5[5] = { 670538396, -191090179, 82421978, -34042030, 11421924 };
 
@@ -2140,12 +2152,403 @@ static void resampling_up(struct hr_cpu *c)
 #define HR_FAST_RESAMPLING_UP(x)
 #endif
 
+/* --- upsampler_upsample: twice the rate, mixed into what the output holds ---
+ *
+ * The record (r0): where the input is (with seven samples of history before it), where the output is, the size in bytes of each
+ * of the input's four parts, then four gains (Q15), one for each part. Each input goes out as it is, and before it the point half
+ * way to the one before, from the eight around it: the change of rate of the "4" functions above (BAND4, the sum over 2^30, held
+ * within 31 bits). Each of the two goes into the output as the output's word times the part's gain plus itself times 2^15, over
+ * 2^15, held within 31 bits. Four inputs a turn, in two halves; a half reads its seven new samples (the two before them it has
+ * from the half before), then mixes its four outputs, which is the pedal's order of reading and writing. A part's size is a
+ * multiple of 16 and not 0: the pedal's loop ends only on it. */
+#ifdef HR_NATIVE_upsampler_upsample
+static uint32_t mixed_in(uint32_t at, uint32_t value, int32_t gain)  /* what the pedal leaves in the value's register */
+{
+    const uint64_t sum = (uint64_t)((int64_t)(int32_t)LD32(at) * gain) + (uint64_t)((int64_t)(int32_t)value * 0x8000);
+    uint32_t out, high;
+    const int was_held = held(sum, 15, &out, &high);
+    ST32(at, out);
+    return was_held ? out : (uint32_t)((int32_t)out >> 31);
+}
+
+static void upsample(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], local = c->sp - 68u;
+    uint32_t from, to, size, end, part_end, gains, t[9], k, value, high, r0 = 0, r3 = 0;
+    int32_t gain;
+    kept_for_caller(c);
+    from = LD32(record);
+    to = LD32(record + 4u);
+    size = LD32(record + 8u);
+    gain = (int32_t)LD32(record + 12u);
+    gains = record + 16u;
+    ST32(local + 8u, gains);                            /* where the pedal's function keeps these, in its order */
+    ST32(local + 4u, size);
+    part_end = from + size;
+    ST32(local, part_end);
+    end = from + (size << 2);
+    ST32(local + 12u, end);
+    t[0] = LD32(from - 28u);
+    t[1] = LD32(from - 24u);
+    for (;;) {
+        do {
+            unsigned half;
+            for (half = 0; half < 2; ++half) {
+                const uint32_t at = from - 28u + 8u * half, out = to + 16u * half;
+                uint64_t one, two;
+                for (k = 2; k < 9; ++k)
+                    t[k] = LD32(at + 4u * k);
+                one = band_sum(t, BAND4, 4);
+                two = band_sum(t + 1, BAND4, 4);
+                held(one, 30, &value, &high);
+                r0 = mixed_in(out, value, gain);
+                mixed_in(out + 4u, t[4], gain);
+                held(two, 30, &value, &high);
+                mixed_in(out + 8u, value, gain);
+                r3 = mixed_in(out + 12u, t[5], gain);
+                t[0] = t[2];
+                t[1] = t[3];
+            }
+            from += 16u;
+            to += 32u;
+        } while (from != part_end);
+        if (from == end)
+            break;
+        part_end += size;
+        ST32(local, part_end);
+        gain = (int32_t)LD32(gains);
+        gains += 4u;
+        ST32(local + 8u, gains);
+    }
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = end;
+    c->r[2] = end;
+    c->r[3] = r3;
+}
+#define HR_FAST_UPSAMPLE(x) x(upsampler_upsample, upsample)
+#else
+#define HR_FAST_UPSAMPLE(x)
+#endif
+
+/* --- modulated_delay_line: the delay of the chorus and its kin, its length swept by a slow wave ---
+ *
+ * The record (r0), by the offset of each word: 0 the block (its samples are read and replaced), 4 the ring, 8 where the ring is
+ * written next (in samples), 12 the wave's phase, 16 the delay (in samples, with 16 bits of fraction), 20 the wave's step, 24 the
+ * delay's middle, 28 its depth, 32 the feedback, 36 the gain of the delayed sound, 40 the gain of the sound as it is (both Q16),
+ * 44 how many turns of 16 samples, 48 the form (2: with feedback), 52 the ring's size in bytes less four.
+ *
+ * Each turn the phase goes on by its step (times 16) and is made a sine: folded into a triangle x, then x (3/2 - x^2 / 2), in
+ * Q30. That times the depth, plus the middle, is where the delay goes in this turn: it moves a sixteenth of the way there each
+ * sample. Each sample: the four words of the ring around the delay give the delayed sound, by a cubic through them in the
+ * delay's fraction; the sample over 8 goes into the ring (in the feedback form with the delayed sound times the feedback, over
+ * 2^16, added, and held within 29 bits), and when it is one of the ring's first three words it goes behind the ring's end a
+ * second time; then the sample becomes itself times its gain and the delayed sound times its own, over 2^16, held within 31
+ * bits. Whole numbers throughout: each product a signed 64 bits, shifted right, its lower word kept. */
+#ifdef HR_NATIVE_modulated_delay_line
+static void delay_line(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], local = c->sp - 60u;
+    uint32_t block, ring, at, delay, mask, turns, form, wet, dry, feedback, k, r1 = 0, r2 = 0, r3 = 0;
+    kept_for_caller(c);
+    ST32(local, record);                                /* where the pedal's function keeps these */
+    block = LD32(record);
+    ring = LD32(record + 4u);
+    at = LD32(record + 8u) << 2;                        /* in bytes from here on */
+    delay = LD32(record + 16u);
+    wet = LD32(record + 36u);
+    dry = LD32(record + 40u);
+    feedback = LD32(record + 32u);
+    turns = LD32(record + 44u);
+    form = LD32(record + 48u);
+    mask = LD32(record + 52u);
+    ST32(local + 4u, turns);
+    do {
+        const uint32_t phase = LD32(record + 12u) + (LD32(record + 20u) << 4);
+        uint32_t x, wave, glide;
+        ST32(record + 12u, phase);
+        x = (phase ^ (uint32_t)((int32_t)phase >> 31)) - 0x40000000u;
+        wave = times(x, 0x60000000u - halved(times(x, x, 30)), 30);
+        glide = (uint32_t)((int32_t)(times(wave, LD32(record + 28u), 30) + LD32(record + 24u) - delay) >> 4);
+        for (k = 0; k < 16u; ++k) {
+            const uint32_t place = (at << 14) - (delay += glide), f = place & 0xFFFFu;
+            const uint32_t from = ring + (((place >> 14) - 4u) & mask);
+            const uint32_t y0 = LD32(from), y1 = LD32(from + 4u), y2 = LD32(from + 8u), y3 = LD32(from + 12u);
+            const uint32_t a = y1 - y0, b = y2 - y1, d = y3 - y2, ab = b - a, bd = d - b;
+            const uint32_t delayed = times(times(times(halved(bd - ab), f, 16) + ab - halved(bd), f, 16) + b - halved(ab), f, 16) + y1;
+            const uint32_t in = LD32(block);
+            uint32_t into = (uint32_t)((int32_t)in >> 3);
+            uint64_t sum;
+            if (form == 2u) {
+                into += times(delayed, feedback, 16);
+                if (ABS(into) >> 28)
+                    into = SMAX(SMIN(into, 0x0FFFFFFFu), 0xF0000000u);
+            }
+            ST32(ring + at, into);
+            if (at < 12u)
+                ST32(ring + mask + at + 4u, into);
+            at = (at + 4u) & mask;
+            sum = (uint64_t)((int64_t)(int32_t)in * (int32_t)dry) + (uint64_t)((int64_t)(int32_t)delayed * (int32_t)wet);
+            r1 = held(sum, 16, &r2, &r3) ? r2 : (uint32_t)((int32_t)r2 >> 31);
+            ST32(block, r2);
+            block += 4u;
+        }
+        ST32(local + 4u, --turns);
+    } while (turns);
+    ST32(record + 8u, at >> 2);
+    ST32(record + 16u, delay);
+    c->r[1] = r1;                                       /* as the pedal's function leaves them; r0 is the record still */
+    c->r[2] = r2;
+    c->r[3] = r3;
+}
+#define HR_FAST_DELAY_LINE(x) x(modulated_delay_line, delay_line)
+#else
+#define HR_FAST_DELAY_LINE(x)
+#endif
+
+/* --- the drives: cubic_drive_cubic_drive and tilt_drive_tilt_drive (r0 the block, r1 its count, r2 the drive's state) ---
+ *
+ * Each sample is taken times 8, held within 2^30 either way (one that does not fit 28 bits becomes the largest of its sign);
+ * where it is held the pedal keeps r3 on its stack for a moment, at SCRATCH, and that word is written here too. Each reads the
+ * next sample before it writes the one it is on (the last one reads the word behind the block, as the pedal does). Gains and
+ * coefficients are Q16; each product is a signed 64 bits, shifted, its lower word kept. */
+#if defined(HR_NATIVE_cubic_drive_cubic_drive) || defined(HR_NATIVE_tilt_drive_tilt_drive)
+static uint32_t eight_times(uint32_t x, uint32_t r3, uint32_t scratch)
+{
+    if ((uint32_t)((int32_t)(x << 4) >> 4) == x)
+        return x << 3;
+    ST32(scratch, r3);
+    return (uint32_t)((int32_t)x >> 31) ^ 0x3FFFFFFFu;
+}
+#endif
+
+/* The cubic drive. Its state, by the offset of each word: 0 the drive, 16 the limit, 48, 60, 64 the coefficients of three one-pole
+ * high-passes (Q16, used as the upper word of a product with them shifted up 16), 72 the gain of the second one's output, 96,
+ * 100, 104 their states. A sample (times 8) through the first high-pass, held within the limit either way, times the drive,
+ * bent into x (3/2 - x^2 / 2) (Q30), over 4; that plus the second high-pass of it times the gain, through the third high-pass,
+ * is what goes out. The pedal's loop does four samples a turn and enters it part way; a count of 0 never ends it. */
+#ifdef HR_NATIVE_cubic_drive_cubic_drive
+static void cubic_drive(struct hr_cpu *c)
+{
+    const uint32_t state = c->r[2], scratch = c->sp - 60u;
+    uint32_t at = c->r[0], count = c->r[1], next, x8, drive, limit, a1, a2, a3, gain, low1, low2, low3, r0 = 0, r1 = 0, r3 = c->r[3];
+    kept_for_caller(c);
+    ST32(c->sp - 56u, state);                           /* where the pedal's function keeps it */
+    next = LD32(at);
+    drive = LD32(state);
+    limit = LD32(state + 16u);
+    a1 = LD32(state + 48u) << 16;
+    a2 = LD32(state + 60u) << 16;
+    a3 = LD32(state + 64u) << 16;
+    gain = LD32(state + 72u);
+    low1 = LD32(state + 96u);
+    low2 = LD32(state + 100u);
+    low3 = LD32(state + 104u);
+    x8 = eight_times(next, r3, scratch);
+    do {
+        const uint32_t d = x8 - low1, step1 = times(d, a1, 32);
+        uint32_t v, s, e, step2, f;
+        next = LD32(at + 4u);
+        low1 += step1;
+        v = times(SMAX(SMIN(d - step1, limit), 0u - limit), drive, 16);
+        s = (uint32_t)((int32_t)times(v, 0x60000000u - halved(times(v, v, 30)), 30) >> 2);
+        e = s - low2;
+        step2 = times(e, a2, 32);
+        low2 += step2;
+        s += times(e - step2, gain, 16);
+        f = s - low3;
+        r0 = (uint32_t)((int64_t)(int32_t)f * (int32_t)a3);
+        r1 = times(f, a3, 32);
+        x8 = eight_times(next, f, scratch);
+        low3 += r1;
+        r3 = f - r1;
+        ST32(at, r3);
+        at += 4u;
+    } while (--count);
+    ST32(state + 96u, low1);
+    ST32(state + 100u, low2);
+    ST32(state + 104u, low3);
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[3] = r3;
+}
+#define HR_FAST_CUBIC_DRIVE(x) x(cubic_drive_cubic_drive, cubic_drive)
+#else
+#define HR_FAST_CUBIC_DRIVE(x)
+#endif
+
+/* The tilt drive. Its state: 0 the drive, 4 the limit, 8 the output's gain, 12 a one-pole low-pass's coefficient, 16 its state, 20
+ * and 28 two more one-pole low-passes' coefficients, 32 the tilt T, 40 and 44 those two low-passes' states (all Q16). A sample
+ * (times 8) less the first low-pass of it, held within the limit, times the drive, is V; the second low-pass of V times (1 - T),
+ * plus (V less the third low-pass of it) over 2 times 2T, over 2^16, times the gain, over 2^19, held within 31 bits, goes out.
+ * The pedal does a first sample alone when the count is odd, then two a turn. */
+#ifdef HR_NATIVE_tilt_drive_tilt_drive
+static void tilt_drive(struct hr_cpu *c)
+{
+    const uint32_t state = c->r[2], local = c->sp - 64u, scratch = c->sp - 68u, count = c->r[1];
+    uint32_t at = c->r[0], next, drive, limit, gain, a1, low1, a2, a3, tilt, low2, low3, k, r0 = 0x10000u, r1 = count & 1u, r3;
+    kept_for_caller(c);
+    ST32(local, state);                                 /* where the pedal's function keeps these */
+    next = LD32(at);
+    drive = LD32(state);
+    limit = LD32(state + 4u);
+    r3 = gain = LD32(state + 8u);
+    low1 = LD32(state + 16u);
+    a2 = LD32(state + 20u);
+    a3 = LD32(state + 28u);
+    tilt = LD32(state + 32u);
+    low2 = LD32(state + 40u);
+    low3 = LD32(state + 44u);
+    ST32(local + 4u, gain);
+    a1 = LD32(state + 12u);
+    ST32(local + 8u, a1);
+    for (k = 0; k < count; ++k) {
+        const uint32_t x8 = eight_times(next, r3, scratch);
+        uint32_t v, w, mixed;
+        uint64_t sum;
+        low1 += times(x8 - low1, a1, 16);
+        v = times(SMAX(SMIN(x8 - low1, limit), 0u - limit), drive, 16);
+        low2 += times(v - low2, a2, 16);
+        low3 += times(v - low3, a3, 16);
+        w = halved(v) - halved(low3);
+        sum = (uint64_t)((int64_t)(int32_t)low2 * (int32_t)(0x10000u - tilt)) + (uint64_t)((int64_t)(int32_t)w * (int32_t)(tilt << 1));
+        mixed = (uint32_t)((int64_t)sum >> 16);
+        next = LD32(at + 4u);
+        r3 = held((uint64_t)((int64_t)(int32_t)mixed * (int32_t)gain), 19, &r0, &r1) ? r0 : (uint32_t)((int32_t)r0 >> 31);
+        ST32(at, r0);
+        at += 4u;
+    }
+    ST32(state + 16u, low1);
+    ST32(state + 40u, low2);
+    ST32(state + 44u, low3);
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[3] = r3;
+}
+#define HR_FAST_TILT_DRIVE(x) x(tilt_drive_tilt_drive, tilt_drive)
+#else
+#define HR_FAST_TILT_DRIVE(x)
+#endif
+
+/* --- scaled_clip_scaled_clip: a soft clipper without the aliasing of a sharp one (r0 the block, r1 its count, r2 the state) ---
+ *
+ * The curve, by parts: from 0 to 1 (2^24) a cubic, A x + B x^3 in the state's words 0 and 4; from -1 to 0 the same of -x scaled
+ * first by the state's word 16 (Q30), negated; above 1 and below -1 a level, the state's words 20 and 24. A sample is taken to
+ * 2^30 within a part (its size times 64, times the part's scale over 2^30). What goes out is not the curve at the sample but its
+ * mean between the last sample and this one:
+ *   both in the same part: for the cubic, A (p/4 + q/4) + B (p^2 + p q + q^2) over 2^27, p and q the two taken to 2^30 (of the
+ *     square terms only the upper words, added); beyond 1 the same with p = q = 2^30;
+ *   in different parts, at least 2^17 apart: each part's share, the length of the way that lies in it times 2^48 over the way's
+ *     length (over 2^18), times the part's level or mean (over 2^30);
+ *   in different parts but closer: the curve at their middle.
+ * The last sample is kept in the state's word 28. A count of 0 never ends the pedal's loop. */
+#ifdef HR_NATIVE_scaled_clip_scaled_clip
+static uint32_t part_of(uint32_t x)                     /* 1 above 1, 0 from 0, -1 from -1, -2 below -1 */
+{
+    return (uint32_t)((int32_t)SMAX(SMIN(x, 0x1000000u), 0xFE000000u) >> 24);
+}
+
+static uint32_t scale_of(uint32_t part, uint32_t negative)
+{
+    return ((negative - 0x40000000u) & (uint32_t)((int32_t)part >> 31)) + 0x40000000u;
+}
+
+static uint32_t taken(uint32_t x, uint32_t scale)       /* within [-1, 1], to 2^30 */
+{
+    return times(ABS(SMAX(SMIN(x, 0x1000000u), 0xFF000000u)) << 6, scale, 30);
+}
+
+static uint32_t cubic_mean(uint32_t p, uint32_t q, uint32_t a, uint32_t b)
+{
+    const uint64_t squares = (uint64_t)((int64_t)(int32_t)p * (int32_t)p) + (uint64_t)((int64_t)(int32_t)q * (int32_t)q);
+    const uint32_t cross = times(p, q, 32) + (uint32_t)(squares >> 32);
+    const uint32_t quarters = (uint32_t)((int32_t)p >> 2) + (uint32_t)((int32_t)q >> 2);
+    return (uint32_t)((int64_t)((uint64_t)((int64_t)(int32_t)a * (int32_t)quarters) + (uint64_t)((int64_t)(int32_t)b * (int32_t)cross)) >> 27);
+}
+
+static void scaled_clip(struct hr_cpu *c)
+{
+    const uint32_t state = c->r[2], local = c->sp - 68u;
+    uint32_t at = c->r[0], count = c->r[1], a, b, negative, last, part, p, x, r0, r1;
+    kept_for_caller(c);
+    ST32(local, state);                                 /* where the pedal's function keeps it */
+    a = LD32(state);
+    b = LD32(state + 4u);
+    last = LD32(state + 28u);
+    part = part_of(last);
+    negative = LD32(state + 16u);
+    p = taken(last, scale_of(part, negative));
+    x = LD32(at);
+    for (;;) {
+        if (part_of(x) == part) {
+            const uint32_t q = taken(x, scale_of(part, negative));
+            r1 = (uint32_t)((int32_t)part >> 31);
+            r0 = (cubic_mean(p, q, a, b) ^ r1) - r1;
+            p = q;
+        } else {
+            const uint32_t low = SMIN(last, x), high = SMAX(last, x), length = high - low;
+            uint32_t out = 0, way;
+            if (length <= 0x20000u) {
+                const uint32_t middle = (uint32_t)((int32_t)(last + x) >> 1), sign = (uint32_t)((int32_t)middle >> 31);
+                const uint32_t v = taken(middle, ((negative - 0x40000000u) & sign) + 0x40000000u);
+                out = (cubic_mean(v, v, a, b) ^ sign) - sign;
+            } else {
+                const uint32_t inverse = (uint32_t)(((uint64_t)0x10000u << 32) / length);
+                uint32_t lo, hi;
+                if ((way = SMAX(high, 0x1000000u) - SMAX(low, 0x1000000u)))
+                    out = times(times(way, inverse, 18), LD32(state + 20u), 30);
+                if ((way = SMIN(high, 0xFF000000u) - SMIN(low, 0xFF000000u)))
+                    out -= times(times(way, inverse, 18), LD32(state + 24u), 30);
+                lo = SMIN(SMAX(low, 0xFF000000u), 0u);
+                hi = SMIN(SMAX(high, 0xFF000000u), 0u);
+                if ((way = hi - lo)) {
+                    const uint32_t share = times(way, inverse, 18);
+                    ST32(local + 12u, share);           /* where the pedal's function keeps it a moment */
+                    out -= times(share, cubic_mean(taken(lo, negative), taken(hi, negative), a, b), 30);
+                }
+                lo = SMAX(SMIN(low, 0x1000000u), 0u);
+                hi = SMAX(SMIN(high, 0x1000000u), 0u);
+                if ((way = hi - lo)) {
+                    const uint32_t share = times(way, inverse, 18);
+                    ST32(local + 12u, share);
+                    out += times(share, cubic_mean(lo << 6, hi << 6, a, b), 30);
+                }
+            }
+            ST32(at, out);
+            part = part_of(x);
+            r1 = (uint32_t)((int32_t)part >> 31);
+            r0 = ABS(SMAX(SMIN(x, 0x1000000u), 0xFF000000u)) << 6;
+            p = taken(x, scale_of(part, negative));
+            last = x;
+            at += 4u;
+            if (!--count)
+                break;
+            x = LD32(at);
+            continue;
+        }
+        last = x;
+        ST32(at, r0);
+        at += 4u;
+        if (!--count)
+            break;
+        x = LD32(at);
+    }
+    ST32(state + 28u, last);
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[3] = last;
+}
+#define HR_FAST_SCALED_CLIP(x) x(scaled_clip_scaled_clip, scaled_clip)
+#else
+#define HR_FAST_SCALED_CLIP(x)
+#endif
+
 #define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x) HR_FAST_SECTIONS(x) HR_FAST_ONE_POLE(x) \
     HR_FAST_READ_RATE(x) HR_FAST_PEAK(x) HR_FAST_SHIFT(x) HR_FAST_GAIN_SHIFT(x) HR_FAST_CONVERT(x) HR_FAST_STAGE_COPY(x) \
     HR_FAST_GAIN_RAMP(x) HR_FAST_GAIN_SCALE(x) HR_FAST_GAIN_CLIP(x) HR_FAST_REMOVAL_PEAK(x) HR_FAST_TAP(x) HR_FAST_DOWN4(x) HR_FAST_UP4(x) \
     HR_FAST_DOWN5(x) HR_FAST_UP5(x) HR_FAST_REMOVAL(x) HR_FAST_GAIN(x) HR_FAST_RING_WRITE(x) \
     HR_FAST_SHIFT_LEFT(x) HR_FAST_STAGE_MIX(x) HR_FAST_BIQUAD(x) HR_FAST_HIGH_PASS(x) HR_FAST_DYNAMICS(x) \
-    HR_FAST_HIGH_PASS_SWITCH(x) HR_FAST_RESAMPLING_DOWN(x) HR_FAST_RESAMPLING_UP(x)
+    HR_FAST_HIGH_PASS_SWITCH(x) HR_FAST_RESAMPLING_DOWN(x) HR_FAST_RESAMPLING_UP(x) HR_FAST_UPSAMPLE(x) \
+    HR_FAST_DELAY_LINE(x) HR_FAST_CUBIC_DRIVE(x) HR_FAST_TILT_DRIVE(x) HR_FAST_SCALED_CLIP(x)
 
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \
