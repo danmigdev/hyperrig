@@ -199,7 +199,7 @@ The pedal's program (`hrpedal.c` with the translated C, which is not in Git) has
 application: `tools/lift_check_sound.py` and `tools/lift_check_console.py` compare the translated C with a simulator of the
 pedal's processor, step for step; `tools/lift_check_tone.py` asks what those cannot: whether sound passes. It puts a tone
 through `hr_pedal` in the pass-through mode, in the playing mode and started as a pedal that is switched on, and wants it out
-again, with the amp, a few milliseconds later; the same run does the capture's layers both ways (`hrfast.c`).
+again, with the amp, a few milliseconds later; the same run does the hand-written functions of the capture both ways (`hrfast.c`).
 
 All of that is a run on a PC with x86-64 Linux: not a test on a Raspberry Pi, and not an audio test.
 

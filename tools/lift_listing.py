@@ -487,7 +487,9 @@ def main(argv=None):
     wanted = sorted(set(done) | set(refused) | missing | set(stubs) | hooks)
     names = {a: program.c_name_of(a) for a in wanted}
     args.out.mkdir(parents=True, exist_ok=True)
-    declarations = '\n'.join([f'void {names[a]}(struct hr_cpu *c);' for a in wanted] + [f'void {names[a]}_translated(struct hr_cpu *c);' for a in sorted(natives & set(done))])
+    # for each function of the running program's own form: its translation's name, and a word that says the build has it
+    declarations = '\n'.join([f'void {names[a]}(struct hr_cpu *c);' for a in wanted]
+                             + [f'void {names[a]}_translated(struct hr_cpu *c);\n#define HR_NATIVE_{names[a][2:]} 1' for a in sorted(natives & set(done))])
     (args.out / 'lifted.h').write_bytes(HEADER.format(source=args.elf.as_posix(), declarations=declarations).encode('utf-8'))
     body = ['/* Written by tools/lift_listing.py: do not edit. */', '#include "hr_lift.h"', '#include "lifted.h"', '']
     if args.trace:

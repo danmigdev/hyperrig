@@ -15,7 +15,7 @@ translated C with the application's own code step for step, and both lack what o
 last stage of the capture's network left to the chip's accelerator, both gave the same constant and no sound, and agreed.
 What agrees with the simulator is the same code; whether sound passes is another question, and this asks it.
 
-The same build with FAST_CHECK does the capture's layers both ways (platform/rpi/core/hrfast.c) and says so.
+The same build with FAST_CHECK does the hand-written functions of the capture both ways (platform/rpi/core/hrfast.c) and says so.
 
 Runs on a PC: not a test on a pedal or a Raspberry Pi, and no audio test: nothing is listened to. The exit code is 1 when a
 tone does not pass."""
@@ -96,7 +96,7 @@ def main(argv=None):
         print(f'{name}: {where}; its largest value {top} of {LEVEL} that went in; before it at most {before}, a tenth of a second behind it within {behind}'
               + ('' if passes else '  <-- NOT as it has to be'))
         for line in said.splitlines():
-            if line.startswith("the capture's layers"):
+            if line.startswith("this machine's own functions"):
                 print('  ' + line)
     print('a tone passes in every start' if not bad else f'{bad} of {len(STARTS)} starts do not pass a tone as they have to')
     return 1 if bad else 0

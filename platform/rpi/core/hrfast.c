@@ -1,8 +1,9 @@
-/* The layers of the capture's engine as C of this machine's own.
+/* The capture's engine as C of this machine's own.
  *
  * Nine tenths of a block's time are in four functions of the application: a layer of the capture's network with six or with
- * fifteen taps, each in two forms. The translator leaves those four to this file (tools/lift_listing.py --native; the names are
- * in tools/lift_base_pedal.py) and writes its own translation of each beside them as NAME_translated. What is here does what
+ * fifteen taps, each in two forms. Beside them the network's head (capture_live_head3) and, in a HyperRig build, its copy of
+ * words (hr_capture_copy_words) are done here too. The translator leaves these functions to this file (tools/lift_listing.py
+ * --native; the names are in tools/lift_base_pedal.py) and writes its own translation of each beside them as NAME_translated. What is here does what
  * those do, to the bit: the same numbers into the same places of the pedal's memory, the same registers left for the caller.
  * It is written as what the layer is, so that a compiler can do it well:
  *
@@ -14,8 +15,8 @@
  *     and written into the ring that the next layer reads its taps from
  *
  * The arithmetic is whole numbers throughout, 64 bits wide where the pedal's is, so the order of the additions is free. The
- * three sums are where the time is: on a machine with NEON a sample's values are put side by side and four of them are taken
- * at a time with their twelve weights (sums(), below); -DHR_FAST_PLAIN leaves that out.
+ * three sums are where the time is: on a machine with NEON a tap's three values are taken at once, with their weights widened
+ * once a call (sums(), below); -DHR_FAST_PLAIN leaves that out. The head and the copy are said where they stand.
  *
  * Where the numbers stand in the layer's record (the pedal's address in r0) is said below, as the pedal's code reads them.
  *
@@ -23,6 +24,7 @@
  * by this file. Any byte of the pedal's RAM or any register that differs stops the pedal with the function's name
  * (hr_fault). That is how this file is checked: make ... FAST_CHECK=20000, then a run over some sound. HyperRig code. */
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "hr_lift.h"
@@ -56,20 +58,20 @@ enum {
     RING_AT = 188, CONDITION_AT = 192                   /* where the function is: kept in the record as it goes */
 };
 
-/* The three sums of a sample with NEON: `count` values side by side, each times its three weights, which stand value by value.
- * Four values are taken at a time: behind the last value stand zeros up to the next four, whose weights are read and count
- * for nothing. */
+/* The three sums of a sample with NEON, straight from the taps: a tap's three values and the word behind them are loaded as
+ * four, and the fourth counts for nothing (its weight is 0; the word is in the pedal's memory, whatever it holds). The
+ * weights are widened to 32 bits once a call (wide: for each tap, for each sum, the weights of its three values and a 0).
+ * The conditioning value is added by the caller. */
 #if defined(__aarch64__) && !defined(HR_FAST_PLAIN)
 #define HR_FAST_VECTORS
 #include <arm_neon.h>
-static inline void sums(const half *w, const int32_t *x, int count, uint64_t sum[3])
+static inline void sums(const int32_t (*wide)[3][4], const word *const *tap, int taps, uint32_t sample, uint64_t sum[3])
 {
     int64x2_t low0 = vdupq_n_s64(0), low1 = low0, low2 = low0, high0 = low0, high1 = low0, high2 = low0;
-    int i;
-    for (i = 0; i < count; i += 4, w += 12) {
-        const int16x4x3_t weights = vld3_s16((const int16_t *)w);     /* for four values: their weights for the first sum, the second, the third */
-        const int32x4_t v = vld1q_s32(x + i);
-        const int32x4_t w0 = vmovl_s16(weights.val[0]), w1 = vmovl_s16(weights.val[1]), w2 = vmovl_s16(weights.val[2]);
+    int k;
+    for (k = 0; k < taps; ++k) {
+        const int32x4_t v = vld1q_s32((const int32_t *)(tap[k] + sample));
+        const int32x4_t w0 = vld1q_s32(wide[k][0]), w1 = vld1q_s32(wide[k][1]), w2 = vld1q_s32(wide[k][2]);
         low0 = vmlal_s32(low0, vget_low_s32(w0), vget_low_s32(v));
         high0 = vmlal_high_s32(high0, w0, v);
         low1 = vmlal_s32(low1, vget_low_s32(w1), vget_low_s32(v));
@@ -102,7 +104,8 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
     uint32_t at = AT(RING_START), done = 0, last_sign = 0, sp = c->sp - 52u;
     int32_t y[3] = { 0, 0, 0 };
 #ifdef HR_FAST_VECTORS
-    int32_t x[48] = { 0 };                              /* a sample's values side by side: the taps', then the conditioning one */
+    int32_t wide[15][3][4];                             /* the taps' weights, widened (sums(), above) */
+    int64_t condition_weight[3];
 #endif
     int k;
     for (k = 0; k < 12; ++k)                            /* the registers the pedal's function keeps for its caller, on the pedal's stack as there */
@@ -110,6 +113,18 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
     ST32(sp + 48u, c->rets);
     for (k = 0; k < taps; ++k)
         tap[k] = (const word *)(m + AT(TAP + 4 * k));
+#ifdef HR_FAST_VECTORS
+    for (k = 0; k < taps; ++k) {                        /* value 3k + i of a sample has weight [3 (3k + i) + j] for sum j */
+        int i, j;
+        for (j = 0; j < 3; ++j) {
+            for (i = 0; i < 3; ++i)
+                wide[k][j][i] = weights[3 * (3 * k + i) + j];
+            wide[k][j][3] = 0;
+        }
+    }
+    for (k = 0; k < 3; ++k)
+        condition_weight[k] = weights[9 * taps + k];
+#endif
     do {
         const uint32_t sample = done / 4u;              /* words into each tap */
         uint64_t sum[3] = { round, round, round };
@@ -117,10 +132,12 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
         const word *input;
         int j;
 #ifdef HR_FAST_VECTORS
-        for (k = 0; k < taps; ++k)
-            memcpy(x + 3 * k, tap[k] + sample, 12);
-        x[3 * taps] = (int32_t)SAR((uint32_t)*condition++, condition_scale);
-        sums(weights, x, 3 * taps + 1, sum);
+        {
+            const int64_t v = (int32_t)SAR((uint32_t)*condition++, condition_scale);
+            sums((const int32_t (*)[3][4])wide, tap, taps, sample, sum);
+            for (j = 0; j < 3; ++j)
+                sum[j] += (uint64_t)(condition_weight[j] * v);
+        }
 #else
         {                                               /* without vectors: straight from the taps, each value times its three weights */
             const half *w = weights;
@@ -181,27 +198,141 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
 #undef AT
 }
 
+static void layer6(struct hr_cpu *c) { layer(c, 6, 0); }
+static void layer6_shift(struct hr_cpu *c) { layer(c, 6, 1); }
+static void layer15(struct hr_cpu *c) { layer(c, 15, 0); }
+static void layer15_shift(struct hr_cpu *c) { layer(c, 15, 1); }
+
+/* The registers r4 to r15 and the return that a function of the pedal keeps for its caller, where it puts them: on the
+ * pedal's stack, below what the caller has there (the place is written as on the pedal, and read by nobody). */
+static void kept_for_caller(const struct hr_cpu *c)
+{
+    const uint32_t sp = c->sp - 52u;
+    int k;
+    for (k = 0; k < 12; ++k)
+        ST32(sp + 4u * (uint32_t)k, c->r[4 + k]);
+    ST32(sp + 48u, c->rets);
+}
+
+static int32_t within_32_bits(uint64_t v)                /* what does not fit is the largest or the smallest that does */
+{
+    const int64_t s = (int64_t)v;
+    return s > INT32_MAX ? INT32_MAX : s < INT32_MIN ? INT32_MIN : (int32_t)s;
+}
+
+/* --- the head of the capture's network: capture_live_head3 (in a build whose translation has it) ---
+ *
+ * For each sample: the three values that come in are put into the head's ring (and a second time a ring's length further
+ * on, while the place is below MIRROR_BELOW: a window that crosses the ring's end can then be read in one piece); the window
+ * of TAPS words that ends BACK bytes behind the sample is summed, each word times its 16-bit weight, beginning with ROUND,
+ * in 64 bits; the sum gets 1 more unless it is negative, is shifted right by SHIFT and kept within 32 bits; the 64-bit
+ * BIAS is added and that is kept within 32 bits again; the result is the sample's output. */
+#ifdef HR_NATIVE_capture_live_head3
+enum {
+    H_IN = 0, H_RING = 4, H_AT = 8, H_SIZE = 12, H_MIRROR_BELOW = 16, H_BACK = 20, H_WEIGHTS = 24, H_OUT = 28,
+    H_COUNT = 32, H_TAPS = 36, H_ROUND = 40, H_SHIFT = 44, H_BIAS = 48     /* in bytes into the head's record; BIAS: low word, high word */
+};
+
+static void head3(struct hr_cpu *c)
+{
+    uint8_t *const m = hr_memory;
+    const uint32_t record = c->r[0];
+#define AT(offset) LD32(record + (uint32_t)(offset))
+    const uint32_t ring = AT(H_RING), size = AT(H_SIZE), mirror_below = AT(H_MIRROR_BELOW), back = AT(H_BACK), taps = AT(H_TAPS);
+    const uint32_t round = AT(H_ROUND), shift = AT(H_SHIFT);
+    const uint64_t bias = LD64(record + H_BIAS);
+    const half *const weights = (const half *)(m + AT(H_WEIGHTS));
+    uint32_t in = AT(H_IN), out = AT(H_OUT), at = AT(H_AT), count = AT(H_COUNT);
+    uint32_t value = 0, high = 0, low = 0;
+    kept_for_caller(c);
+    do {
+        const uint32_t place = ring + at, again = (int32_t)at < (int32_t)mirror_below ? place + size : place;
+        int32_t from = (int32_t)(at - back);
+        const word *window;
+        uint64_t sum = round, both;
+        uint32_t k;
+        memcpy(m + place, m + in, 12);
+        memcpy(m + again, m + in, 12);
+        in += 12u;
+        if (from < 0)
+            from += (int32_t)size;
+        window = (const word *)(m + ring + (uint32_t)from);
+        for (k = 0; k < taps; ++k)
+            sum += (uint64_t)((int64_t)weights[k] * window[k]);
+        sum += (int64_t)sum < 0 ? 0u : 1u;
+        value = (uint32_t)within_32_bits(SAR64(sum, shift));
+        both = (uint64_t)(int64_t)(int32_t)value + bias;
+        low = (uint32_t)both;
+        high = (uint32_t)(both >> 32);
+        value = (uint32_t)within_32_bits(both);
+        ST32(out, value);
+        out += 4u;
+        at += 12u;
+        if (at == size)
+            at = 0;
+    } while (--count);
+    ST32(record + H_AT, at);
+    c->r[0] = value;                                    /* as the pedal's function leaves them */
+    c->r[1] = high;
+    c->r[2] = low;
+    c->r[3] = ring;
+#undef AT
+}
+#define HR_FAST_HEAD(x) x(capture_live_head3, head3)
+#else
+#define HR_FAST_HEAD(x)
+#endif
+
+/* --- a copy of words: hr_capture_copy_words, HyperRig's own (in a build that has it) ---
+ * r2 words from r1 to r0, one after the other from the first: where the two overlap with the target behind the source, what
+ * was copied is copied again, as on the pedal. Left: r0 and r1 behind the words, r2 0, r3 the last word. */
+#ifdef HR_NATIVE_hr_capture_copy_words
+static void copy_words(struct hr_cpu *c)
+{
+    const uint32_t to = c->r[0], from = c->r[1], count = c->r[2], bytes = 4u * count;
+    if (!count)
+        return;
+    if (to <= from || to >= from + bytes)
+        memmove(hr_memory + to, hr_memory + from, bytes);
+    else {
+        uint32_t k;
+        for (k = 0; k < bytes; k += 4)
+            ST32(to + k, LD32(from + k));
+    }
+    c->r[0] = to + bytes;
+    c->r[1] = from + bytes;
+    c->r[2] = 0;
+    c->r[3] = LD32(to + bytes - 4u);
+}
+#define HR_FAST_COPY(x) x(hr_capture_copy_words, copy_words)
+#else
+#define HR_FAST_COPY(x)
+#endif
+
+/* Each function of the application that this file does, and what does it here. */
+#define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \
+    x(capture_live_layer15_shift, layer15_shift) HR_FAST_HEAD(x) HR_FAST_COPY(x)
+
 #ifndef HR_FAST_CHECK
-void f_capture_live_layer6(struct hr_cpu *c) { layer(c, 6, 0); }
-void f_capture_live_layer6_shift(struct hr_cpu *c) { layer(c, 6, 1); }
-void f_capture_live_layer15(struct hr_cpu *c) { layer(c, 15, 0); }
-void f_capture_live_layer15_shift(struct hr_cpu *c) { layer(c, 15, 1); }
+#define PLAIN(name, mine) void f_##name(struct hr_cpu *c) { mine(c); }
+HR_FAST_LIST(PLAIN)
 #else
 /* The check: the translation and this file on the same memory, and everything they leave compared. The pedal's RAM is what a
  * function can write; the flags are left out (no caller reads them behind a call). */
 enum { RAM = 0x01C00000u, RAM_END = 0x02000000u };
 
-static void twice(struct hr_cpu *c, void (*translated)(struct hr_cpu *), int taps, int second_form, const char *name, unsigned long *calls)
+static void twice(struct hr_cpu *c, void (*translated)(struct hr_cpu *), void (*mine)(struct hr_cpu *), const char *name, unsigned long *calls)
 {
     static uint8_t *before, *theirs;
+    static char why[160];
     struct hr_cpu was = *c, they;
     if (*calls >= (unsigned long)HR_FAST_CHECK) {
-        layer(c, taps, second_form);
+        mine(c);
         return;
     }
     ++*calls;
     if (!before && (!(before = malloc(RAM_END - RAM)) || !(theirs = malloc(RAM_END - RAM)))) {
-        hr_fault(c, "no room for the check of the capture's layers");
+        hr_fault(c, "no room for the check of this machine's own functions");
         return;
     }
     memcpy(before, hr_memory + RAM, RAM_END - RAM);
@@ -210,20 +341,23 @@ static void twice(struct hr_cpu *c, void (*translated)(struct hr_cpu *), int tap
     memcpy(theirs, hr_memory + RAM, RAM_END - RAM);
     memcpy(hr_memory + RAM, before, RAM_END - RAM);
     *c = was;
-    layer(c, taps, second_form);
-    if (memcmp(theirs, hr_memory + RAM, RAM_END - RAM) || memcmp(they.r, c->r, sizeof they.r) || they.sp != c->sp)
-        hr_fault(c, name);
+    mine(c);
+    if (memcmp(theirs, hr_memory + RAM, RAM_END - RAM) || memcmp(they.r, c->r, sizeof they.r) || they.sp != c->sp) {
+        snprintf(why, sizeof why, "%s: this machine's own form differs from the translation", name);
+        hr_fault(c, why);
+    }
 }
 
-static unsigned long checked[4];
-void f_capture_live_layer6(struct hr_cpu *c) { twice(c, f_capture_live_layer6_translated, 6, 0, "capture_live_layer6: this machine's own form differs from the translation", &checked[0]); }
-void f_capture_live_layer6_shift(struct hr_cpu *c) { twice(c, f_capture_live_layer6_shift_translated, 6, 1, "capture_live_layer6_shift: this machine's own form differs from the translation", &checked[1]); }
-void f_capture_live_layer15(struct hr_cpu *c) { twice(c, f_capture_live_layer15_translated, 15, 0, "capture_live_layer15: this machine's own form differs from the translation", &checked[2]); }
-void f_capture_live_layer15_shift(struct hr_cpu *c) { twice(c, f_capture_live_layer15_shift_translated, 15, 1, "capture_live_layer15_shift: this machine's own form differs from the translation", &checked[3]); }
+#define CHECKED(name, mine) static unsigned long checked_##name; \
+    void f_##name(struct hr_cpu *c) { twice(c, f_##name##_translated, mine, #name, &checked_##name); }
+HR_FAST_LIST(CHECKED)
 
-/* How many calls of each were compared: for the tool that reports the check. */
-void hr_fast_checked(unsigned long counts[4])
+/* How many calls of each were compared, and their names: for the tool that reports the check. How many there are. */
+#define REPORTED(name, mine) if (n < room) { counts[n] = checked_##name; names[n] = #name; } ++n;
+unsigned hr_fast_checked(unsigned long *counts, const char **names, unsigned room)
 {
-    memcpy(counts, checked, sizeof checked);
+    unsigned n = 0;
+    HR_FAST_LIST(REPORTED)
+    return n;
 }
 #endif

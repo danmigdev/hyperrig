@@ -58,7 +58,7 @@ pedal: $(OUT)/hr_pedal
 $(OUT)/obj/pedal-lifted.o: $(PEDAL)/lifted.c | $(OUT)/obj
 	$(CC) -O2 -std=c11 -w -ffp-contract=off -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -c $< -o $@
 
-# core/hrfast.c: the capture's layers as C of this machine's own, in place of their translation. FAST_CHECK=N does the first N
+# core/hrfast.c: the capture's layers and head as C of this machine's own, in place of their translation. FAST_CHECK=N does the first N
 # calls of each both ways and compares (a build for checking: every such call copies the pedal's RAM three times).
 FAST_FLAGS := -O3 -std=c11 -Wall -Wextra -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u
 ifneq ($(FAST_CHECK),)

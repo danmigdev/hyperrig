@@ -103,12 +103,15 @@ int main(int argc, char **argv)
         }
     }
 #ifdef HR_FAST_CHECK
-    {                                                   /* a build that does the capture's layers both ways (core/hrfast.c) */
-        void hr_fast_checked(unsigned long counts[4]);
-        unsigned long n[4];
-        hr_fast_checked(n);
-        printf("the capture's layers, this machine's own against the translation: %lu, %lu, %lu and %lu calls compared (six taps, six in the second form, fifteen, "
-               "fifteen in the second form): %s\n", n[0], n[1], n[2], n[3], hr_pedal_fault() ? "NOT the same" : "the same in every byte of the pedal's RAM and every register");
+    {                                                   /* a build that does this machine's own functions both ways (core/hrfast.c) */
+        unsigned hr_fast_checked(unsigned long *counts, const char **names, unsigned room);
+        unsigned long n[16];
+        const char *name[16];
+        unsigned k, count = hr_fast_checked(n, name, 16);
+        printf("this machine's own functions against their translation, calls compared:");
+        for (k = 0; k < count && k < 16; ++k)
+            printf("%s %s %lu", k ? "," : "", name[k], n[k]);
+        printf(": %s\n", hr_pedal_fault() ? "NOT the same" : "the same in every byte of the pedal's RAM and every register");
     }
 #endif
     if (hr_pedal_fault())
