@@ -98,6 +98,11 @@ def pedal(build):
     panel = harness.Panel(app, manifest['application_layout'], where)
     panel.cpu.mem.write(where['L01c32db0'] + 52, struct.pack('<I', ALLOCATOR))
     panel.cpu.mem.write(where['L01c32db0'] + 48, struct.pack('<I', 400_000))     # the ticks of a block: there is room for any effect
+    # The last stage of the capture's network is the pedal chip's accelerator's when this word is not 0, and neither the
+    # simulator nor the translated C has that accelerator: both would give the same constant, and agree on it. With 0 the
+    # application does the stage itself (as platform/rpi/core/hrpedal.c has it too), and what is compared is sound.
+    if 'L01c1f7c8' in where:
+        panel.cpu.mem.write(where['L01c1f7c8'], struct.pack('<I', 0))
     return panel, where
 
 

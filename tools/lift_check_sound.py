@@ -397,11 +397,16 @@ def main(argv=None):
     left = [[v - (1 << 24) if v & 0x800000 else v for v in block[0::2]] for block in wanted]
     same_as_in = sum(1 for k, block in enumerate(left) if block == [max(-(1 << 23), min((1 << 23) - 1, v)) for v in sound[k * FRAMES:(k + 1) * FRAMES]])
     silent = sum(1 for block in left if not any(block))
+    # a block whose every frame is the same is no sound: a path that gives only those, for an input that moves, is mute
+    still = sum(1 for block in left[5:] if len(set(block)) == 1)
+    if args.mode == 2 and len(left) > 5 and still == len(left) - 5:
+        why.append(f'the output does not move: every block from the sixth on is one number ({left[-1][0]}), on both sides')
     what = f'effects {args.effects} in places {made}' if args.effects else 'no effect'
     if why:
-        print(f'mode {args.mode}, {what}: DIFFERS: ' + '; '.join(why))
+        print(f'mode {args.mode}, {what}: ' + ('DIFFERS: ' if dumps != wanted or faults or ram != want_ram else 'MUTE: ') + '; '.join(why))
         return 1
-    print(f'mode {args.mode}, {what}: {args.blocks} blocks, every frame the simulator\'s ({same_as_in} blocks came out as they went in, {silent} silent); '
+    print(f'mode {args.mode}, {what}: {args.blocks} blocks, every frame the simulator\'s ({same_as_in} blocks came out as they went in, {silent} silent, '
+          f'{still} of those from the sixth on one number, the largest value out {max((abs(v) for block in left for v in block), default=0)}); '
           f'the RAM the same at the end ({len(want_ram)} words changed); {round(sum(steps) / len(steps))} instructions a block in the simulator; '
           f'blocks written {word(state + 380)}, read {word(state + 384)}')
     return 0
