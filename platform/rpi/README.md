@@ -52,12 +52,29 @@ which is not part of this project's work.
   reverbs' three all-pass filters in a row (`diffusion_kernels_all_pass_cascade`), the same to the bit. In the standard application a layer writes each
   output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
   from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
-- `core/hrtune.c`: a tuner of the Pi's own. On the pedal the tuner's work is part of the application's main task, whose
-  loop does not run here (only its start), so the application's own `TUNE` hears nothing. `hrpedal.c` keeps the input in
-  `hrtune.c`'s rings, and while the application's tuner is open (`HR_PEDAL_TUNER_OPEN`) answers `TUNE` itself, in the pedal's
-  words, with the application's reference of A (`HR_PEDAL_TUNER_REF`): YIN's period at 12 kHz, found again at 48 kHz to a
-  fraction of a sample. Its notes are within a cent on tones of the six open strings (`tests/test_rpi_tune.py`); its counts
-  (`n`, `ons`) are its own. The application still mutes the output while its tuner is open, as on a pedal.
+- **The application's main task** runs in `hrpedal.c` as a third task, where the translation has it (`HR_PEDAL_MAIN`):
+  from the switch-on it does the pedal's own start (the kept settings, the processor's speed it decides on, its decision of
+  when to start the sound, the preset it was left with, the playing mode), then its loop, a turn every 10 ms or more: the
+  control scan with HyperRig's turn, the tuner, the measures, the settings and the flash kept, the pending changes of a
+  block, what the pedal tells by itself. It rests at the system's delay; the blocks count its ticks. What it reaches of a
+  pedal's hardware reads as on a pedal nobody touches: the switches' pins released (their bits set, as the pull-ups hold
+  them), the converter of the wheel and the battery reading nothing, no USB and no Bluetooth (`lift_base_pedal.py`,
+  `NO_HARDWARE`). The processor's clock is not set: `hrpedal.c` keeps what the application keeps of setting it, and the
+  pedal's counter goes on at the rate the application chose (`MAIN_OWN`). The image's mode word is put back to 0 first:
+  the image is the checks' simulated pedal's, whose panel check has it at 1. Its turns are compared with the simulator by
+  `tools/lift_check_main.py` through `tools/hr_main_try.c` (below).
+- `core/hrtune.c`: a tuner of the Pi's own, for a translation without the main task, whose `TUNE` would hear nothing (the
+  tuner's work is in the main task's loop). `hrpedal.c` then keeps the input in `hrtune.c`'s rings, and while the
+  application's tuner is open (`HR_PEDAL_TUNER_OPEN`) answers `TUNE` itself, in the pedal's words, with the application's
+  reference of A (`HR_PEDAL_TUNER_REF`): YIN's period at 12 kHz, found again at 48 kHz to a fraction of a sample, and the
+  level as the pedal's tuner reckons it (tenths of a dB of the largest sample). Its notes are within a cent on tones of the
+  six open strings (`tests/test_rpi_tune.py`); its counts (`n`, `ons`) are its own. With the main task the pedal's own
+  tuner answers (1 kHz reads as B5 +24.0 cents there, its own estimate). The application mutes the output while its tuner
+  is open, as on a pedal.
+- `tools/hr_main_try.c` (`make ... main-try`): the main task turn by turn, with the pedal's memory, flash and registers
+  written just before and just after the turns asked for; `tools/lift_check_main.py BUILD FOLDER` runs each of those turns
+  again in the checks' simulator from the same state and compares memory, flash, registers and what was sent. A turn in
+  which the main task waits for the sound is not compared (the simulator has no sound there).
 - `tools/hr_fast_try.c` (`make ... fast-try`): `hrfast.c` against the translation on records it makes up, every call both
   ways, where runs over sound never go: counts that are no multiple of four, rings that wrap within a call, every kind of
   mirror mark, shift counts up to 255, values that do not fit, cascades whose filters write where they read, and data that a
@@ -86,11 +103,12 @@ which is not part of this project's work.
     and the player's own map) goes out at the same device's output, when it has one: the pedal's Bluetooth MIDI link, which
     `midi.c` tells beside its cable, is the Pi's MIDI output here (`hrpedal.c`, `lift_base_pedal.py`, `MIDI_LINK`). It
     gets the whole state when it opens.
-  - **The control's turn.** On a pedal the control scan runs HyperRig's own turn every 10 ms: the switches' ramps, the
-    input's low-pass and the tone's changes as they glide, MIDI, the end of a level, the cab's cuts as they glide, the
-    volume. The service runs the parts of it that need none of the pedal's hardware every 10 ms between two lines
-    (`hr_pedal_turn`; `lift_base_pedal.py`, `TURN`). Not run: the switches' pairs, USB audio, Bluetooth, the wheel and the
-    battery. The volume is then the MIDI volume's alone, as on a pedal whose wheel was never read.
+  - **The control's turn.** Every 10 ms between two lines the service gives the pedal's main task its turn
+    (`hr_pedal_turn`), as a pedal's system does: the control scan with HyperRig's own turn (the switches' ramps, the input's
+    low-pass and the tone's changes as they glide, MIDI, the end of a level, the cab's cuts as they glide, the volume), the
+    tuner and the rest of the loop. The volume is the MIDI volume's alone, as on a pedal whose wheel was never read. With a
+    translation of before the main task the service runs the parts of HyperRig's turn that need none of the pedal's
+    hardware instead (`lift_base_pedal.py`, `TURN`).
   - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [on|off] [card=hw:NAME]
     [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
     connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
@@ -281,9 +299,11 @@ each with its capture and a chain (one of four effects with a reverb and a delay
 - The pedal's clock goes on with the blocks, not inside one: the application's own count of what an effect costs stays 0.
 - USB: the Pi's side comes up (`setup.sh usb on`, the adapter is there after a start), but no computer was on the cable.
 - The Android app's way to a Pi.
-- Of the pedal's main task its start is run, and of its loop HyperRig's turn without the hardware (above). The rest of the
-  loop is the scan of the switches, which a Pi has none of. A preset that MIDI changes is seen by an editor when it next
-  asks, which it does several times a second.
+- What the pedal's main task sends by itself over its USB link (the reports an editor turns on) goes nowhere: the Pi has
+  no such link, and the editor asks for what it shows. A preset that MIDI changes is seen by an editor when it next asks,
+  which it does several times a second.
+- The application decides itself when its sound starts after a switch-on: with no USB link seen, about nine seconds of
+  its own time. The Pi lets that time go by in blocks of silence as fast as it can compute them (under a second).
 - `pitchpro` and `spectral` use `core/hrfft.c` in place of the chip's transform: close to it, not the same to the bit (the
   forward way checked against the cab block's own software form, 256 points; the larger sizes by the same rule). Tried off
   the pedal with a tone: `pitchpro` an octave up gives 2 kHz of 1 kHz, a fifth down 665 Hz; nobody has listened to them.

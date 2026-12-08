@@ -43,10 +43,13 @@ void hr_pedal_ways(unsigned long counts[HR_PEDAL_WAYS]);
  * 2 is the one it plays in, 1 passes the input through. 0, or -1 with hr_pedal_fault() saying why. Once. */
 int hr_pedal_start(const char *image, int mode);
 
-/* The same, as a pedal that is switched on: before the mode it plays in, what the application's main task does at its start
- * as far as it is the sound's and the kept things' (the default of the high-pass, the start of the sound's processing, the
- * load of the kept settings, HyperRig's own start, the preset the pedal starts with: tools/lift_check_console.py, START).
- * With hr_pedal_flash() before it, the pedal comes back with what it kept. Once, instead of hr_pedal_start. */
+/* The same, as a pedal that is switched on. Where the table has the application's main task (HR_PEDAL_MAIN), the main task
+ * runs: its start, as on a pedal, with blocks of silence going by for the time it counts, up to the mode it sets (the
+ * preset the pedal starts with, playing), and then its loop, a turn at each hr_pedal_turn. With a table of before that,
+ * what the main task does at its start as far as it is the sound's and the kept things' (the default of the high-pass, the
+ * start of the sound's processing, the load of the kept settings, HyperRig's own start, the preset the pedal starts with:
+ * tools/lift_check_console.py, START), then the playing mode. With hr_pedal_flash() before it, the pedal comes back with
+ * what it kept. Once, instead of hr_pedal_start. */
 int hr_pedal_switch_on(const char *image);
 
 /* One block: 128 samples in (whole numbers of 24 bits), 128 out for each of the two outputs. */
@@ -65,10 +68,17 @@ int hr_pedal_set(int place, const char *name, int value);
  * long or the translated code stopped. */
 int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to);
 
-/* A turn of the pedal's control, every 10 ms, between two lines: what of HyperRig's own turn needs none of the pedal's
- * hardware (MIDI in and out among it). What the application says meanwhile is given to hear. 0, or -1 when the translated
- * code stopped. */
+/* A turn of the pedal's control, every 10 ms, between two lines: with the main task, its next turn when its ticks have gone by
+ * (the control scan with HyperRig's turn, the tuner, the settings and the flash kept, what the pedal tells by itself); without
+ * it, what of HyperRig's own turn needs none of the pedal's hardware (MIDI in and out among it). What the application says
+ * meanwhile is given to hear. 0, or -1 when the translated code stopped. */
 int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to);
+
+/* Where the application's main task rests, when the build has it and hr_pedal_switch_on started it: its registers r0 to r15,
+ * sp, the carry, the flag of testset and the address it goes on at, as they stand at its call of the system's delay (r0 is
+ * the delay's answer). 1 when its next turn is due, 0 when it rests for more ticks, -1 when no main task rests. For the check
+ * that compares its turns with the simulator (tools/lift_check_main.py). */
+int hr_pedal_main_rest(uint32_t registers[20]);
 
 /* The way out for the MIDI that the pedal sends (raw MIDI bytes), or 0 for none. The whole state is sent after a new one. */
 void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to);

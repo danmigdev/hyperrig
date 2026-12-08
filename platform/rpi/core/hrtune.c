@@ -10,7 +10,9 @@
  * and 30 Hz is the period. That period is then looked for again at 48 kHz, near four times it, with the plain difference
  * over 2,048 samples, and placed between its neighbours by a parabola: a short period is found to a fraction of a sample.
  * Below -60 dB of full level, or when the dip is not clear, no note is heard. Not the pedal's own method: its results are
- * close, its counts (n, ons) its own. HyperRig code. */
+ * close, its counts (n, ons) its own. The level is reckoned as the pedal's tuner reckons it (main_task_main_task): the largest
+ * of the last samples as 16 bits, raised by 1.122 at a time until it is above full level, a tenth of a dB less each tenth:
+ * -130 for a sine at a quarter of full level. HyperRig code. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,8 +21,28 @@
 
 enum {
     RATE = 12000, COARSE = 2048, WINDOW = 1024, SHORTEST = RATE / 1500, LONGEST = RATE / 30,
-    FINE = 4096, FINE_WINDOW = 2048, NEAR = 6                       /* at 48 kHz: the ring, the window, how far from four times the period */
+    FINE = 4096, FINE_WINDOW = 2048, NEAR = 6,                      /* at 48 kHz: the ring, the window, how far from four times the period */
+    PEAK = 2800                                                     /* the samples whose largest is the level: 58 ms */
 };
+
+/* The level as the pedal's tuner gives it, in tenths of a dB: -1440 for nothing. */
+static int pedal_level(const struct hr_tune *t)
+{
+    uint32_t peak = 0;
+    uint64_t v;
+    int level = 0;
+    unsigned i;
+    for (i = 1; i <= PEAK; ++i) {
+        const uint32_t p = (uint32_t)(fabsf(t->fine[(t->fine_at + FINE - i) % FINE]) * 32768.0f);
+        if (p > peak)
+            peak = p;
+    }
+    if ((int32_t)(peak << 7) < 1)
+        return -1440;
+    for (v = (uint64_t)peak * 128u * 1000u; level >= -1439 && v <= 4194303999u; level -= 10)
+        v = v * 1122u / 1000u;
+    return level;
+}
 
 void hr_tune_feed(struct hr_tune *t, const int32_t *in, unsigned count)
 {
@@ -112,14 +134,14 @@ size_t hr_tune_line(struct hr_tune *t, double reference, char *out, size_t room)
     int level, k, written, coarse = 0;
     unsigned i;
     if (!t->coarse)
-        return (size_t)snprintf(out, room, "TUNE - n=%lu level=-120 ons=%lu\n", t->n, t->ons);
+        return (size_t)snprintf(out, room, "TUNE - n=%lu level=-1440 ons=%lu\n", t->n, t->ons);
     for (i = 0; i < need; ++i)                          /* the last samples, oldest first */
         x[i] = t->coarse[(t->coarse_at + COARSE - need + i) % COARSE];
     for (i = need - WINDOW; i < need; ++i)
         power += (double)x[i] * x[i];
     power /= WINDOW;
-    level = power > 1e-12 ? (int)floor(10.0 * log10(power) + 3.0103 + 0.5) : -120;  /* of a sine's: full level is 0 dB */
-    if (level >= -60)
+    level = pedal_level(t);
+    if (power > 1e-12 && 10.0 * log10(power) + 3.0103 >= -60.0)       /* as loud as a sine of -60 dB or more */
         coarse = coarse_period(x, &quality);
     if (coarse) {
         for (i = 0; i < FINE; ++i)

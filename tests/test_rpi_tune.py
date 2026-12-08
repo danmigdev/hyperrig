@@ -95,10 +95,18 @@ class Tuner(unittest.TestCase):
             with self.subTest(level=level):
                 self.assertRegex(self.tune(110.0, level=level), r'^TUNE - n=0 level=-?\d+ ons=0\n$')
 
-    def test_the_level_is_that_of_full_scale(self):
-        m = LINE.fullmatch(self.tune(220.0, level=0.5, octave=0))           # a sine and a fifth of its third, their sum at half of full level
-        expected = 20 * math.log10(0.5 / 1.2 * math.sqrt(1 + 0.2 ** 2))   # a sine's level of the same power: -7.4 dB
-        self.assertLessEqual(abs(int(m[7]) - expected), 1, m.group())
+    def test_the_level_is_reckoned_as_the_pedal_reckons_it(self):
+        # a sine and a fifth of its third, at half of full level: the largest of the last 2,800 samples as 16 bits, raised by
+        # 1.122 at a time until it is above full level, a tenth of a dB less each tenth (main_task_main_task's tuner)
+        m = LINE.fullmatch(self.tune(220.0, level=0.5, octave=0))
+        samples = [int(math.copysign(math.floor(abs(v) + 0.5), v)) for v in
+                   (8388607.0 * 0.5 * (math.sin(2 * math.pi * 220.0 * k / 48000.0) + 0.2 * math.sin(6 * math.pi * 220.0 * k / 48000.0)) / 1.2
+                    for k in range(14336 - 2800, 14336))]
+        v, expected = (max(abs(s) for s in samples) >> 8) * 128 * 1000, 0
+        while expected >= -1439 and v <= 4194303999:
+            v, expected = v * 1122 // 1000, expected - 10
+        self.assertEqual(int(m[7]), expected, m.group())
+        self.assertEqual(expected, -90, 'a peak of 0.363 of full level is 8.8 dB below it: nine steps')
 
 
 if __name__ == '__main__':

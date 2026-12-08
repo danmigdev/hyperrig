@@ -81,6 +81,13 @@ $(OUT)/obj/fast-try.o: core/hrfast.c $(PEDAL)/lifted.h | $(OUT)/obj
 $(OUT)/hr_fast_try: tools/hr_fast_try.c core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/fast-try.o
 	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_fast_try.c core/hrpedal.c core/hrfft.c core/hrtune.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/fast-try.o -lm
 
+# hr_main_try: the application's main task turn by turn, the pedal's memory written around the turns that are asked for, for
+# tools/lift_check_main.py (tools/hr_main_try.c). With PEDAL=FOLDER, like hr_pedal. Not part of `all`.
+main-try: $(OUT)/hr_main_try
+
+$(OUT)/hr_main_try: tools/hr_main_try.c core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_main_try.c core/hrpedal.c core/hrfft.c core/hrtune.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o -lm
+
 # hr_service: HyperRig on a Raspberry Pi as a program: the pedal's console on a TCP port for an editor, behind a key, and the
 # pedal's sound through a sound card when it is built with ALSA=1 (the ALSA library, libasound2-dev). With PEDAL=FOLDER, like hr_pedal.
 service: $(OUT)/hr_service
@@ -106,4 +113,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects loop pedal fast-try service
+.PHONY: all objects loop pedal fast-try main-try service

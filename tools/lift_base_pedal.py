@@ -76,6 +76,26 @@ CLOCK, SETTINGS = 0x10704, 'L01c1f180'
 # it there itself (hrfft.c). The cab block has the transforms in software as well, and takes that way where CAB_ACCELERATED,
 # a word it reads when it is made, is 0: the program puts 0 there.
 TRANSFORM, CAB_ACCELERATED = 'ir_processing_start', 'L01c1fa14'
+# The application's main task: its start, then a loop that, every ten milliseconds or more, scans the controls (HyperRig's turn
+# among them), listens for the tuner, keeps the settings and the flash, and tells the editor what changed; it rests at the
+# system's delay (DELAY, r0: how many ticks of ten milliseconds) at the end of each turn. The program that runs the C runs it as
+# a task of its own and lets it go on when its ticks have gone by: the word TICKS, which the pedal's timer counts up every ten
+# milliseconds, goes on with the blocks there. NOW is the application's reading of that word in milliseconds, which the checks
+# answer with a number of their own: the program reads the word.
+MAIN, DELAY, NOW, TICKS = 'main_task_main_task', 'L0203feb8', 'console_helpers_now_ms', 24
+# The main task's stack: the 16 KB under the stack where the program's calls and the console's lines begin, the 24 KB under
+# that its own, so that a line that runs while the main task rests leaves the main task's frames alone.
+MAIN_STACK = harness.sim.STACK_TOP - 0x4000
+# The three switches of the panel: each is a bit of a port's input word (at the port's address + 4), 0 while the switch is
+# pressed (control_scan_control_scan). SWITCHES has the bits' numbers at + 480 and the ports' addresses at + 3520. Off the pedal
+# nothing is at the pins: the program sets the bits, as a pedal's pull-ups do while nobody presses.
+SWITCHES = 'L02035810'
+# What the main task reaches that a Pi has no hardware for, answered 0 and not translated: whether Bluetooth is to be started
+# (never, here), and the start of its task with the task's own function (never called, then; the radio's code behind it).
+NO_HARDWARE = ('hyperrig_bluetooth_wished', 'hr_bt_create_init_task', 'boundary_hooks_ble_task')
+# What the program does in a form of its own when the main task runs: the change of the processor's clock, which programs the
+# chip's clock and waits for it, where a Pi has nothing to set (platform/rpi/core/hrpedal.c keeps what the application keeps).
+MAIN_OWN = ('cpu_clock_set_clock_rate',)
 # The capture's four layers. In the standard application each writes an output a second time, a ring's length further on,
 # while its place in the ring is below a mark (the word at 184 of the layer's record); in the application with Bluetooth
 # audio they do not. The program's own form of them (hrfast.c) does what the build does: it is told by the table, from what
@@ -108,10 +128,13 @@ def main(argv=None):
     starts = console.start_of(where)
     turn = [(name, ms) for name, ms in TURN if name in where]
     link = MIDI_LINK if all(name in where for name in MIDI_LINK) else ()
+    main_task = (MAIN,) if MAIN in where and SWITCHES in where else ()
+    absent = tuple(name for name in NO_HARDWARE if name in where) if main_task else ()
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
-    more = (MORE + (HEAD,) + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
-            + tuple(x for name in NATIVE + OWN + link for x in ('--native', name)))
-    if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM), by_hand=console.BY_HAND, flash=True):
+    more = (MORE + (HEAD,) + main_task + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
+            + tuple(x for name in NATIVE + OWN + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
+    hooks = (console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM) + ((DELAY, NOW) if main_task else ())
+    if sound.lift(elf, args.out, where, at, more=more, hooks=hooks, by_hand=console.BY_HAND + absent, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
     shutil.copy(ROOT / 'tools/lift/hr_lift.h', args.out / 'hr_lift.h')
@@ -165,6 +188,12 @@ def main(argv=None):
              *(["/* HyperRig's own part of a turn of the control scan that needs none of the pedal's hardware (lift_base_pedal.py, TURN) */",
                 '#define HR_PEDAL_TURN(call, ms) ' + ' '.join(f'call(f_{name}, {"ms" if ms else "0"}, 0, 0);' for name, ms in turn)] if turn else []),
              *([f'#define HR_PEDAL_TUNER_ASKED {where[TUNER_ASKED]:#x}u'] if turn and TUNER_ASKED in where else []),
+             *(["/* the application's main task (lift_base_pedal.py, MAIN): its delay and its reading of the time, the tick word of ten",
+                " * milliseconds, the bits of the switches' pins and the addresses of their ports */",
+                '#define HR_PEDAL_MAIN 1', f'#define HR_PEDAL_DELAY {where[DELAY]:#x}u', f'#define HR_PEDAL_NOW {where[NOW]:#x}u',
+                f'#define HR_PEDAL_TICKS {where[SETTINGS] + TICKS:#x}u', f'#define HR_PEDAL_SETTINGS {where[SETTINGS]:#x}u', f'#define HR_PEDAL_SWITCH_PINS {where[SWITCHES] + 480:#x}u',
+                f'#define HR_PEDAL_SWITCH_PORTS {where[SWITCHES] + 3520:#x}u',
+                f"#define HR_PEDAL_MAIN_STACK {MAIN_STACK:#x}u               /* its stack's top: below it 24 KB, above it 16 KB for the lines */"] if main_task else []),
              *(['#define HR_PEDAL_MIDI_LINK 1               /* the Bluetooth MIDI link of midi.c is the program\'s (MIDI_LINK) */'] if link else []),
              "/* the time budget of a block in the pedal's ticks, and where the bytes stand that an effect lacked */",
              f'#define HR_PEDAL_BUDGET {where["L01c32db0"] + 48:#x}u', f'#define HR_PEDAL_NEED {where["L01c26890"] + 468:#x}u',

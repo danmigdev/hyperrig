@@ -13,7 +13,14 @@
  *   - the system's wait: the task gives way to whoever let it go on;
  *   - the system's post of the second task's semaphore: that task, if it waits, goes on at once, until it gives way;
  *   - the place where the sound task spins for the helper: if the word of work is not 0 and the helper idles, the helper goes on;
- *   - the place where the helper looks for work: if there is none, it gives way. */
+ *   - the place where the helper looks for work: if there is none, it gives way.
+ *
+ * The application's main task (where the table has it) is a context of its own too, from the switch-on: it does the pedal's
+ * start and then its loop, a turn at a time, resting at the system's delay until its ticks have gone by. Its stack is in the
+ * pedal's memory below the one where the program's calls and the console's lines begin. A pedal's timer counts the ticks;
+ * here the blocks do. What it reaches of the pedal's hardware is answered as a pedal nobody touches answers it: the switches
+ * released, the converter of the wheel and the battery reading nothing, no USB, no Bluetooth; the processor's clock is not
+ * set, and what the application keeps of setting it is kept (f_cpu_clock_set_clock_rate). */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdio.h>
@@ -28,8 +35,9 @@
 #include "hrfft.h"
 #include "hrtune.h"
 
-/* The sides that take turns: the two tasks, a line of the console, and the program that calls this. */
-enum { TASKS = 2, LINE = 2, SIDES = 3, CALLER = SIDES, OWN_STACK = 16 << 20, PLACES = 16 };
+/* The sides that take turns: the two tasks, a line of the console, the application's main task, and the program that calls
+ * this. */
+enum { TASKS = 2, LINE = 2, MAIN = 3, SIDES = 4, CALLER = SIDES, OWN_STACK = 16 << 20, PLACES = 16 };
 
 uint8_t *hr_memory;
 static struct hr_cpu cpu, task_cpu[TASKS];
@@ -48,6 +56,13 @@ static struct hr_tune tune;                             /* a tuner of this progr
 static int type_at[PLACES];
 static void (*said)(const uint8_t *bytes, unsigned count, void *to);    /* who hears what the console answers to the line it has now */
 static void *said_to;
+/* The application's main task, where the table has it (HR_PEDAL_MAIN): its registers, whether it runs (from the switch-on), whether
+ * it rests at the system's delay, the tick it rests until, and the frames that went by towards the next tick. */
+enum { START_BLOCKS = 15000 };                         /* forty seconds: the main task has started its sound by then (it decides by 30) */
+static struct hr_cpu main_cpu;
+static int main_on, main_resting;
+static uint32_t main_until;
+static unsigned tick_frames;
 
 void hr_fault(struct hr_cpu *c, const char *why)
 {
@@ -96,9 +111,10 @@ void hr_system(struct hr_cpu *c, const char *what)
         out.masked -= out.masked > 0;
 }
 
+/* A side that the sound comes before: a line of the console, or the main task. */
 static int running_line(void)
 {
-    return running == LINE;
+    return running == LINE || running == MAIN;
 }
 
 static void go_on(int n)
@@ -375,7 +391,7 @@ static void hook(struct hr_cpu *c, uint32_t address)
     if (flash_does(c, address))
         return;
     if (address == HR_PEDAL_PAUSE || address == HR_PEDAL_HOLD || address == HR_PEDAL_LOCK_TAKE || address == HR_PEDAL_LOCK_GIVE) {
-        if (running == LINE) {
+        if (running_line()) {
             if (address == HR_PEDAL_PAUSE)
                 out.paused = 1;
             else if (address == HR_PEDAL_HOLD)
@@ -421,12 +437,26 @@ static void hook(struct hr_cpu *c, uint32_t address)
             c->r[0] = 0;
 #endif
     } else if (address == HR_PEDAL_RESUME) {            /* the pause's end runs: this is before its first instruction */
-        if (running == LINE)
+        if (running_line())
             out.paused = 0;
     } else if (address == HR_PEDAL_POLL) {
         c->r[0] = 0;
-        if (running == LINE)                            /* the console waits for the sound task: a block goes by before it goes on */
+        if (running_line())                             /* the console waits for the sound task: a block goes by before it goes on */
             give_way();
+#ifdef HR_PEDAL_MAIN
+    } else if (address == HR_PEDAL_DELAY) {
+        /* The system's delay, r0 ticks of ten milliseconds: the main task rests there at the end of each of its turns, and goes
+         * on when the ticks have gone by (hr_pedal_turn). Anyone else goes on at once, as the checks answer it. */
+        const uint32_t ticks = c->r[0] ? c->r[0] : 1u;
+        c->r[0] = 0;
+        if (running == MAIN) {
+            main_until = LD32(HR_PEDAL_TICKS) + ticks;
+            main_resting = 1;
+            give_way();
+        }
+    } else if (address == HR_PEDAL_NOW) {               /* the application's milliseconds: its tick word, ten each */
+        c->r[0] = main_on ? LD32(HR_PEDAL_TICKS) * 10u : 10000u;
+#endif
     } else if (address == HR_PEDAL_WAIT) {
         if (running != CALLER) {
             waits[running] = 1;
@@ -497,7 +527,7 @@ static unsigned long gave_way[HR_PEDAL_WAYS];
 void hr_yield(struct hr_cpu *c)
 {
     (void)c;
-    if (running != LINE) {
+    if (!running_line()) {
         if (!in_line)
             hr_due = 0;                                 /* word that came when the line was already done: not for the sound */
         return;
@@ -557,10 +587,11 @@ static void console_work(void)
 /* --- the control's turn ---
  *
  * On a pedal the application's control scan runs HyperRig's turn (hyperrig_panel_turn) every 10 ms or more, in the main task,
- * where the console's lines run too. Here the console's side runs the parts of it that need none of the pedal's hardware
- * (hr_pedal_table.h, HR_PEDAL_TURN): the switches' ramps, HyperRig's settings read the first time, the input's low-pass and
- * the tone's changes as they glide, MIDI in and out, the level's end, the cab's cuts as they glide, the volume. Its
- * milliseconds are those of the blocks that went by. */
+ * where the console's lines run too. Where the table has the main task (HR_PEDAL_MAIN) it runs here as on a pedal, and a turn
+ * is its next turn (hr_pedal_turn). With a table of before that, the console's side runs the parts of HyperRig's turn that
+ * need none of the pedal's hardware (HR_PEDAL_TURN): the switches' ramps, HyperRig's settings read the first time, the
+ * input's low-pass and the tone's changes as they glide, MIDI in and out, the level's end, the cab's cuts as they glide, the
+ * volume. Its milliseconds are those of the blocks that went by. */
 static uint64_t frames_gone;
 
 #ifdef HR_PEDAL_TURN
@@ -626,7 +657,7 @@ void f_hyperrig_ble_midi_send(struct hr_cpu *c)
  * counts of where lines gave way. */
 #define PEDAL_STATE(x) x(hr_memory) x(cpu) x(task_cpu) x(side) x(let_by) x(waits) x(idles) x(running) x(line_done) x(fault) \
     x(type_at) x(said) x(said_to) x(out) x(flash) x(flash_file) x(in_line) x(free_room) x(taken) x(frees) x(takens) \
-    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh) x(tune)
+    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh) x(tune) x(main_cpu) x(main_on) x(main_resting) x(main_until) x(tick_frames)
 #define KEPT(name) __typeof__(name) name;
 static struct { PEDAL_STATE(KEPT) } kept[HR_PEDAL_PEDALS];
 #undef KEPT
@@ -667,6 +698,69 @@ void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *
     for (k = 0; k < HR_PEDAL_PEDALS; ++k)
         kept[k].midi_fresh = send != 0;
 }
+
+#ifdef HR_PEDAL_MAIN
+/* A function of the application called from within the application: on the caller's stack, below what the caller has there. */
+static uint32_t inner(struct hr_cpu *c, void (*function)(struct hr_cpu *), uint32_t a)
+{
+    struct hr_cpu own = *c;
+    own.r[0] = a;
+    own.sp = c->sp - 256u;
+    own.rets = HR_PEDAL_RETURN;
+    function(&own);
+    return own.r[0];
+}
+
+/* The change of the processor's clock (r0: the rate in MHz, r1: not 0 to set it even when it seems set). On a pedal it stops
+ * the sound, programs the chip's clock, waits for it, and starts the sound again in its mode. A Pi has no clock of the pedal's
+ * to set: what the application keeps of a change that went well is kept, in its order and with its answers (0 done, -1 the
+ * sound did not stop, -3 a rate it does not take): the rate and a sixth of it in the settings, the sound's input path and its
+ * time budget made for that rate, the mark that the clock was set. Not the record of the clock that a pedal writes into its
+ * flash, nor the priorities of its interrupts. */
+void f_cpu_clock_set_clock_rate(struct hr_cpu *c)
+{
+    const uint32_t rate = c->r[0], forced = c->r[1], set = LD8U(HR_PEDAL_STATE + 680u);
+    uint32_t mode, answer = 0;
+    ST32(HR_PEDAL_SETTINGS + 84u, rate);
+    if (set && LD32(HR_PEDAL_SETTINGS + 44u) == rate) {
+        c->r[0] = 0;
+        return;
+    }
+    mode = LD32(HR_PEDAL_STATE + 280u);
+    if (!forced && !set && !mode) {
+        ST32(HR_PEDAL_SETTINGS + 44u, rate);
+        ST32(HR_PEDAL_SETTINGS + 68u, rate / 6u);
+        inner(c, f_audio_task_set_input, inner(c, f_dsp_audio_path_input, 0));
+        c->r[0] = 0;
+        return;
+    }
+    if (mode)
+        inner(c, f_mode_and_settings_mode_service, 0);
+    if (LD32(HR_PEDAL_STATE + 280u))
+        answer = 0xFFFFFFFFu;
+    else if (rate - 300u >= 101u)
+        answer = 0xFFFFFFFDu;
+    else {
+        ST32(HR_PEDAL_SETTINGS + 44u, rate);
+        ST32(HR_PEDAL_SETTINGS + 68u, rate / 6u);
+        inner(c, f_audio_task_set_input, inner(c, f_dsp_audio_path_input, 0));
+        ST8(HR_PEDAL_STATE + 680u, 1);
+    }
+    if (mode)
+        inner(c, f_mode_and_settings_mode_service, mode);
+    c->r[0] = answer;
+}
+
+static void main_body(void)
+{
+    main_cpu.sp = HR_PEDAL_MAIN_STACK;
+    main_cpu.rets = HR_PEDAL_RETURN;
+    f_main_task_main_task(&main_cpu);
+    hr_fault(&main_cpu, "the application's main task returned");
+    main_resting = 1;
+    swapcontext(&side[MAIN], &side[let_by[MAIN]]);
+}
+#endif
 
 static void task_body(int n)
 {
@@ -778,6 +872,45 @@ static int begin(const char *image, int mode, int switched_on)
 #endif
     go_on(0);                                           /* each task to its first wait */
     go_on(1);
+#ifdef HR_PEDAL_MAIN
+    if (switched_on) {
+        /* The application's main task does the start itself, as on a pedal that is switched on, and then its loop, a turn
+         * every tick or more (hr_pedal_turn). Blocks of silence go by while it starts, for the time it counts, up to the
+         * mode it plays in: then the program's own blocks. The switches' pins read as released, as the pull-ups hold them
+         * on a pedal that nobody presses. */
+        char *own = malloc(OWN_STACK);
+        if (!own) {
+            fault = "no room for the main task";
+            return -1;
+        }
+        for (k = 0; k < 3; ++k) {
+            const uint32_t port = LD32(HR_PEDAL_SWITCH_PORTS + 4u * (uint32_t)k), pin = LD8U(HR_PEDAL_SWITCH_PINS + (uint32_t)k);
+            if (port && port <= HR_PEDAL_END - 8u && pin < 32u)
+                ST32(port + 4u, LD32(port + 4u) | 1u << pin);
+        }
+        getcontext(&side[MAIN]);
+        side[MAIN].uc_stack.ss_sp = own;
+        side[MAIN].uc_stack.ss_size = OWN_STACK;
+        side[MAIN].uc_link = &side[CALLER];
+        makecontext(&side[MAIN], main_body, 0);
+        /* The image is the memory of the checks' simulated pedal, whose panel check has the sound's mode at 1 (its scan on); a
+         * pedal is switched on with 0 there, and its main task sets the mode itself. */
+        ST32(HR_PEDAL_STATE + 280u, 0);
+        main_on = 1;
+        main_until = LD32(HR_PEDAL_TICKS);
+        for (k = 0; !fault && !LD32(HR_PEDAL_STATE + 280u); ++k) {
+            if (k == START_BLOCKS) {
+                fault = "the application's main task did not start its sound";
+                break;
+            }
+            hr_pedal_turn(0, 0);
+            silence_between(0);
+        }
+        for (k = 0; k < 4; ++k)
+            call(f_ram_callbacks_output_block, 0, HR_PEDAL_OUT, 8 * HR_PEDAL_FRAMES);
+        return fault ? -1 : 0;
+    }
+#endif
 #ifdef HR_PEDAL_SWITCH_ON
     if (switched_on) {                                  /* the main task's start, in its order (hr_pedal_table.h) */
         HR_PEDAL_SWITCH_ON(call)
@@ -802,10 +935,27 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
         return;
     }
 #ifdef HR_PEDAL_CLOCK
-    ST32(HR_PEDAL_CLOCK, LD32(HR_PEDAL_CLOCK) + HR_PEDAL_CLOCK_STEP);     /* the pedal's clock goes on with the blocks: nothing else counts it here */
+    {
+        /* The pedal's clock goes on with the blocks, a sixth of the processor's rate: nothing else counts it here. The rate is
+         * the one the main task set where it runs (the settings + 44), the image's otherwise. */
+        uint32_t step = HR_PEDAL_CLOCK_STEP;
+#ifdef HR_PEDAL_MAIN
+        const uint32_t mhz = LD32(HR_PEDAL_SETTINGS + 44u);
+        if (main_on && mhz >= 100u && mhz <= 1000u)
+            step = (uint32_t)((uint64_t)mhz * 1000000u / 6u * HR_PEDAL_FRAMES / 48000u);
+#endif
+        ST32(HR_PEDAL_CLOCK, LD32(HR_PEDAL_CLOCK) + step);
+    }
 #endif
     frames_gone += HR_PEDAL_FRAMES;
-    hr_tune_feed(&tune, in, HR_PEDAL_FRAMES);
+#ifdef HR_PEDAL_MAIN
+    if (main_on && (tick_frames += HR_PEDAL_FRAMES) >= 480u) {     /* the pedal's timer: a tick every ten milliseconds */
+        tick_frames -= 480u;
+        ST32(HR_PEDAL_TICKS, LD32(HR_PEDAL_TICKS) + 1u);
+    }
+    if (!main_on)                                       /* with the main task the application's own tuner listens */
+#endif
+        hr_tune_feed(&tune, in, HR_PEDAL_FRAMES);
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);
@@ -874,30 +1024,37 @@ int hr_pedal_set(int place, const char *name, int value)
     return -1;
 }
 
-/* The console's side does its work, between blocks, up to its end. */
-static int on_line(void (*work)(void), void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+/* A side that the sound comes before (the console's, or the main task) goes on, between blocks, until DONE is set: the line's
+ * end, or the main task's rest at its delay. */
+static int on_side(int n, int *done, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
-    line_work = work;
     said = hear;
     said_to = to;
     in_line = 1;
-    line_done = 0;
+    *done = 0;
     memset(&out, 0, sizeof out);
-    while (!line_done && !fault) {
+    while (!*done && !fault) {
         hr_due = 0;
         if (slice)
             slice(1, slice_to);
-        go_on(LINE);
+        go_on(n);
         if (slice)
             slice(0, slice_to);
         hr_due = 0;                                     /* the block that goes by now is not asked to give way */
-        if (!line_done)
-            between(between_to);                        /* a block was due, or the line waits for one: it goes by, and the line goes on */
+        if (!*done)
+            between(between_to);                        /* a block was due, or the side waits for one: it goes by, and the side goes on */
     }
     hr_due = 0;
     in_line = 0;
     said = 0;
     return fault ? -1 : 0;
+}
+
+/* The console's side does its work, between blocks, up to its end. */
+static int on_line(void (*work)(void), void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
+{
+    line_work = work;
+    return on_side(LINE, &line_done, hear, to);
 }
 
 int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
@@ -906,9 +1063,9 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
     if (!hr_memory || fault || length >= HR_PEDAL_TEXT_ROOM)
         return -1;
 #if defined(HR_PEDAL_TUNER_OPEN) && defined(HR_PEDAL_TUNER_REF)
-    /* The tuner's note: the application's own TUNE hears nothing here (its tuner works in the main task's loop, which does
-     * not run), so while its tuner is open hrtune.c answers, in its words and with its reference. */
-    if (!strcmp(text, "TUNE") && LD8U(HR_PEDAL_TUNER_OPEN)) {
+    /* The tuner's note: without the main task (a table of before it), the application's own TUNE hears nothing (its tuner
+     * works in the main task's loop), so while its tuner is open hrtune.c answers, in its words and with its reference. */
+    if (!main_on && !strcmp(text, "TUNE") && LD8U(HR_PEDAL_TUNER_OPEN)) {
         char line[200];
         float reference;
         const uint32_t word = LD32(HR_PEDAL_TUNER_REF);
@@ -928,6 +1085,13 @@ int hr_pedal_line(const char *text, void (*hear)(const uint8_t *bytes, unsigned 
 
 int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
+#ifdef HR_PEDAL_MAIN
+    if (main_on) {                                      /* the main task's next turn, when the ticks it rests for have gone by */
+        if (!hr_memory || fault)
+            return -1;
+        return (int32_t)(LD32(HR_PEDAL_TICKS) - main_until) < 0 ? 0 : on_side(MAIN, &main_resting, hear, to);
+    }
+#endif
 #ifdef HR_PEDAL_TURN
     if (!hr_memory || fault)
         return -1;
@@ -943,6 +1107,23 @@ int hr_pedal_turn(void (*hear)(const uint8_t *bytes, unsigned count, void *to), 
 uint32_t hr_pedal_word(uint32_t address)
 {
     return hr_memory && address <= HR_PEDAL_END - 4u ? LD32(address) : 0;
+}
+
+int hr_pedal_main_rest(uint32_t registers[20])
+{
+#ifdef HR_PEDAL_MAIN
+    if (main_on && main_resting && !fault) {
+        memcpy(registers, main_cpu.r, sizeof main_cpu.r);
+        registers[16] = main_cpu.sp;
+        registers[17] = main_cpu.fc;
+        registers[18] = main_cpu.fz;
+        registers[19] = main_cpu.rets;
+        return (int32_t)(LD32(HR_PEDAL_TICKS) - main_until) >= 0;
+    }
+#else
+    (void)registers;
+#endif
+    return -1;
 }
 
 int hr_pedal_has_transform(void)

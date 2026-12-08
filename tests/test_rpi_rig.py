@@ -105,6 +105,17 @@ class Sources(unittest.TestCase):
         fast = (PLATFORM / 'core' / 'hrfast.c').read_text(encoding='utf-8')
         self.assertIn('#ifndef HR_PEDAL_LAYER_MIRROR\n#error', fast)
         self.assertIn('HR_PEDAL_LAYER_MIRROR', (ROOT / 'tools' / 'lift_base_pedal.py').read_text(encoding='utf-8'))
+        # the application's main task runs where the translation has it: its turns are compared with the simulator through a
+        # program of their own (hr_main_try, tools/lift_check_main.py), and a pedal that nobody touches is what it reads: the
+        # switches released, no Bluetooth, the clock not set by the chip
+        self.assertIn('main-try: $(OUT)/hr_main_try', makefile)
+        self.assertNotIn('hr_main_try', makefile.split('all:')[1].split('\n')[0])
+        for word in ('#ifdef HR_PEDAL_MAIN', 'HR_PEDAL_SWITCH_PORTS', 'HR_PEDAL_DELAY', 'void f_cpu_clock_set_clock_rate'):
+            self.assertIn(word, pedal, word)
+        lift = (ROOT / 'tools' / 'lift_base_pedal.py').read_text(encoding='utf-8')
+        for word in ("MAIN, DELAY, NOW, TICKS = 'main_task_main_task'", "'hyperrig_bluetooth_wished'", "MAIN_OWN = ('cpu_clock_set_clock_rate',)"):
+            self.assertIn(word, lift, word)
+        self.assertTrue((ROOT / 'tools' / 'lift_check_main.py').is_file())
         for name in ('hrcab.c', 'hrlimit.c', 'hrwav.c', 'hrcore.c', 'hrrig.c', 'hrbase.c'):
             self.assertNotIn('hrpedal.h', (PLATFORM / 'core' / name).read_text(encoding='utf-8'), name)
 
