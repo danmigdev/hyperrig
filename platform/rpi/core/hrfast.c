@@ -576,10 +576,200 @@ static void all_pass_cascade(struct hr_cpu *c)
     c->r[2] = end;
     c->r[3] = d;
 }
-#define HR_FAST_EFFECTS(x) x(diffusion_kernels_all_pass_cascade, all_pass_cascade)
+#define HR_FAST_CASCADE(x) x(diffusion_kernels_all_pass_cascade, all_pass_cascade)
 #else
-#define HR_FAST_EFFECTS(x)
+#define HR_FAST_CASCADE(x)
 #endif
+
+/* --- a filter that splits a sample in two: filter_kernels_split_filter (shared by many effects) ---
+ *
+ * A one-pole filter with the state Y follows the first input: Y = Y A + X B (Q31, the sum of the two products rounded toward
+ * zero). For each sample S of the second input, T = S G (Q31, rounded toward zero) + Y goes to SUM, and S less T G (Q31,
+ * rounded down) to REST. The first input is read one sample ahead, as the pedal reads it: its loads come before the stores of
+ * the sample, which counts when an output lies over an input. Y is kept in the record. Whole numbers, in the pedal's order. */
+#ifdef HR_NATIVE_filter_kernels_split_filter
+enum { S_IN = 0, S_REST = 4, S_COUNT = 8, S_B = 12, S_A = 16, S_STATE = 20, S_SIDE = 24, S_SUM = 28, S_GAIN = 32 };    /* in bytes */
+
+/* A product of two Q31 numbers as 64 bits, over 2^31 and rounded toward zero (the pedal adds 2^31 - 1 to one below 0 first). */
+static int64_t toward_zero(int64_t product)
+{
+    return (int64_t)((uint64_t)product + (product < 0 ? 0x7FFFFFFFu : 0u)) >> 31;
+}
+
+static void split_filter(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], count = LD32(record + S_COUNT);
+    const int32_t b = (int32_t)LD32(record + S_B), a = (int32_t)LD32(record + S_A), g = (int32_t)LD32(record + S_GAIN);
+    uint32_t in = LD32(record + S_IN), rest = LD32(record + S_REST), side = LD32(record + S_SIDE), sum = LD32(record + S_SUM);
+    uint32_t x, y = LD32(record + S_STATE), high = c->r[3], k;
+    kept_for_caller(c);
+    ST32(c->sp - 56u, record);                          /* the record, where the pedal's function keeps it */
+    x = LD32(in);
+    in += 4u;
+    for (k = 0; k < count; ++k) {
+        const uint64_t both = (uint64_t)((int64_t)(int32_t)y * a) + (uint64_t)((int64_t)(int32_t)x * b);
+        int64_t filtered;
+        int32_t s;
+        uint32_t t;
+        x = LD32(in);
+        in += 4u;
+        filtered = toward_zero((int64_t)both);
+        y = (uint32_t)filtered;
+        high = (uint32_t)((uint64_t)filtered >> 32);
+        s = (int32_t)LD32(side);
+        side += 4u;
+        t = (uint32_t)toward_zero((int64_t)s * g) + y;
+        ST32(sum, t);
+        sum += 4u;
+        ST32(rest, (uint32_t)s - (uint32_t)(((int64_t)(int32_t)t * g) >> 31));
+        rest += 4u;
+    }
+    ST32(record + S_STATE, y);
+    c->r[0] = record;                                   /* as the pedal's function leaves them */
+    c->r[1] = x;
+    c->r[2] = y;
+    c->r[3] = high;
+}
+#define HR_FAST_SPLIT(x) x(filter_kernels_split_filter, split_filter)
+#else
+#define HR_FAST_SPLIT(x)
+#endif
+
+/* --- a change of rate with a one-pole filter behind it: resampling_kernels_resample ---
+ *
+ * COUNT samples out. Each is a sample V of the input, filtered: Y = V B + Y A (Q31, the sum rounded toward zero), kept in the
+ * record at its end. With INTERPOLATE not 0, V is read at POSITION (16 bits of whole samples, 16 of a fraction), between the
+ * sample there and the next one (their difference times the fraction, over 2^16 rounded down), and POSITION goes on by STEP
+ * (it is not kept: the caller keeps its own); with 0 the input is read in its order, one sample ahead, as the pedal reads it. */
+#ifdef HR_NATIVE_resampling_kernels_resample
+enum { R_IN = 0, R_OUT = 4, R_COUNT = 8, R_POSITION = 12, R_STEP = 16, R_B = 20, R_A = 24, R_STATE = 28, R_INTERPOLATE = 32 };
+
+static int64_t q31_sum(uint32_t v, int32_t b, uint32_t y, int32_t a)  /* V B + Y A, over 2^31 rounded toward zero */
+{
+    const uint64_t sum = (uint64_t)((int64_t)(int32_t)v * b) + (uint64_t)((int64_t)(int32_t)y * a);
+    return (int64_t)(sum + ((int64_t)sum < 0 ? 0x7FFFFFFFu : 0u)) >> 31;
+}
+
+static void resample(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], in = LD32(record + R_IN), count = LD32(record + R_COUNT), step = LD32(record + R_STEP);
+    const uint32_t interpolate = LD32(record + R_INTERPOLATE);
+    const int32_t b = (int32_t)LD32(record + R_B), a = (int32_t)LD32(record + R_A);
+    uint32_t out = LD32(record + R_OUT), position = LD32(record + R_POSITION), y = LD32(record + R_STATE);
+    uint32_t r1 = interpolate, r2 = y, r3 = c->r[3], k, at = in, x = 0;
+    kept_for_caller(c);
+    ST32(c->sp - 56u, record);                          /* the record, where the pedal's function keeps it */
+    if (!interpolate) {
+        x = LD32(at);
+        at += 4u;
+    }
+    for (k = 0; k < count; ++k) {
+        uint32_t v;
+        int64_t filtered;
+        if (interpolate) {
+            const uint32_t place = position >> 14 & 0xFFFFFFFCu, first = LD32(in + place);
+            const uint32_t difference = LD32(in + place + 4u) - first, fraction = position & 0xFFFFu;
+            const int64_t part = ((int64_t)(int32_t)difference * (int32_t)fraction) >> 16;
+            position += step;
+            r1 = (uint32_t)((uint64_t)part >> 32);
+            v = first + (uint32_t)part;
+            filtered = q31_sum(v, b, y, a);
+        } else {
+            v = x;
+            x = LD32(at);                               /* the next one, before this one is written */
+            at += 4u;
+            filtered = q31_sum(v, b, y, a);
+        }
+        if (k + 1u < count && (count - k) % 2u == 0u) { /* the first of a pair, as the pedal's loop goes: in r2 and r3 */
+            r2 = (uint32_t)filtered;
+            r3 = (uint32_t)((uint64_t)filtered >> 32);
+        }
+        y = (uint32_t)filtered;
+        ST32(out, y);
+        out += 4u;
+    }
+    ST32(record + R_STATE, y);
+    c->r[0] = record;                                   /* as the pedal's function leaves them */
+    c->r[1] = interpolate ? r1 : x;
+    c->r[2] = r2;
+    c->r[3] = r3;
+}
+#define HR_FAST_RESAMPLE(x) x(resampling_kernels_resample, resample)
+#else
+#define HR_FAST_RESAMPLE(x)
+#endif
+
+/* --- the reverbs' eight lines mixed, then a filter against a constant: line_mixers_line_mix ---
+ *
+ * For each of COUNT samples, eight lines (LINES, a line every 256 bytes) are mixed by the sums and differences of a Hadamard
+ * matrix of eight, and the sample X of the stream is added to some and taken from the others; the second line's new value
+ * also goes into the stream. Then the stream, in place: the change of X since the last sample plus the filter's state times A
+ * (Q31, rounded toward zero) is the new state Y, and Y times a GAIN that grows by STEP each sample (over 2^16, rounded down,
+ * held within 32 bits) is the sample. The last X and Y are kept in the record; the gain is not. Whole numbers that wrap, in
+ * the pedal's order. */
+#ifdef HR_NATIVE_line_mixers_line_mix
+enum { M_LINES = 0, M_STREAM = 4, M_COUNT = 8, M_A = 12, M_LAST = 16, M_STATE = 20, M_GAIN = 24, M_STEP = 28 };
+
+static void line_mix(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], count = LD32(record + M_COUNT);
+    const int32_t a = (int32_t)LD32(record + M_A);
+    uint32_t lines = LD32(record + M_LINES), stream = LD32(record + M_STREAM), k;
+    uint32_t last = LD32(record + M_LAST), y = LD32(record + M_STATE), gain = LD32(record + M_GAIN);
+    const uint32_t step = LD32(record + M_STEP);
+    uint32_t r1 = c->r[1], r2 = c->r[2], r3 = c->r[3];
+    kept_for_caller(c);
+    ST32(c->sp - 56u, record);                          /* the record, where the pedal's function keeps it */
+    for (k = 0; k < count; ++k, lines += 4u, stream += 4u) {
+        const uint32_t l0 = LD32(lines), l1 = LD32(lines + 256u), l2 = LD32(lines + 512u), l3 = LD32(lines + 768u);
+        const uint32_t s01 = l0 + l1, d01 = l0 - l1, s23 = l2 + l3, d23 = l2 - l3;
+        const uint32_t p0 = s01 + s23, p2 = s01 - s23, p1 = d01 + d23, p3 = d01 - d23;
+        const uint32_t m0 = LD32(lines + 1024u), m1 = LD32(lines + 1280u), m2 = LD32(lines + 1536u), m3 = LD32(lines + 1792u);
+        const uint32_t t01 = m0 + m1, e01 = m0 - m1, t23 = m2 + m3, e23 = m2 - m3;
+        const uint32_t q0 = t01 + t23, q2 = t01 - t23, q1 = e01 + e23, q3 = e01 - e23;
+        const uint32_t x = LD32(stream);
+        ST32(lines, p0 + q0 + x);
+        ST32(lines + 1024u, p0 - q0 - x);
+        ST32(lines + 256u, p1 + q1 + x);
+        ST32(lines + 1280u, p1 - q1 - x);
+        ST32(stream, p1 + q1 + x);
+        ST32(lines + 512u, p2 + q2 - x);
+        ST32(lines + 1536u, p2 - q2 + x);
+        ST32(lines + 768u, p3 + q3 + x);
+        ST32(lines + 1792u, p3 - q3 - x);
+    }
+    stream = LD32(record + M_STREAM);
+    for (k = 0; k < count; ++k, stream += 4u) {
+        const uint32_t x = LD32(stream);
+        const int64_t product = (int64_t)(int32_t)y * a;
+        const int64_t kept = (int64_t)((uint64_t)product + (product < 0 ? 0x7FFFFFFFu : 0u)) >> 31;
+        int64_t scaled;
+        r1 = (uint32_t)((uint64_t)kept >> 32);
+        y = (uint32_t)kept + (x - last);
+        last = x;
+        gain += step;
+        scaled = ((int64_t)(int32_t)y * (int32_t)gain) >> 16;
+        r2 = (uint32_t)scaled;
+        r3 = (uint32_t)((uint64_t)scaled >> 32);
+        if ((int32_t)r3 != (int32_t)r2 >> 31) {         /* beyond 32 bits: the largest of its sign (but one, below 0) */
+            r2 = r3 >> 31 ? 0x80000001u : 0x7FFFFFFFu;
+            r3 = 0x7FFFFFFFu;
+        }
+        ST32(stream, r2);
+    }
+    ST32(record + M_LAST, last);
+    ST32(record + M_STATE, y);
+    c->r[0] = 0;                                        /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[2] = r2;
+    c->r[3] = r3;
+}
+#define HR_FAST_MIX(x) x(line_mixers_line_mix, line_mix)
+#else
+#define HR_FAST_MIX(x)
+#endif
+
+#define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x)
 
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \

@@ -49,7 +49,10 @@ which is not part of this project's work.
   on the same memory and compares every byte of the pedal's RAM and every register; that is how the file is checked. On a
   machine with NEON a layer sums, bends and puts out four samples at once. The effects' pieces begin there too, for reading
   more than for speed (every effect costs 1 to 32 microseconds a block on the Pi, the capture's network about 220): the
-  reverbs' three all-pass filters in a row (`diffusion_kernels_all_pass_cascade`), the same to the bit. In the standard application a layer writes each
+  reverbs' three all-pass filters in a row (`diffusion_kernels_all_pass_cascade`), the filter that splits a sample in two
+  (`filter_kernels_split_filter`, the most called of the effects' pieces), the change of rate with its one-pole filter
+  (`resampling_kernels_resample`) and the eight lines of the reverbs mixed, with the filter against a constant behind
+  them (`line_mixers_line_mix`), each the same to the bit. In the standard application a layer writes each
   output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
   from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
 - **The application's main task** runs in `hrpedal.c` as a third task, where the translation has it (`HR_PEDAL_MAIN`):
@@ -77,7 +80,8 @@ which is not part of this project's work.
   which the main task waits for the sound is not compared (the simulator has no sound there).
 - `tools/hr_fast_try.c` (`make ... fast-try`): `hrfast.c` against the translation on records it makes up, every call both
   ways, where runs over sound never go: counts that are no multiple of four, rings that wrap within a call, every kind of
-  mirror mark, shift counts up to 255, values that do not fit, cascades whose filters write where they read, and data that a
+  mirror mark, shift counts up to 255, values that do not fit, filters whose outputs lie over their inputs, positions and
+  steps of any size, gains that overflow 32 bits, and data that a
   call writes while it reads them (where `hrfast.c` goes sample by sample, as the pedal does). `hr_fast_try [TRIALS [SEED]]` stops at the first difference and says
   where it is.
 - `tools/hr_service.c`: HyperRig on a Raspberry Pi as a program.

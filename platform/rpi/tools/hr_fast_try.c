@@ -261,6 +261,96 @@ static int cascade(struct hr_cpu *c, char *what, size_t room)
     return top < AREA_END;
 }
 
+static uint32_t gain(void)                              /* a Q31 gain: any, or one at the edges */
+{
+    return chance(15) ? (chance(50) ? 0x7FFFFFFFu : 0x80000000u) : (uint32_t)next();
+}
+
+/* --- a filter that splits: the first input, the rest, the count, B, A, the state, the second input, the sum, G --- */
+static int split(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(10) ? 0u : chance(30) ? 128u : below(chance(50) ? 9u : 300u);
+    const uint32_t data = take(4u * (4u * count + 64u));
+    uint32_t k, overlap = 0;
+    fill(data, 4u * (4u * count + 64u), 0);
+    for (k = 0; k < 40; k += 4)
+        ST32(RECORD + k, 0);
+    ST32(RECORD + 0, data + 4u * below(16));                            /* the first input (read one sample beyond) */
+    ST32(RECORD + 4, data + 4u * (count + 17u + below(8)));             /* the rest */
+    ST32(RECORD + 24, data + 4u * (2u * count + 26u + below(8)));       /* the second input */
+    ST32(RECORD + 28, data + 4u * (3u * count + 35u + below(8)));       /* the sum */
+    if (chance(30)) {                                   /* an output over an input: the pedal's order counts */
+        overlap = 1u + below(4);
+        if (overlap == 1)
+            ST32(RECORD + 4, LD32(RECORD + 24));                            /* the rest in place of the second input */
+        else if (overlap == 2)
+            ST32(RECORD + 28, LD32(RECORD + 24));                           /* the sum in place of the second input */
+        else if (overlap == 3)
+            ST32(RECORD + 28, LD32(RECORD + 0) + 4u * below(3));            /* the sum over the first input, at or ahead of it */
+        else
+            ST32(RECORD + 4, LD32(RECORD + 0) + 4u * below(3));             /* the rest over the first input */
+    }
+    ST32(RECORD + 8, count);
+    ST32(RECORD + 12, gain());
+    ST32(RECORD + 16, gain());
+    ST32(RECORD + 20, value());
+    ST32(RECORD + 32, gain());
+    snprintf(what, room, "count=%u overlap=%u b=%#x a=%#x state=%#x g=%#x", count, overlap, LD32(RECORD + 12), LD32(RECORD + 16),
+             LD32(RECORD + 20), LD32(RECORD + 32));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
+/* --- a change of rate: the input, the output, the count, the position, the step, B, A, the state, the kind --- */
+static int resample(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(10) ? 0u : chance(30) ? 128u : below(chance(50) ? 9u : 300u), interpolate = chance(60);
+    const uint32_t in = take(4u * 65544u), out = chance(15) ? in + 4u * below(8) : take(4u * count + 16u);
+    uint32_t k;
+    fill(in, 4u * (count + 64u), 0);                    /* the plain kind reads these */
+    for (k = 0; k < 64; ++k)                            /* the interpolating kind reads anywhere in its 256 KB: some of it filled */
+        ST32(in + 4u * below(65544u), value());
+    for (k = 0; k < 40; k += 4)
+        ST32(RECORD + k, 0);
+    ST32(RECORD + 0, in);
+    ST32(RECORD + 4, out);
+    ST32(RECORD + 8, count);
+    ST32(RECORD + 12, chance(50) ? below(8u << 16) : (uint32_t)next());
+    ST32(RECORD + 16, chance(50) ? below(3u << 16) : (uint32_t)next());
+    ST32(RECORD + 20, gain());
+    ST32(RECORD + 24, gain());
+    ST32(RECORD + 28, value());
+    ST32(RECORD + 32, interpolate ? (chance(50) ? 1u : (uint32_t)next() | 1u) : 0u);
+    snprintf(what, room, "count=%u interpolate=%#x out-in=%d position=%#x step=%#x b=%#x a=%#x", count, LD32(RECORD + 32), (int32_t)(out - in),
+             LD32(RECORD + 12), LD32(RECORD + 16), LD32(RECORD + 20), LD32(RECORD + 24));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
+/* --- eight lines mixed: the lines (a line every 256 bytes), the stream, the count, A, the last sample, the state, the gain, the step --- */
+static int mix(struct hr_cpu *c, char *what, size_t room)
+{
+    const uint32_t count = chance(10) ? 0u : chance(40) ? 64u : below(65u);
+    const uint32_t lines = take(2048u + 256u), stream = chance(15) ? lines + 4u * below(512u) : take(4u * count + 16u);
+    uint32_t k;
+    fill(lines, 2048u + 256u, 0);
+    fill(stream, 4u * count + 16u, 0);
+    for (k = 0; k < 40; k += 4)
+        ST32(RECORD + k, 0);
+    ST32(RECORD + 0, lines);
+    ST32(RECORD + 4, stream);
+    ST32(RECORD + 8, count);
+    ST32(RECORD + 12, gain());
+    ST32(RECORD + 16, value());
+    ST32(RECORD + 20, value());
+    ST32(RECORD + 24, chance(50) ? below(1u << 17) : (uint32_t)next());
+    ST32(RECORD + 28, chance(50) ? below(64u) : (uint32_t)next());
+    snprintf(what, room, "count=%u stream-lines=%d a=%#x gain=%#x step=%#x", count, (int32_t)(stream - lines), LD32(RECORD + 12),
+             LD32(RECORD + 24), LD32(RECORD + 28));
+    registers(c, RECORD, (uint32_t)next(), (uint32_t)next());
+    return top < AREA_END;
+}
+
 int main(int argc, char **argv)
 {
     const unsigned long trials = argc > 1 ? strtoul(argv[1], NULL, 0) : 20000ul;
@@ -276,6 +366,15 @@ int main(int argc, char **argv)
 #ifdef HR_NATIVE_diffusion_kernels_all_pass_cascade
         { "diffusion_kernels_all_pass_cascade", f_diffusion_kernels_all_pass_cascade, -3, 0 },
 #endif
+#ifdef HR_NATIVE_filter_kernels_split_filter
+        { "filter_kernels_split_filter", f_filter_kernels_split_filter, -4, 0 },
+#endif
+#ifdef HR_NATIVE_resampling_kernels_resample
+        { "resampling_kernels_resample", f_resampling_kernels_resample, -5, 0 },
+#endif
+#ifdef HR_NATIVE_line_mixers_line_mix
+        { "line_mixers_line_mix", f_line_mixers_line_mix, -6, 0 },
+#endif
     };
     const unsigned kinds = (unsigned)(sizeof list / sizeof *list);
     unsigned long t;
@@ -290,7 +389,9 @@ int main(int argc, char **argv)
         int fits;
         top = AREA;
         fits = list[k].taps > 0 ? layer(&c, list[k].taps, what, sizeof what) : list[k].taps == -1 ? head(&c, what, sizeof what)
-             : list[k].taps == -2 ? copy(&c, what, sizeof what) : cascade(&c, what, sizeof what);
+             : list[k].taps == -2 ? copy(&c, what, sizeof what) : list[k].taps == -3 ? cascade(&c, what, sizeof what)
+             : list[k].taps == -4 ? split(&c, what, sizeof what) : list[k].taps == -5 ? resample(&c, what, sizeof what)
+             : mix(&c, what, sizeof what);
         if (!fits)
             continue;                                   /* a record too large for the place: another one */
         list[k].function(&c);
