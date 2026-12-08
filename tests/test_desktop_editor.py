@@ -109,7 +109,8 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     # WebSocket at its path, the same lines for the service as the desktop program's, and no search or install of its own
     web = page[page.index('function webSide()'):page.index('const SERIAL_OF_OWN')]
     assert 'const WEB = APP || /^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)(?::\\d{1,5})?$/.test(location.origin);' in page
-    assert web.count('new WebSocket(') == 1 and '"ws://" + place.host + ":" + (place.port + 1) + "/hyperrig"' in web and 'fetch(' not in web
+    # two places open a WebSocket, a visit and the code's: both to the service's next port and its path, and nothing else is asked
+    assert web.count('new WebSocket(') == web.count('new WebSocket("ws://" + place.host + ":" + (place.port + 1) + "/hyperrig")') == 2 and 'fetch(' not in web
     same = lambda text: ''.join(text.split())                                                       # noqa: E731
     assert same(web[web.index('const ASKS'):web.index('async function ask')]) == same(link[link.index('const ASKS'):link.index('const asks')])
     assert 'if (what === "find") return json({ found: [], web: true });' in web and 'if (what === "install") return json({ error:' in web
