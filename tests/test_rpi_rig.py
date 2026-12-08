@@ -98,6 +98,13 @@ class Sources(unittest.TestCase):
         makefile = (PLATFORM / 'Makefile').read_text(encoding='utf-8')
         self.assertIn('pedal: $(OUT)/hr_pedal', makefile)
         self.assertNotIn('hrpedal', makefile.split('pedal: $(OUT)/hr_pedal')[0])        # nothing of `all` has it
+        # the hand-written functions are checked against their translation on made-up records as well (hr_fast_try), and follow
+        # the build in what its layers write: a pedal folder that does not say it is refused
+        self.assertIn('fast-try: $(OUT)/hr_fast_try', makefile)
+        self.assertNotIn('hr_fast_try', makefile.split('all:')[1].split('\n')[0])
+        fast = (PLATFORM / 'core' / 'hrfast.c').read_text(encoding='utf-8')
+        self.assertIn('#ifndef HR_PEDAL_LAYER_MIRROR\n#error', fast)
+        self.assertIn('HR_PEDAL_LAYER_MIRROR', (ROOT / 'tools' / 'lift_base_pedal.py').read_text(encoding='utf-8'))
         for name in ('hrcab.c', 'hrlimit.c', 'hrwav.c', 'hrcore.c', 'hrrig.c', 'hrbase.c'):
             self.assertNotIn('hrpedal.h', (PLATFORM / 'core' / name).read_text(encoding='utf-8'), name)
 

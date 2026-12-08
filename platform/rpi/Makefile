@@ -71,6 +71,16 @@ $(OUT)/obj/pedal-fast.o: core/hrfast.c $(PEDAL)/lifted.h | $(OUT)/obj
 $(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
 	$(CC) $(CFLAGS) $(if $(FAST_CHECK),-DHR_FAST_CHECK=$(FAST_CHECK)) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o -lm
 
+# hr_fast_try: core/hrfast.c against the translation on made-up records, every call both ways (tools/hr_fast_try.c). With
+# PEDAL=FOLDER, like hr_pedal. Not part of `all`.
+fast-try: $(OUT)/hr_fast_try
+
+$(OUT)/obj/fast-try.o: core/hrfast.c $(PEDAL)/lifted.h | $(OUT)/obj
+	$(CC) $(filter-out -DHR_FAST_CHECK=%,$(FAST_FLAGS)) -DHR_FAST_CHECK=4000000000 -I$(PEDAL) -c $< -o $@
+
+$(OUT)/hr_fast_try: tools/hr_fast_try.c core/hrpedal.c core/hrpedal.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/fast-try.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_fast_try.c core/hrpedal.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/fast-try.o -lm
+
 # hr_service: HyperRig on a Raspberry Pi as a program: the pedal's console on a TCP port for an editor, behind a key, and the
 # pedal's sound through a sound card when it is built with ALSA=1 (the ALSA library, libasound2-dev). With PEDAL=FOLDER, like hr_pedal.
 service: $(OUT)/hr_service
@@ -96,4 +106,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects loop pedal service
+.PHONY: all objects loop pedal fast-try service

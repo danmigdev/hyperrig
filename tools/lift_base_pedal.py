@@ -70,6 +70,25 @@ ACCELERATED = 'L01c1f7c8'
 # pedal nothing counts there. The processor's rate in MHz stands in the application's settings (SETTINGS + 44), from which
 # the program that runs the C knows how far the counter goes in a block, and lets it go on with the blocks.
 CLOCK, SETTINGS = 0x10704, 'L01c1f180'
+# The capture's four layers. In the standard application each writes an output a second time, a ring's length further on,
+# while its place in the ring is below a mark (the word at 184 of the layer's record); in the application with Bluetooth
+# audio they do not. The program's own form of them (hrfast.c) does what the build does: it is told by the table, from what
+# the translation of the build's layers reads.
+LAYERS = NATIVE[:4]
+MIRROR_MARK = re.compile(r'LD32\(r\d+ \+ 184u\)')
+
+
+def layers_mirror(lifted):
+    """Whether the build's layers write their outputs a second time below the mark: all four read it, or none."""
+    found = set()
+    for name in LAYERS:
+        body = re.search(rf'^void f_{name}(?:_translated)?\(struct hr_cpu \*c\)\n\{{(.*?)^\}}', lifted, re.S | re.M)
+        if body is None:
+            raise SystemExit(f'{name} is not in the translation')
+        found.add(bool(MIRROR_MARK.search(body[1])))
+    if len(found) != 1:
+        raise SystemExit("the capture's layers do not agree on the mirror mark: hrfast.c has no form for that")
+    return found.pop()
 
 
 def main(argv=None):
@@ -127,6 +146,8 @@ def main(argv=None):
              "/* where the capture's last stage is handed to the chip's accelerator; the record of the capture's two halves and their places of work */",
              f'#define HR_PEDAL_SUBMIT {where[SUBMIT]:#x}u', f'#define HR_PEDAL_RUNNER {where[RUNNER]:#x}u', f'#define HR_PEDAL_SLOTS {where[SLOTS]:#x}u',
              f'#define HR_PEDAL_ACCELERATED {where[ACCELERATED]:#x}u       /* not 0: the capture\'s last stage is the accelerator\'s */',
+             "/* 1: the capture's layers write an output a second time below the ring's mirror mark (the standard application); 0: not */",
+             f'#define HR_PEDAL_LAYER_MIRROR {int(layers_mirror((args.out / "lifted.c").read_bytes().decode("utf-8")))}',
              *clock,
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",

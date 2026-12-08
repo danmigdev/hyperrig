@@ -31,6 +31,10 @@
 #include <string.h>
 #include "hr_lift.h"
 #include "lifted.h"
+#include "hr_pedal_table.h"
+#ifndef HR_PEDAL_LAYER_MIRROR
+#error "the pedal folder is older than its table's word on the layers' mirror mark: make it again with tools/lift_base_pedal.py"
+#endif
 
 typedef int32_t __attribute__((may_alias)) word;        /* the pedal's words are read where they lie; they lie at multiples of four */
 typedef int16_t __attribute__((may_alias)) half;
@@ -56,7 +60,7 @@ enum {
     INPUT_ROUND = 172,
     INPUT_LEFT = 176,   /* ... shifted left by this, its upper word being the input shifted right by INPUT_HIGH */
     INPUT_HIGH = 180,
-    MIRROR_BELOW = 184, /* an output below this place of the ring is written a second time, RING_SIZE further on */
+    MIRROR_BELOW = 184, /* an output below this place of the ring is written a second time, RING_SIZE further on (HR_PEDAL_LAYER_MIRROR) */
     RING_AT = 188, CONDITION_AT = 192                   /* where the function is: kept in the record as it goes */
 };
 
@@ -87,6 +91,7 @@ struct sums_of {                                        /* what the sums of a la
     const word *tap[15];
     int taps;
     uint32_t round;
+    int live;                                           /* the weights are read where they lie, at every sample: what the call writes may reach them */
 #ifdef HR_FAST_VECTORS
     int32_t by_sample[15][3][4];
     int32_t by_value[46][4];                            /* for each value of a sample (three a tap, then the conditioning one): its three weights and a 0 */
@@ -97,34 +102,37 @@ static inline void sums_of_sample(const struct sums_of *s, uint32_t at, int64_t 
 {
     int k;
 #ifdef HR_FAST_VECTORS
-    int64x2_t low0 = vdupq_n_s64(0), low1 = low0, low2 = low0, high0 = low0, high1 = low0, high2 = low0;
-    for (k = 0; k < s->taps; ++k) {
-        const int32x4_t v = vld1q_s32((const int32_t *)(s->tap[k] + at));
-        const int32x4_t w0 = vld1q_s32(s->by_sample[k][0]), w1 = vld1q_s32(s->by_sample[k][1]), w2 = vld1q_s32(s->by_sample[k][2]);
-        low0 = vmlal_s32(low0, vget_low_s32(w0), vget_low_s32(v));
-        high0 = vmlal_high_s32(high0, w0, v);
-        low1 = vmlal_s32(low1, vget_low_s32(w1), vget_low_s32(v));
-        high1 = vmlal_high_s32(high1, w1, v);
-        low2 = vmlal_s32(low2, vget_low_s32(w2), vget_low_s32(v));
-        high2 = vmlal_high_s32(high2, w2, v);
-    }
-    sum[0] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low0, high0));
-    sum[1] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low1, high1));
-    sum[2] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low2, high2));
-#else
-    const half *w = s->weights;
-    sum[0] = sum[1] = sum[2] = s->round;
-    for (k = 0; k < s->taps; ++k) {
-        const word *from = s->tap[k] + at;
-        int i;
-        for (i = 0; i < 3; ++i, w += 3) {
-            const int64_t v = from[i];
-            sum[0] += (uint64_t)(w[0] * v);
-            sum[1] += (uint64_t)(w[1] * v);
-            sum[2] += (uint64_t)(w[2] * v);
+    if (!s->live) {
+        int64x2_t low0 = vdupq_n_s64(0), low1 = low0, low2 = low0, high0 = low0, high1 = low0, high2 = low0;
+        for (k = 0; k < s->taps; ++k) {
+            const int32x4_t v = vld1q_s32((const int32_t *)(s->tap[k] + at));
+            const int32x4_t w0 = vld1q_s32(s->by_sample[k][0]), w1 = vld1q_s32(s->by_sample[k][1]), w2 = vld1q_s32(s->by_sample[k][2]);
+            low0 = vmlal_s32(low0, vget_low_s32(w0), vget_low_s32(v));
+            high0 = vmlal_high_s32(high0, w0, v);
+            low1 = vmlal_s32(low1, vget_low_s32(w1), vget_low_s32(v));
+            high1 = vmlal_high_s32(high1, w1, v);
+            low2 = vmlal_s32(low2, vget_low_s32(w2), vget_low_s32(v));
+            high2 = vmlal_high_s32(high2, w2, v);
+        }
+        sum[0] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low0, high0));
+        sum[1] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low1, high1));
+        sum[2] = s->round + (uint64_t)vaddvq_s64(vaddq_s64(low2, high2));
+    } else
+#endif
+    {
+        const half *w = s->weights;
+        sum[0] = sum[1] = sum[2] = s->round;
+        for (k = 0; k < s->taps; ++k) {
+            const word *from = s->tap[k] + at;
+            int i;
+            for (i = 0; i < 3; ++i, w += 3) {
+                const int64_t v = from[i];
+                sum[0] += (uint64_t)(w[0] * v);
+                sum[1] += (uint64_t)(w[1] * v);
+                sum[2] += (uint64_t)(w[2] * v);
+            }
         }
     }
-#endif
     {
         const half *w = s->weights + 9 * s->taps;
         sum[0] += (uint64_t)(w[0] * condition);
@@ -324,6 +332,7 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
             step = CHUNK;
         samples = count / 12u;
     }
+    s.live = step == 1;                                 /* sample by sample: what is written may be what is read next */
     do {
         const uint32_t first = done / 4u;               /* the turn's first sample, in words into each tap */
         uint32_t n = 1, i = 0;
@@ -354,7 +363,7 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
             while (from < four) {                       /* into the ring, in runs up to its end; a run's part below MIRROR_BELOW a second time */
                 const uint32_t run = (size - at) / 12u < four - from ? (size - at) / 12u : four - from;
                 memcpy(ring + at, outs + 3u * from, 12u * run);
-                if ((int32_t)at < (int32_t)mirror_below) {
+                if (HR_PEDAL_LAYER_MIRROR && (int32_t)at < (int32_t)mirror_below) {
                     const uint64_t below = ((uint64_t)mirror_below - at + 11u) / 12u;
                     memcpy(ring + at + size, outs + 3u * from, 12u * (below < run ? (uint32_t)below : run));
                 }
@@ -377,7 +386,7 @@ static void layer(struct hr_cpu *c, int taps, int second_form)
                 head[sample + (uint32_t)j] = (word)((uint32_t)head[sample + (uint32_t)j] + SAR((uint32_t)y[j], head_scale));
             }
             to = ring + at;
-            mirror = (int32_t)at < (int32_t)mirror_below ? to + size : to;
+            mirror = HR_PEDAL_LAYER_MIRROR && (int32_t)at < (int32_t)mirror_below ? to + size : to;
             at += 12u;
             if (at == size)
                 at = 0;
@@ -529,8 +538,10 @@ enum { RAM = 0x01C00000u, RAM_END = 0x02000000u };
 static void twice(struct hr_cpu *c, void (*translated)(struct hr_cpu *), void (*mine)(struct hr_cpu *), const char *name, unsigned long *calls)
 {
     static uint8_t *before, *theirs;
-    static char why[160];
+    static char why[400];
     struct hr_cpu was = *c, they;
+    uint32_t k, first = 0, differ = 0;
+    int length;
     if (*calls >= (unsigned long)HR_FAST_CHECK) {
         mine(c);
         return;
@@ -548,7 +559,21 @@ static void twice(struct hr_cpu *c, void (*translated)(struct hr_cpu *), void (*
     *c = was;
     mine(c);
     if (memcmp(theirs, hr_memory + RAM, RAM_END - RAM) || memcmp(they.r, c->r, sizeof they.r) || they.sp != c->sp) {
-        snprintf(why, sizeof why, "%s: this machine's own form differs from the translation", name);
+        /* where: the first word of the RAM that differs and how many bytes do, then each register that differs */
+        for (k = 0; k < RAM_END - RAM; ++k)
+            if (theirs[k] != hr_memory[RAM + k] && !differ++)
+                first = k & ~3u;
+        length = snprintf(why, sizeof why, "%s: this machine's own form differs from the translation", name);
+        if (differ && length < (int)sizeof why) {
+            uint32_t ours, translation;
+            memcpy(&ours, hr_memory + RAM + first, 4);
+            memcpy(&translation, theirs + first, 4);
+            length += snprintf(why + length, sizeof why - (size_t)length, "; %u bytes, the first word at %#x: %#x here, %#x translated",
+                               differ, RAM + first, ours, translation);
+        }
+        for (k = 0; k < 16 && length < (int)sizeof why; ++k)
+            if (they.r[k] != c->r[k])
+                length += snprintf(why + length, sizeof why - (size_t)length, "; r%u %#x here, %#x translated", k, c->r[k], they.r[k]);
         hr_fault(c, why);
     }
 }

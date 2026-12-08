@@ -45,7 +45,14 @@ which is not part of this project's work.
   their translation. `lift_base_pedal.py` leaves them out of the translated C (`lift_listing.py --native`) and writes the
   translation of each beside it. `make ... FAST_CHECK=N pedal` builds a program that does the first N calls of each both ways
   on the same memory and compares every byte of the pedal's RAM and every register; that is how the file is checked. On a
-  machine with NEON a layer sums, bends and puts out four samples at once.
+  machine with NEON a layer sums, bends and puts out four samples at once. In the standard application a layer writes each
+  output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
+  from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
+- `tools/hr_fast_try.c` (`make ... fast-try`): `hrfast.c` against the translation on records it makes up, every call both
+  ways, where runs over sound never go: counts that are no multiple of four, rings that wrap within a call, every kind of
+  mirror mark, shift counts up to 255, values that do not fit, and data that a call writes while it reads them (where
+  `hrfast.c` goes sample by sample, as the pedal does). `hr_fast_try [TRIALS [SEED]]` stops at the first difference and says
+  where it is.
 - `tools/hr_service.c`: HyperRig on a Raspberry Pi as a program.
   - **The pedal.** It is switched on as a pedal is (`hr_pedal_switch_on`): its kept settings are loaded and it plays the
     preset it was left with. `--flash FILE` is the pedal's flash chip, where presets, captures, cab responses and settings
