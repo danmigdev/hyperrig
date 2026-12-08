@@ -41,7 +41,6 @@ volatile int hr_due;
 static int line_done;
 static void (*slice)(int on, void *to);                 /* the program's own clock for hr_due: on before a line goes on, off behind it */
 static void *slice_to;
-static uint32_t heap;
 static const char *fault;
 static int type_at[PLACES];
 static void (*said)(const uint8_t *bytes, unsigned count, void *to);    /* who hears what the console answers to the line it has now */
@@ -192,6 +191,170 @@ static void (*between)(void *to) = silence_between;     /* what makes a block go
 static void *between_to;
 static int in_line;
 
+/* --- what the Pi has more of than the pedal ---
+ *
+ * Memory. The pedal's effects take their memory from its pool (pool_callbacks_pool_take and _give), in the pedal's half a
+ * megabyte of RAM, which is full after two reverbs. The Pi's copy of the pedal's memory has three and a half megabytes above
+ * that (HR_PEDAL_HEAP to HR_PEDAL_HEAP_END) that the pedal's application never touches: the pool is there, with this
+ * allocator, which keeps its lists outside the pedal's memory. A piece that is given back and was not taken here (one of
+ * before the switch-on) goes to the application's own give. The console's line MEM then says the Pi's figures.
+ *
+ * Time. The application admits an effect when the estimate of the chain's cost fits the ticks of a block (the word
+ * HR_PEDAL_BUDGET). Its estimates are the pedal's; on the Pi a block of the whole pedal costs a seventh of the time it lasts.
+ * The budget is BUDGET_TIMES the pedal's. */
+enum { EXTENTS = 2048, BUDGET_TIMES = 4 };
+static struct extent { uint32_t at, size; } free_room[EXTENTS], taken[EXTENTS];
+static unsigned frees, takens;
+static uint32_t budget_set;                             /* the budget as this program last wrote it */
+
+static void pool_begin(void)
+{
+    free_room[0].at = HR_PEDAL_HEAP;
+    free_room[0].size = HR_PEDAL_HEAP_END - HR_PEDAL_HEAP;
+    frees = 1;
+    takens = 0;
+}
+
+static uint32_t pool_take(uint32_t size)
+{
+    unsigned i;
+    size = size ? (size + 15u) & ~15u : 16u;
+    if (takens == EXTENTS)
+        return 0;
+    for (i = 0; i < frees; ++i)
+        if (free_room[i].size >= size) {
+            uint32_t at = free_room[i].at;
+            free_room[i].at += size;
+            free_room[i].size -= size;
+            if (!free_room[i].size) {
+                memmove(free_room + i, free_room + i + 1, (frees - i - 1) * sizeof *free_room);
+                --frees;
+            }
+            taken[takens].at = at;
+            taken[takens++].size = size;
+            memset(HR_AT(at), 0, size);
+            return at;
+        }
+    return 0;
+}
+
+/* 1 when the piece was taken here, and is free again. */
+static int pool_give(uint32_t at)
+{
+    unsigned i, k;
+    struct extent piece;
+    for (i = 0; i < takens && taken[i].at != at; ++i)
+        ;
+    if (i == takens)
+        return 0;
+    piece = taken[i];
+    taken[i] = taken[--takens];
+    for (k = 0; k < frees && free_room[k].at < piece.at; ++k)       /* the free pieces stay in the order of their places */
+        ;
+    if (k > 0 && free_room[k - 1].at + free_room[k - 1].size == piece.at) {
+        free_room[k - 1].size += piece.size;
+        if (k < frees && free_room[k - 1].at + free_room[k - 1].size == free_room[k].at) {
+            free_room[k - 1].size += free_room[k].size;
+            memmove(free_room + k, free_room + k + 1, (frees - k - 1) * sizeof *free_room);
+            --frees;
+        }
+    } else if (k < frees && piece.at + piece.size == free_room[k].at) {
+        free_room[k].at = piece.at;
+        free_room[k].size += piece.size;
+    } else if (frees < EXTENTS) {
+        memmove(free_room + k + 1, free_room + k, (frees - k) * sizeof *free_room);
+        free_room[k] = piece;
+        ++frees;
+    }
+    return 1;
+}
+
+static void pool_figures(uint32_t *total, uint32_t *largest)
+{
+    unsigned i;
+    *total = *largest = 0;
+    for (i = 0; i < frees; ++i) {
+        *total += free_room[i].size;
+        if (free_room[i].size > *largest)
+            *largest = free_room[i].size;
+    }
+}
+
+void f_pool_callbacks_pool_take(struct hr_cpu *c)
+{
+    uint32_t size = c->r[0], at = pool_take(size);
+    ST32(HR_PEDAL_NEED, at ? 0u : size);                 /* what the console says an effect lacked */
+    c->r[0] = at;
+}
+
+void f_pool_callbacks_pool_give(struct hr_cpu *c)
+{
+    if (c->r[0] && !pool_give(c->r[0]))
+        f_pool_callbacks_pool_give_translated(c);
+}
+
+void f_audio_task_set_input(struct hr_cpu *c)
+{
+    uint64_t times = (uint64_t)c->r[0] * BUDGET_TIMES;
+    budget_set = times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
+    ST32(HR_PEDAL_BUDGET, budget_set);
+}
+
+/* The budget that the application wrote by itself (at the start of its sound), made the Pi's too. */
+static void budget_kept(void)
+{
+    uint32_t now = LD32(HR_PEDAL_BUDGET);
+    if (now != budget_set) {
+        uint64_t times = (uint64_t)now * BUDGET_TIMES;
+        budget_set = times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
+        ST32(HR_PEDAL_BUDGET, budget_set);
+    }
+}
+
+/* The console's line MEM with the Pi's figures for the effects' memory: what is free, the largest piece, the effects'
+ * capacity, and which of the large effects fit. The rest as the application says it. */
+static unsigned mem_line(const char *in, unsigned count, char *out, unsigned room)
+{
+    uint32_t total, largest, effects = 0;
+    unsigned i = 0, n = 0;
+    const char *e = strstr(in, " effects=");
+    pool_figures(&total, &largest);
+    if (e && e < in + count)
+        effects = (uint32_t)strtoul(e + 9, 0, 10);
+    while (i < count && n + 64 < room) {
+        unsigned start = i, end;
+        while (i < count && in[i] != ' ' && in[i] != '\n')
+            ++i;
+        end = i;
+#define WORD(key) (end - start > sizeof key - 1 && !memcmp(in + start, key, sizeof key - 1))
+        if (WORD("free="))
+            n += (unsigned)snprintf(out + n, room - n, "free=%u", total);
+        else if (WORD("largest="))
+            n += (unsigned)snprintf(out + n, room - n, "largest=%u", largest);
+        else if (WORD("fxcap="))
+            n += (unsigned)snprintf(out + n, room - n, "fxcap=%u", effects + total);
+        else if (WORD("fit="))
+            n += (unsigned)snprintf(out + n, room - n, "fit=%u", largest);
+        else if (WORD("fitsum="))
+            n += (unsigned)snprintf(out + n, room - n, "fitsum=%u", total);
+        else if (WORD("fits=")) {                       /* each large effect fits when the largest piece holds the largest of them */
+            unsigned k;
+            for (k = start; k < end && n + 2 < room; ++k)
+                out[n++] = in[k] == '0' && k > start && in[k - 1] == ':' && largest >= 65536 ? '1' : in[k];
+        }
+#undef WORD
+        else {
+            if (end - start > room - n - 2)
+                break;
+            memcpy(out + n, in + start, end - start);
+            n += end - start;
+        }
+        if (i < count && n + 1 < room)
+            out[n++] = in[i++];
+    }
+    return n;
+}
+
 static void hook(struct hr_cpu *c, uint32_t address);
 
 /* What the translated code leaves to this program. A line that was asked to give way does so behind any of them, too. */
@@ -270,8 +433,13 @@ static void hook(struct hr_cpu *c, uint32_t address)
         }
     } else if (address == HR_PEDAL_SEND) {              /* the console sends r1 bytes at r0: to whoever gave the line */
         uint32_t at = c->r[0], count = c->r[1];
-        if (said && count <= HR_PEDAL_END && at <= HR_PEDAL_END - count)
-            said(HR_AT(at), count, said_to);
+        if (said && count <= HR_PEDAL_END && at <= HR_PEDAL_END - count) {
+            static char own[1024];
+            if (count > 9 && count < 900 && !memcmp(HR_AT(at), "MEM heap=", 9))
+                said((const uint8_t *)own, mem_line((const char *)HR_AT(at), count, own, sizeof own), said_to);
+            else
+                said(HR_AT(at), count, said_to);
+        }
         c->r[0] = 0;
     } else
         hr_fault(c, "a service of the pedal's system that this program does not do");
@@ -281,13 +449,7 @@ void hr_call(struct hr_cpu *c, uint32_t address)
 {
     unsigned lo = 0, hi = hr_function_count;
     if (address == HR_PEDAL_ALLOCATOR) {                /* r0: the bytes that are asked for; the answer: where they are, or 0 */
-        uint32_t size = (c->r[0] + 7u) & ~7u, at = heap;
-        if (size > HR_PEDAL_HEAP_END - heap) {
-            c->r[0] = 0;
-            return;
-        }
-        heap += size;
-        c->r[0] = at;
+        c->r[0] = pool_take(c->r[0]);
         return;
     }
     address &= ~1u;
@@ -438,7 +600,7 @@ static int begin(const char *image, int mode, int switched_on)
             return -1;
         }
     fclose(f);
-    heap = HR_PEDAL_HEAP;
+    pool_begin();
     for (k = 0; k < PLACES; ++k)
         type_at[k] = -1;
     for (k = 0; k < TASKS; ++k) {
@@ -505,6 +667,7 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i, (uint32_t)in[i]);
         ST32(HR_PEDAL_IN + 8u * (uint32_t)i + 4u, 0);
     }
+    budget_kept();
     between_call(f_ram_callbacks_input_block, HR_PEDAL_IN);
     go_on(0);
     /* On a pedal the second processor does what the sound task left to it while the first goes on. Here it does it behind

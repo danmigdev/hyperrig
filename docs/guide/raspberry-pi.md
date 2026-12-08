@@ -58,7 +58,7 @@ The code lets one device in. The app keeps the key it gets with it, and connects
 | No footswitches, lights or battery | The Pi has none: play it with MIDI. |
 | No Bluetooth, no USB audio, no processor speed test | Those are the pedal's hardware; the editor does not show them for a Pi. |
 | Two effects of the base set are refused: **pitchpro** and **spectral** | They need a part of the pedal's chip that the Pi does not have. |
-| The memory and the time for effects are the pedal's | The Pi runs the pedal's firmware as it is, with its limits ([CPU and memory limits](limits.md)). |
+| More memory and time for effects | The effects have about 3.5 MB of memory on the Pi, where the pedal has about 120 KB, and four times the pedal's processing budget: a chain of twelve effects with three reverbs fits. The firmware's own maximum of four reverbs of a kind stays ([CPU and memory limits](limits.md)). |
 
 ## If it does not connect
 

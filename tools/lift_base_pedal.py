@@ -41,6 +41,9 @@ PAUSE, RESUME, HOLD, TAKE, GIVE = 'audio_pause_pause_audio', 'audio_pause_resume
 # What the program that runs the C has in a form of its own (platform/rpi/core/hrfast.c): the four layers of the capture's
 # network, where nine tenths of a block's time are. Their translation is written beside them, to compare with.
 NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_layer15', 'capture_live_layer15_shift')
+# What the Pi does otherwise than the pedal, because it has more than the pedal (platform/rpi/core/hrpedal.c): the effects' pool
+# (take and give) in the memory above the pedal's own, and the time budget of a block (set_input) four times the pedal's.
+OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_input')
 # The last stage of the capture's network (its head) is given by the application to an accelerator of the pedal's chip, which
 # writes the result into the pedal's memory by itself. No machine but the pedal has it. The program that runs the C is told
 # where the application hands that work over (SUBMIT), and does it with the application's own software form of the stage
@@ -67,7 +70,7 @@ def main(argv=None):
     at = sound.places(lift_listing.Program(elf), where)
     starts = console.start_of(where)
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
-    more = MORE + (HEAD,) + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME])) + tuple(x for name in NATIVE for x in ('--native', name))
+    more = MORE + (HEAD,) + tuple(name for name, _ in starts) + ('--yield', '--hook-at', hex(where[RESUME])) + tuple(x for name in NATIVE + OWN for x in ('--native', name))
     if sound.lift(elf, args.out, where, at, more=more, hooks=(console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT), by_hand=console.BY_HAND, flash=True):
         print('some function that these reach is not translated: see above')
         return 1
@@ -113,6 +116,8 @@ def main(argv=None):
              f'#define HR_PEDAL_TEXT {console.TEXT:#x}u               /* where a line of the console stands */', f'#define HR_PEDAL_TEXT_ROOM {TEXT_ROOM}u',
              "/* what the application's main task does when a pedal is switched on, before the mode it plays in (lift_check_console.py, START) */",
              '#define HR_PEDAL_SWITCH_ON(call) ' + ' '.join(f'call(f_{name}, {", ".join(str(n) for n in (tuple(numbers) + (0, 0, 0))[:3])});' for name, numbers in starts),
+             "/* the time budget of a block in the pedal's ticks, and where the bytes stand that an effect lacked */",
+             f'#define HR_PEDAL_BUDGET {where["L01c32db0"] + 48:#x}u', f'#define HR_PEDAL_NEED {where["L01c26890"] + 468:#x}u',
              f'#define HR_PEDAL_ALLOCATOR {effect.ALLOCATOR:#x}u', f'#define HR_PEDAL_HEAP {effect.HEAP:#x}u', f'#define HR_PEDAL_HEAP_END {effect.HEAP_END:#x}u',
              f'#define HR_PEDAL_IN {sound.IN:#x}u                /* 128 frames in, two words each */', f'#define HR_PEDAL_OUT {sound.OUT:#x}u               /* 128 frames out */',
              f'#define HR_PEDAL_TASK_STACK {sound.TASK_STACK:#x}u', f'#define HR_PEDAL_SECOND_STACK {sound.SECOND_STACK:#x}u',

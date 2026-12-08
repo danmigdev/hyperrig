@@ -214,6 +214,16 @@ card running and its outputs silent; nothing was listened to, and none of this i
 - The desktop program finds the Pi, installs HyperRig on it with the name and the password of the Pi's user, connects with
   the key that install made, edits the chain, and reads and sets the Pi's sound card and MIDI input in its settings.
 
+## More room than on the pedal
+
+The Pi's copy of the pedal's memory has three and a half megabytes above the pedal's own half megabyte, which the pedal's
+application never touches. `hrpedal.c` takes over the application's pool for its effects (`pool_callbacks_pool_take` and
+`_give`, `lift_listing.py --native`) with an allocator of its own there, and the console's `MEM` line says the Pi's
+figures, which the editor's memory meter reads. The application admits an effect when the estimate of the chain's cost fits
+a budget of ticks a block; the Pi's budget is four times the pedal's (`audio_task_set_input`). On a Raspberry Pi 4 a chain
+of twelve effects (three reverbs among them, 240 KB) ran with the longest block at 818 microseconds of 2,667. What stays: at
+most four reverbs of the kind that keep a large state (a number of the application's own), and sixteen places.
+
 ## What is not here yet
 
 - The first listening, and a measure of the delay from input to output.
@@ -224,7 +234,6 @@ card running and its outputs silent; nothing was listened to, and none of this i
   MIDI's own turn, so nothing is sent out by MIDI. A preset that MIDI changes is seen by an editor when it next asks, which
   it does several times a second.
 - Two effects of the base application (`pitchpro`, `spectral`) and its own cab responses: they need the chip's transform.
-- The pedal's limits are the Pi's too: the memory for effects, and the count of what a chain costs.
 
 In the rig (`hrrig.c`), which is apart from the pedal's program: the amp capture and presets as the pedal keeps them.
 HyperRig's effects work on whole numbers as on the pedal (full level is 2^23 in 32 bits); the rig around them works in
