@@ -52,7 +52,14 @@ which is not part of this project's work.
   reverbs' three all-pass filters in a row (`diffusion_kernels_all_pass_cascade`), the filter that splits a sample in two
   (`filter_kernels_split_filter`, the most called of the effects' pieces), the change of rate with its one-pole filter
   (`resampling_kernels_resample`) and the eight lines of the reverbs mixed, with the filter against a constant behind
-  them (`line_mixers_line_mix`), each the same to the bit. In the standard application a layer writes each
+  them (`line_mixers_line_mix`), first-order sections in a row (`filter_kernels_section_cascade`), a one-pole filter and
+  a ring reader's step (`rate_leaves_one_pole`, `rate_leaves_read_rate`), the effects' change of rate by two with a
+  half-band filter of four or five pairs of taps (`effect_resampling_down4`, `_up4`, `_down5`, `_up5`, one hand-written
+  form for both), and the block's own steps that every block goes through (its peak,
+  its shifts and gains, the clip to 24 bits, the converter's words, the copy of words, the listener's tap:
+  `block_leaves_*`, `block_gain_*`, `pattern_removal_peak`, `ram_callbacks_convert`, `dsp_stage_copy`, `audio_task_tap`),
+  each the same to the bit. A piece that calls another function of the application, or keeps many words on its stack, is
+  left to its translation for now: its stack holds the return addresses of the build. In the standard application a layer writes each
   output a second time below a mark of its ring, in the one with Bluetooth audio it does not: `lift_base_pedal.py` reads which
   from the translation and puts it in the table (`HR_PEDAL_LAYER_MIRROR`), and `hrfast.c` refuses a pedal folder without it.
 - **The application's main task** runs in `hrpedal.c` as a third task, where the translation has it (`HR_PEDAL_MAIN`):

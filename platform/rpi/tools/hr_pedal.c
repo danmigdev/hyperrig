@@ -105,11 +105,11 @@ int main(int argc, char **argv)
 #ifdef HR_FAST_CHECK
     {                                                   /* a build that does this machine's own functions both ways (core/hrfast.c) */
         unsigned hr_fast_checked(unsigned long *counts, const char **names, unsigned room);
-        unsigned long n[16];
-        const char *name[16];
-        unsigned k, count = hr_fast_checked(n, name, 16);
+        unsigned long n[48];
+        const char *name[48];
+        unsigned k, count = hr_fast_checked(n, name, 48);
         printf("this machine's own functions against their translation, calls compared:");
-        for (k = 0; k < count && k < 16; ++k)
+        for (k = 0; k < count && k < 48; ++k)
             printf("%s %s %lu", k ? "," : "", name[k], n[k]);
         printf(": %s\n", hr_pedal_fault() ? "NOT the same" : "the same in every byte of the pedal's RAM and every register");
     }

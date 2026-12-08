@@ -67,13 +67,39 @@ enum {
 
 /* The registers r4 to r15 and the return that a function of the pedal keeps for its caller, where it puts them: on the
  * pedal's stack, below what the caller has there (the place is written as on the pedal, and read by nobody). */
+static void kept_these(const struct hr_cpu *c, unsigned mask, int with_return)   /* bit k: register k, in their order, then the return */
+{
+    unsigned n = with_return ? 1u : 0u, k;
+    uint32_t at;
+    for (k = 0; k < 16; ++k)
+        n += mask >> k & 1u;
+    at = c->sp - 4u * n;
+    for (k = 0; k < 16; ++k)
+        if (mask >> k & 1u) {
+            ST32(at, c->r[k]);
+            at += 4u;
+        }
+    if (with_return)
+        ST32(at, c->rets);
+}
+
+static void kept_up_to(const struct hr_cpu *c, int last)     /* r4 to LAST, then the return */
+{
+    kept_these(c, (2u << last) - 16u, 1);
+}
+
 static void kept_for_caller(const struct hr_cpu *c)
 {
-    const uint32_t sp = c->sp - 52u;
-    int k;
-    for (k = 0; k < 12; ++k)
-        ST32(sp + 4u * (uint32_t)k, c->r[4 + k]);
-    ST32(sp + 48u, c->rets);
+    kept_up_to(c, 15);
+}
+
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+
+/* A product of two Q31 numbers as 64 bits, over 2^31 and rounded toward zero (the pedal adds 2^31 - 1 to one below 0 first). */
+static inline int64_t toward_zero(int64_t product)
+{
+    return (int64_t)((uint64_t)product + (product < 0 ? 0x7FFFFFFFu : 0u)) >> 31;
 }
 
 /* The three sums of a sample: every tap's three values, each times its three weights, beginning with ROUND; the conditioning
@@ -590,12 +616,6 @@ static void all_pass_cascade(struct hr_cpu *c)
 #ifdef HR_NATIVE_filter_kernels_split_filter
 enum { S_IN = 0, S_REST = 4, S_COUNT = 8, S_B = 12, S_A = 16, S_STATE = 20, S_SIDE = 24, S_SUM = 28, S_GAIN = 32 };    /* in bytes */
 
-/* A product of two Q31 numbers as 64 bits, over 2^31 and rounded toward zero (the pedal adds 2^31 - 1 to one below 0 first). */
-static int64_t toward_zero(int64_t product)
-{
-    return (int64_t)((uint64_t)product + (product < 0 ? 0x7FFFFFFFu : 0u)) >> 31;
-}
-
 static void split_filter(struct hr_cpu *c)
 {
     const uint32_t record = c->r[0], count = LD32(record + S_COUNT);
@@ -769,7 +789,574 @@ static void line_mix(struct hr_cpu *c)
 #define HR_FAST_MIX(x)
 #endif
 
-#define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x)
+/* --- first-order sections in a row, in place: filter_kernels_section_cascade ---
+ *
+ * SECTIONS sections, each with four words of state (STATES, 16 bytes a section: X1, Y1, X2, Y2), over COUNT samples one section
+ * after the other. A section is two first-order stages with the same G: Y1 = X1 + (X - Y1) G, then X1 = X; Y2 = X2 + (Y1 - Y2)
+ * G, then X2 = Y1; the sample becomes Y2. Each product Q31, rounded toward zero. */
+#ifdef HR_NATIVE_filter_kernels_section_cascade
+enum { C_SAMPLES = 0, C_STATES = 4, C_COUNT = 8, C_SECTIONS = 12, C_GAIN = 16 };
+
+static void section_cascade(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], samples = LD32(record + C_SAMPLES), count = LD32(record + C_COUNT);
+    const uint32_t sections = LD32(record + C_SECTIONS);
+    const int32_t g = (int32_t)LD32(record + C_GAIN);
+    uint32_t state = LD32(record + C_STATES), r0 = record, r1 = c->r[1], r2 = c->r[2], r3 = c->r[3], s, k;
+    kept_up_to(c, 15);
+    for (s = 0; s < sections; ++s, state += 16u) {
+        uint32_t x1 = LD32(state), y1 = LD32(state + 4u), x2 = LD32(state + 8u), y2 = LD32(state + 12u), at = samples;
+        r3 = count & 1u;
+        for (k = 0; k < count; ++k, at += 4u) {
+            const uint32_t x = LD32(at);
+            const int64_t first = (int64_t)(int32_t)(x - y1) * g;
+            int64_t second, kept;
+            y1 = x1 + (uint32_t)toward_zero(first);
+            x1 = x;
+            second = (int64_t)(int32_t)(y1 - y2) * g;
+            r3 = second < 0 ? 0xFFFFFFFFu : 0u;
+            kept = toward_zero(second);
+            r0 = (uint32_t)kept;
+            r1 = (uint32_t)((uint64_t)kept >> 32);
+            y2 = x2 + r0;
+            x2 = y1;
+            ST32(at, y2);
+        }
+        r2 = 0;
+        ST32(state, x1);
+        ST32(state + 4u, y1);
+        ST32(state + 8u, x2);
+        ST32(state + 12u, y2);
+    }
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[2] = r2;
+    c->r[3] = r3;
+}
+#define HR_FAST_SECTIONS(x) x(filter_kernels_section_cascade, section_cascade)
+#else
+#define HR_FAST_SECTIONS(x)
+#endif
+
+/* --- a one-pole filter: rate_leaves_one_pole ---
+ *
+ * COUNT samples of IN filtered into OUT: Y = Y A + X B (Q31, the sum rounded toward zero), Y kept in the record. The input is
+ * read one sample ahead, as the pedal reads it. */
+#ifdef HR_NATIVE_rate_leaves_one_pole
+enum { P_IN = 0, P_OUT = 4, P_COUNT = 8, P_B = 20, P_A = 24, P_STATE = 28 };
+
+static void one_pole(struct hr_cpu *c)
+{
+    const uint32_t record = c->r[0], count = LD32(record + P_COUNT);
+    const int32_t b = (int32_t)LD32(record + P_B), a = (int32_t)LD32(record + P_A);
+    uint32_t in = LD32(record + P_IN), out = LD32(record + P_OUT), y = LD32(record + P_STATE), high = c->r[3], x, k;
+    kept_for_caller(c);
+    ST32(c->sp - 56u, record);                          /* the record, where the pedal's function keeps it */
+    x = LD32(in);
+    in += 4u;
+    for (k = 0; k < count; ++k) {
+        const uint64_t both = (uint64_t)((int64_t)(int32_t)y * a) + (uint64_t)((int64_t)(int32_t)x * b);
+        int64_t filtered;
+        x = LD32(in);
+        in += 4u;
+        filtered = toward_zero((int64_t)both);
+        y = (uint32_t)filtered;
+        high = (uint32_t)((uint64_t)filtered >> 32);
+        ST32(out, y);
+        out += 4u;
+    }
+    ST32(record + P_STATE, y);
+    c->r[0] = record;                                   /* as the pedal's function leaves them */
+    c->r[1] = x;
+    c->r[2] = y;
+    c->r[3] = high;
+}
+#define HR_FAST_ONE_POLE(x) x(rate_leaves_one_pole, one_pole)
+#else
+#define HR_FAST_ONE_POLE(x)
+#endif
+
+/* --- how far a ring's reader is from where it should be: rate_leaves_read_rate ---
+ *
+ * Of ring K of a record of rings (BASE: their sizes at + 80, the places written at + 160, the places read at + 240, 16 bits of
+ * a fraction under the whole samples): the distance from the reader to the writer, a ring's size more when it is below 0, is
+ * taken from TARGET and held within N times SCALE either way, divided by N (a shift for 32 and 64, as the pedal does it), and
+ * taken from 2^16: the reader's step for the next N samples. Into *OUT: whether that step is not 1, or the reader stands
+ * between two samples. SCALE and OUT are the two words on the caller's stack. */
+#ifdef HR_NATIVE_rate_leaves_read_rate
+static void read_rate(struct hr_cpu *c)
+{
+    const uint32_t base = c->r[0], k = c->r[1], n = c->r[2], target = c->r[3];
+    const uint32_t scale = LD32(c->sp), out = LD32(c->sp + 4u);
+    uint32_t written, here, distance, limit, step, between, moved;
+    kept_up_to(c, 6);
+    written = LD32(base + 160u + 4u * k);
+    here = LD32(base + 240u + 4u * k);
+    distance = (written << 16) - here;
+    if ((int32_t)distance < 0)
+        distance += LD32(base + 80u + 4u * k) << 16;
+    limit = scale * n;
+    distance = target - distance;
+    step = (int32_t)distance <= (int32_t)limit ? (uint32_t)most((int32_t)distance, (int32_t)(0u - limit)) : limit;
+    step = n == 32u ? SAR(step, 5) : n == 64u ? SAR(step, 6) : SDIV(step, n);
+    between = (here & 0xFFFFu) != 0;
+    step = 0x10000u - step;
+    moved = (step != 0x10000u) | between;
+    ST32(out, moved);
+    c->r[0] = step;                                     /* as the pedal's function leaves them */
+    c->r[1] = moved;
+    c->r[2] = between;
+    c->r[3] = out;
+}
+#define HR_FAST_READ_RATE(x) x(rate_leaves_read_rate, read_rate)
+#else
+#define HR_FAST_READ_RATE(x)
+#endif
+
+/* --- the block's own steps: 128 samples, four at a time ---
+ *
+ * block_leaves_peak: the block's peak, as the largest above 0 and the smallest below 0 made positive (the most negative number
+ * counting as the largest positive one), each at least 0.
+ * block_leaves_shift: the block shifted right (arithmetically) in place.
+ * block_gain_shift: a block shifted right into another, and its smallest and largest sample (each at least 0 from 0).
+ * ram_callbacks_convert: COUNT samples of 24 bits, every second word of the converter's frames, sign-extended and put at 31 bits
+ * (times 2^7) into a block, four at a time while four are left; and the peak as above (here the most negative number counts as
+ * itself). */
+#ifdef HR_NATIVE_block_leaves_peak
+static void leaves_peak(struct hr_cpu *c)
+{
+    const uint32_t at = c->r[0];
+    int32_t low = 0, high = 0, top = 0, pair = 0;
+    uint32_t k;
+    kept_up_to(c, 9);
+    for (k = 0; k < 512u; k += 16u) {
+        const int32_t w0 = (int32_t)LD32(at + k), w1 = (int32_t)LD32(at + k + 4u), w2 = (int32_t)LD32(at + k + 8u), w3 = (int32_t)LD32(at + k + 12u);
+        low = least(low, least(least(w0, w1), least(w2, w3)));
+        pair = most(w0, w1);
+        top = most(pair, most(w2, w3));
+        high = most(high, top);
+    }
+    c->r[0] = (uint32_t)most(high, low == INT32_MIN ? INT32_MAX : -low);
+    c->r[1] = (uint32_t)top;                            /* as the pedal's function leaves them */
+    c->r[2] = (uint32_t)pair;
+    c->r[3] = 512u;
+}
+#define HR_FAST_PEAK(x) x(block_leaves_peak, leaves_peak)
+#else
+#define HR_FAST_PEAK(x)
+#endif
+
+#ifdef HR_NATIVE_block_leaves_shift
+static void leaves_shift(struct hr_cpu *c)
+{
+    const uint32_t at = c->r[0], by = c->r[1];
+    uint32_t k;
+    kept_up_to(c, 6);
+    for (k = 0; k < 512u; k += 16u) {
+        const uint32_t w1 = LD32(at + k + 4u), w3 = LD32(at + k + 12u), w2 = LD32(at + k + 8u);
+        ST32(at + k, SAR(LD32(at + k), by));
+        ST32(at + k + 4u, SAR(w1, by));
+        ST32(at + k + 8u, SAR(w2, by));
+        ST32(at + k + 12u, SAR(w3, by));
+    }
+    c->r[2] = 512u;                                     /* as the pedal's function leaves them */
+    c->r[3] = at + 496u;
+}
+#define HR_FAST_SHIFT(x) x(block_leaves_shift, leaves_shift)
+#else
+#define HR_FAST_SHIFT(x)
+#endif
+
+#ifdef HR_NATIVE_block_gain_shift
+static void gain_shift(struct hr_cpu *c)
+{
+    const uint32_t to = c->r[0], from = c->r[1], by = c->r[2];
+    int32_t low = 0, high = 0, top = 0;
+    uint32_t k;
+    kept_up_to(c, 12);
+    for (k = 0; k < 512u; k += 16u) {
+        const int32_t w0 = (int32_t)SAR(LD32(from + k), by), w1 = (int32_t)SAR(LD32(from + k + 4u), by);
+        const int32_t w3 = (int32_t)SAR(LD32(from + k + 12u), by), w2 = (int32_t)SAR(LD32(from + k + 8u), by);
+        ST32(to + k, (uint32_t)w0);
+        ST32(to + k + 4u, (uint32_t)w1);
+        ST32(to + k + 8u, (uint32_t)w2);
+        ST32(to + k + 12u, (uint32_t)w3);
+        low = least(low, least(least(w0, w1), least(w2, w3)));
+        top = most(most(w0, w1), most(w2, w3));
+        high = most(high, top);
+    }
+    c->r[0] = (uint32_t)low;                            /* the smallest and the largest, and as the pedal's function leaves them */
+    c->r[1] = (uint32_t)high;
+    c->r[3] = (uint32_t)top;
+}
+#define HR_FAST_GAIN_SHIFT(x) x(block_gain_shift, gain_shift)
+#else
+#define HR_FAST_GAIN_SHIFT(x)
+#endif
+
+#ifdef HR_NATIVE_ram_callbacks_convert
+static int32_t from_converter(uint32_t word)            /* 24 bits, sign-extended, at 31 */
+{
+    return (int32_t)SAR(word << 8, 1);
+}
+
+static void convert(struct hr_cpu *c)
+{
+    const uint32_t to = c->r[0], count = c->r[2];
+    uint32_t from = c->r[1], i = 0, r3 = c->r[3];
+    int32_t low = 0, high = 0;
+    kept_up_to(c, 12);
+    while ((int32_t)(i + 4u) <= (int32_t)count) {
+        const uint32_t a3 = LD32(from + 24u), a2 = LD32(from + 16u), a1 = LD32(from + 8u), a0 = LD32(from);
+        const int32_t v0 = from_converter(a0), v1 = from_converter(a1), v2 = from_converter(a2), v3 = from_converter(a3);
+        from += 32u;
+        ST32(to + 4u * i, (uint32_t)v0);
+        ST32(to + 4u * i + 4u, (uint32_t)v1);
+        ST32(to + 4u * i + 8u, (uint32_t)v2);
+        ST32(to + 4u * i + 12u, (uint32_t)v3);
+        low = least(low, least(least(v0, v1), least(v2, v3)));
+        r3 = (uint32_t)most(most(v0, v1), most(v2, v3));
+        high = most(high, (int32_t)r3);
+        i += 4u;
+    }
+    while ((int32_t)i < (int32_t)count) {
+        const int32_t v = from_converter(LD32(from));
+        from += 8u;
+        ST32(to + 4u * i, (uint32_t)v);
+        low = least(low, v);
+        high = most(high, v);
+        r3 = (uint32_t)v;
+        ++i;
+    }
+    c->r[0] = (uint32_t)most(high, (int32_t)(0u - (uint32_t)low));
+    c->r[1] = from;                                     /* as the pedal's function leaves them */
+    c->r[3] = r3;
+}
+#define HR_FAST_CONVERT(x) x(ram_callbacks_convert, convert)
+#else
+#define HR_FAST_CONVERT(x)
+#endif
+
+/* --- a copy of words, four at a time while four are left: dsp_stage_copy (COUNT words from FROM to TO) --- */
+#ifdef HR_NATIVE_dsp_stage_copy
+static void stage_copy(struct hr_cpu *c)
+{
+    uint32_t to = c->r[0], from = c->r[1], r[4], k, j;
+    const uint32_t count = c->r[2];
+    for (j = 0; j < 4; ++j)
+        r[j] = c->r[j];
+    kept_these(c, 0x1F0u, 0);                           /* r4 to r8, and no return: the pedal's function calls nothing */
+    for (k = count >> 2; k; --k) {
+        for (j = 0; j < 4; ++j, from += 4u)
+            r[j] = LD32(from);
+        for (j = 0; j < 4; ++j, to += 4u)
+            ST32(to, r[j]);
+    }
+    for (k = count & 3u; k; --k, from += 4u, to += 4u) {
+        r[0] = LD32(from);
+        ST32(to, r[0]);
+    }
+    for (j = 0; j < 4; ++j)                             /* as the pedal's function leaves them */
+        c->r[j] = r[j];
+}
+#define HR_FAST_STAGE_COPY(x) x(dsp_stage_copy, stage_copy)
+#else
+#define HR_FAST_STAGE_COPY(x)
+#endif
+
+/* --- a block's gain, two samples at a time ---
+ *
+ * block_gain_ramp: each sample of FROM, shifted right by SHIFT (the word on the caller's stack), times a gain that grows by STEP
+ * before each sample from START, over 2^23, into TO; the smallest and the largest that came out (each from 0).
+ * block_gain_scale: each sample of FROM, shifted right by SHIFT, times GAIN over 2^16, into TO; the smallest and the largest.
+ * block_gain_clip: each sample held within 24 bits; how many were not.
+ * pattern_removal_peak: the block's peak, the largest above 0 and the smallest below 0 made positive, each from 0. */
+#ifdef HR_NATIVE_block_gain_ramp
+static void gain_ramp(struct hr_cpu *c)
+{
+    const uint32_t to = c->r[0], from = c->r[1], step = c->r[3], by = LD32(c->sp);
+    uint32_t gain = c->r[2], k;
+    int32_t low = 0, high = 0;
+    kept_these(c, 0xDFF0u, 1);                          /* r4 to r12, r14, r15, the return */
+    for (k = 0; k < 512u; k += 8u) {
+        const uint32_t w0 = SAR(LD32(from + k), by), w1 = LD32(from + k + 4u);
+        const int32_t first = (int32_t)(uint32_t)((uint64_t)((int64_t)(int32_t)w0 * (int32_t)(step + gain)) >> 23);
+        int32_t second;
+        ST32(to + k, (uint32_t)first);
+        gain += 2u * step;
+        second = (int32_t)(uint32_t)((uint64_t)((int64_t)(int32_t)SAR(w1, by) * (int32_t)gain) >> 23);
+        ST32(to + k + 4u, (uint32_t)second);
+        low = least(least(low, first), second);
+        high = most(most(high, first), second);
+    }
+    c->r[0] = (uint32_t)low;
+    c->r[1] = (uint32_t)high;
+    c->r[2] = gain;                                     /* as the pedal's function leaves it */
+}
+#define HR_FAST_GAIN_RAMP(x) x(block_gain_ramp, gain_ramp)
+#else
+#define HR_FAST_GAIN_RAMP(x)
+#endif
+
+#ifdef HR_NATIVE_block_gain_scale
+static void gain_scale(struct hr_cpu *c)
+{
+    const uint32_t to = c->r[0], from = c->r[1], by = c->r[3];
+    const int32_t gain = (int32_t)c->r[2];
+    uint32_t k;
+    int32_t low = 0, high = 0;
+    kept_these(c, 0xDFF0u, 1);                          /* r4 to r12, r14, r15, the return */
+    for (k = 0; k < 512u; k += 8u) {
+        const uint32_t w0 = SAR(LD32(from + k), by), w1 = LD32(from + k + 4u);
+        const int32_t first = (int32_t)(uint32_t)((uint64_t)((int64_t)(int32_t)w0 * gain) >> 16);
+        int32_t second;
+        ST32(to + k, (uint32_t)first);
+        second = (int32_t)(uint32_t)((uint64_t)((int64_t)(int32_t)SAR(w1, by) * gain) >> 16);
+        ST32(to + k + 4u, (uint32_t)second);
+        low = least(low, least(first, second));
+        high = most(high, most(first, second));
+    }
+    c->r[0] = (uint32_t)low;
+    c->r[1] = (uint32_t)high;
+    c->r[2] = 512u;                                     /* as the pedal's function leaves it */
+}
+#define HR_FAST_GAIN_SCALE(x) x(block_gain_scale, gain_scale)
+#else
+#define HR_FAST_GAIN_SCALE(x)
+#endif
+
+#ifdef HR_NATIVE_block_gain_clip
+static void gain_clip(struct hr_cpu *c)
+{
+    const uint32_t at = c->r[0];
+    uint32_t k, clipped = 0;
+    kept_up_to(c, 7);
+    for (k = 0; k < 128u; ++k) {
+        const int32_t v = (int32_t)LD32(at + 4u * k);
+        if (v >= 0x800000 || v < -0x800000) {
+            ST32(at + 4u * k, v >= 0x800000 ? 0x7FFFFFu : 0xFF800000u);
+            ++clipped;
+        }
+    }
+    c->r[0] = clipped;
+    c->r[1] = clipped;                                  /* as the pedal's function leaves them */
+    c->r[2] = 128u;
+    c->r[3] = 0x7FFFFFu;
+}
+#define HR_FAST_GAIN_CLIP(x) x(block_gain_clip, gain_clip)
+#else
+#define HR_FAST_GAIN_CLIP(x)
+#endif
+
+#ifdef HR_NATIVE_pattern_removal_peak
+static void removal_peak(struct hr_cpu *c)
+{
+    const uint32_t at = c->r[0];
+    int32_t low = 0, high = 0;
+    uint32_t k;
+    kept_up_to(c, 7);
+    for (k = 0; k < 512u; k += 16u) {
+        const int32_t w0 = (int32_t)LD32(at + k), w1 = (int32_t)LD32(at + k + 4u), w2 = (int32_t)LD32(at + k + 8u), w3 = (int32_t)LD32(at + k + 12u);
+        low = least(least(least(least(low, w0), w1), w2), w3);
+        high = most(most(most(most(high, w0), w1), w2), w3);
+    }
+    c->r[0] = (uint32_t)most(high, (int32_t)(0u - (uint32_t)low));
+    c->r[1] = 512u;                                     /* as the pedal's function leaves them */
+    c->r[2] = (uint32_t)low;
+    c->r[3] = (uint32_t)high;
+}
+#define HR_FAST_REMOVAL_PEAK(x) x(pattern_removal_peak, removal_peak)
+#else
+#define HR_FAST_REMOVAL_PEAK(x)
+#endif
+
+/* --- what the sound task lets a listener have: audio_task_tap ---
+ *
+ * When WHICH is the tap the state asks for (a byte of the state at 25), up to 128 samples of FROM go into the tap's buffer (at
+ * 456 of the state: where it is, how far it is filled, its end), as many as there is room for, and the filling goes on. */
+#ifdef HR_NATIVE_audio_task_tap
+static void task_tap(struct hr_cpu *c)
+{
+    const uint32_t which = c->r[0], from = c->r[1], state = HR_PEDAL_STATE;
+    uint32_t buffer, end, filled, room, k;
+    kept_up_to(c, 6);
+    c->r[2] = state;
+    c->r[3] = LD8U(state + 25u);
+    if (c->r[3] != which)
+        return;
+    buffer = LD32(state + 456u);
+    end = LD32(state + 464u);
+    filled = LD32(state + 460u);
+    c->r[0] = filled;
+    c->r[3] = buffer;
+    if (!buffer || end <= filled)
+        return;
+    room = end - filled < 128u ? end - filled : 128u;
+    for (k = 0; k < room; ++k)
+        ST32(buffer + 4u * filled + 4u * k, LD32(from + 4u * k));
+    c->r[0] = filled + room;
+    c->r[3] = buffer + 4u * filled;
+    ST32(state + 460u, filled + room);
+}
+#define HR_FAST_TAP(x) x(audio_task_tap, task_tap)
+#else
+#define HR_FAST_TAP(x)
+#endif
+
+/* --- the effects' change of rate by two: effect_resampling_down4, _up4, _down5, _up5 ---
+ *
+ * A symmetric half-band filter of N pairs of taps (Q31): BAND[j] for the two samples 2j + 1 away from the middle, four pairs
+ * in the "4" functions, five in the "5" ones. Down: each output is the middle input (times one half) and its neighbours, two
+ * inputs for each output, four outputs a turn; the sum over 2^31. Up: each input goes out as it is, and before it the point
+ * half way to the one before, from the 2N around it, four inputs a turn; the sum over 2^30. Both rounded down and held within
+ * 31 bits (the largest of its sign; below 0 one more than the most negative). The pedal reads and writes in a fixed order,
+ * the outputs mixed with the reads: kept here, for an output that lies over its input. COUNT (outputs down, inputs up) is a
+ * multiple of four and not 0: the pedal's loop ends only on it. */
+#if defined(HR_NATIVE_effect_resampling_down4) || defined(HR_NATIVE_effect_resampling_up4) || \
+    defined(HR_NATIVE_effect_resampling_down5) || defined(HR_NATIVE_effect_resampling_up5)
+static const int32_t BAND4[4] = { 665320397, -177530276, 65670763, -20310474 };
+static const int32_t BAND5[5] = { 670538396, -191090179, 82421978, -34042030, 11421924 };
+
+/* A sum over 2^SHIFT, held within 31 bits; HIGH gets the word the pedal leaves in the sum's upper register (all ones but the
+ * top bit when it was held), and the result says whether it was held. */
+static int held(uint64_t sum, unsigned shift, uint32_t *value, uint32_t *high)
+{
+    const int64_t s = (int64_t)sum >> shift;
+    *value = (uint32_t)s;
+    *high = (uint32_t)((uint64_t)s >> 32);
+    if ((int32_t)*high == (int32_t)*value >> 31)
+        return 0;
+    *value = *high >> 31 ? 0x80000001u : 0x7FFFFFFFu;
+    *high = 0x7FFFFFFFu;
+    return 1;
+}
+
+/* The 2N taps over the samples T[0] to T[2N - 1], times BAND[N - 1] ... BAND[0], BAND[0] ... BAND[N - 1], as 64 bits that wrap. */
+static uint64_t band_sum(const uint32_t *t, const int32_t *band, unsigned n)
+{
+    uint64_t sum = 0;
+    unsigned k;
+    for (k = 0; k < 2u * n; ++k)
+        sum += (uint64_t)((int64_t)(int32_t)t[k] * band[k < n ? n - 1u - k : k - n]);
+    return sum;
+}
+
+static uint64_t times_half(uint32_t middle)
+{
+    return (uint64_t)((int64_t)(int32_t)middle * 0x40000000);
+}
+
+/* Down: the turn's four middles are MIDDLE bytes back and 8, 16, 24 bytes on from there; the taps of the first two from FIRST
+ * bytes back, of the last two 16 bytes on. */
+static void down_by_two(struct hr_cpu *c, const int32_t *band, unsigned n)
+{
+    const uint32_t end = c->r[1] + (c->r[2] << 2), first = 16u * n - 8u, middle = 8u * n - 4u;
+    uint32_t from = c->r[0], to = c->r[1], centre[4], t[11], k, value, high, r0 = 0, r1 = 0, r3 = 0;
+    kept_for_caller(c);
+    ST32(c->sp - 56u, end);                             /* the end, where the pedal's function keeps it */
+    centre[0] = LD32(from - middle);
+    centre[1] = LD32(from - middle + 8u);
+    do {
+        uint64_t one, two;
+        for (k = 0; k <= 2u * n; ++k)
+            t[k] = LD32(from - first + 8u * k);
+        one = band_sum(t, band, n) + times_half(centre[0]);
+        two = band_sum(t + 1, band, n) + times_half(centre[1]);
+        centre[2] = LD32(from - middle + 16u);
+        held(one, 31, &value, &high);
+        ST32(to, value);
+        centre[3] = LD32(from - middle + 24u);
+        held(two, 31, &value, &high);
+        ST32(to + 4u, value);
+        for (k = 0; k <= 2u * n; ++k)
+            t[k] = LD32(from - first + 16u + 8u * k);
+        one = band_sum(t, band, n) + times_half(centre[2]);
+        two = band_sum(t + 1, band, n) + times_half(centre[3]);
+        centre[0] = LD32(from - middle + 32u);
+        held(one, 31, &value, &r1);
+        ST32(to + 8u, value);
+        centre[1] = LD32(from - middle + 40u);
+        r0 = held(two, 31, &value, &r3) ? value : (uint32_t)((int32_t)value >> 31);
+        ST32(to + 12u, value);
+        from += 32u;
+        to += 16u;
+    } while (to != end);
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[2] = end;
+    c->r[3] = r3;
+}
+
+/* Up: T[k] is the sample BACK - 4k bytes back; the inputs that go out as they are, T[N] and T[N + 1], are written as soon as
+ * the one behind each is read, as the pedal writes them. */
+static void up_by_two(struct hr_cpu *c, const int32_t *band, unsigned n)
+{
+    const uint32_t end = c->r[0] + (c->r[2] << 2), back = 8u * n - 4u;
+    uint32_t from = c->r[0], to = c->r[1], t[11], k, value, high, r0 = 0, r1 = 0, r3 = 0;
+    kept_for_caller(c);
+    ST32(c->sp - 56u, end);                             /* the end, where the pedal's function keeps it */
+    t[0] = LD32(from - back);
+    t[1] = LD32(from - back + 4u);
+    do {
+        uint64_t one, two;
+        unsigned half;
+        for (half = 0; half < 2; ++half) {              /* the turn's first four outputs, then its last four */
+            const uint32_t at = from - back + 8u * half, out = to + 16u * half;
+            for (k = 2; k <= 2u * n; ++k) {
+                t[k] = LD32(at + 4u * k);
+                if (k == n + 1u)
+                    ST32(out + 4u, t[n]);
+                else if (k == n + 2u)
+                    ST32(out + 12u, t[n + 1u]);
+            }
+            one = band_sum(t, band, n);
+            two = band_sum(t + 1, band, n);
+            t[0] = LD32(at + 8u);                       /* the next half's first two, read again where the pedal reads them */
+            held(one, 30, &value, half ? &r1 : &high);
+            ST32(out, value);
+            t[1] = LD32(at + 12u);
+            r0 = held(two, 30, &value, half ? &r3 : &high) ? value : (uint32_t)((int32_t)value >> 31);
+            ST32(out + 8u, value);
+        }
+        from += 16u;
+        to += 32u;
+    } while (from != end);
+    c->r[0] = r0;                                       /* as the pedal's function leaves them */
+    c->r[1] = r1;
+    c->r[2] = end;
+    c->r[3] = r3;
+}
+#endif
+
+#ifdef HR_NATIVE_effect_resampling_down4
+static void down4(struct hr_cpu *c) { down_by_two(c, BAND4, 4); }
+#define HR_FAST_DOWN4(x) x(effect_resampling_down4, down4)
+#else
+#define HR_FAST_DOWN4(x)
+#endif
+#ifdef HR_NATIVE_effect_resampling_up4
+static void up4(struct hr_cpu *c) { up_by_two(c, BAND4, 4); }
+#define HR_FAST_UP4(x) x(effect_resampling_up4, up4)
+#else
+#define HR_FAST_UP4(x)
+#endif
+#ifdef HR_NATIVE_effect_resampling_down5
+static void down5(struct hr_cpu *c) { down_by_two(c, BAND5, 5); }
+#define HR_FAST_DOWN5(x) x(effect_resampling_down5, down5)
+#else
+#define HR_FAST_DOWN5(x)
+#endif
+#ifdef HR_NATIVE_effect_resampling_up5
+static void up5(struct hr_cpu *c) { up_by_two(c, BAND5, 5); }
+#define HR_FAST_UP5(x) x(effect_resampling_up5, up5)
+#else
+#define HR_FAST_UP5(x)
+#endif
+
+#define HR_FAST_EFFECTS(x) HR_FAST_CASCADE(x) HR_FAST_SPLIT(x) HR_FAST_RESAMPLE(x) HR_FAST_MIX(x) HR_FAST_SECTIONS(x) HR_FAST_ONE_POLE(x) \
+    HR_FAST_READ_RATE(x) HR_FAST_PEAK(x) HR_FAST_SHIFT(x) HR_FAST_GAIN_SHIFT(x) HR_FAST_CONVERT(x) HR_FAST_STAGE_COPY(x) \
+    HR_FAST_GAIN_RAMP(x) HR_FAST_GAIN_SCALE(x) HR_FAST_GAIN_CLIP(x) HR_FAST_REMOVAL_PEAK(x) HR_FAST_TAP(x) HR_FAST_DOWN4(x) HR_FAST_UP4(x) \
+    HR_FAST_DOWN5(x) HR_FAST_UP5(x)
 
 /* Each function of the application that this file does, and what does it here. */
 #define HR_FAST_LIST(x) x(capture_live_layer6, layer6) x(capture_live_layer6_shift, layer6_shift) x(capture_live_layer15, layer15) \

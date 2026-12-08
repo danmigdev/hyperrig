@@ -40,11 +40,14 @@ TEXT_ROOM = effect.HEAP - console.TEXT                 # a line stands behind th
 PAUSE, RESUME, HOLD, TAKE, GIVE = 'audio_pause_pause_audio', 'audio_pause_resume_audio', 'dispatch_helpers_audio_hold', 'L02040614', 'L0204074c'
 # What the program that runs the C has in a form of its own (platform/rpi/core/hrfast.c): the four layers of the capture's
 # network, where nine tenths of a block's time are, the network's head, HyperRig's copy of words that the capture uses (in
-# a build that has it), and the effects' pieces written by hand so far (shared by many effects, the reverbs' among them).
+# a build that has it), and the pieces of the effects and of the block's own steps written by hand so far.
 # Their translation is written beside them, to compare with.
 NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_layer15', 'capture_live_layer15_shift',
           'capture_live_head3', 'hr_capture_copy_words', 'diffusion_kernels_all_pass_cascade', 'filter_kernels_split_filter',
-          'resampling_kernels_resample', 'line_mixers_line_mix')
+          'resampling_kernels_resample', 'line_mixers_line_mix', 'filter_kernels_section_cascade', 'rate_leaves_one_pole',
+          'rate_leaves_read_rate', 'block_leaves_peak', 'block_leaves_shift', 'block_gain_shift', 'ram_callbacks_convert',
+          'dsp_stage_copy', 'block_gain_ramp', 'block_gain_scale', 'block_gain_clip', 'pattern_removal_peak', 'audio_task_tap',
+          'effect_resampling_down4', 'effect_resampling_up4', 'effect_resampling_down5', 'effect_resampling_up5')
 # What the Pi does otherwise than the pedal, because it has more than the pedal (platform/rpi/core/hrpedal.c): the effects' pool
 # (take and give) in the memory above the pedal's own, and the time budget of a block (set_input) four times the pedal's.
 OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_input')
