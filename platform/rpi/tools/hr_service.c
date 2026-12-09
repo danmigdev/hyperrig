@@ -194,15 +194,22 @@ static double longest_us;
 
 /* A block of a line: its copies one behind the other, each fed by the one before it inside (what it held behind its second
  * bank, or its output where it did not get there), the last one's output the line's. */
+/* A line's block: its copies in series, each fed by the one before; a copy that plays nested (a branch of a split in another
+ * copy, core/hrpedal.c) is left out. The global EQ is the last copy's of the series, which a preset can change. */
 static void lane_block(int k, const int32_t *in, int32_t *left, int32_t *right)
 {
     const struct lane *l = &lanes[k];
     int32_t held_left[FRAMES], held_right[FRAMES], card[FRAMES];
-    int c, i, held;
+    int c, i, held, last = l->copies - 1;
+    while (last > 0 && hr_pedal_nested(l->pedal[last]))
+        --last;
     hr_pedal_use(l->pedal[0]);
+    hr_pedal_inner(last != 0);
     hr_pedal_block(in, left, right);
     held = hr_pedal_held(held_left, held_right);
     for (c = 1; c < l->copies; ++c) {
+        if (hr_pedal_nested(l->pedal[c]))
+            continue;
         if (held)
             for (i = 0; i < FRAMES; ++i) {
                 held_left[i] = left[i] * 8;             /* 24 bits up to the application's scale */
@@ -210,6 +217,7 @@ static void lane_block(int k, const int32_t *in, int32_t *left, int32_t *right)
             }
         memcpy(card, left, sizeof card);               /* what its own input sees (its meters): the copy before's output */
         hr_pedal_use(l->pedal[c]);
+        hr_pedal_inner(c != last);
         hr_pedal_feed(HR_PEDAL_FED_LINE, held_left, held_right);
         hr_pedal_block(card, left, right);
         held = hr_pedal_held(held_left, held_right);
@@ -1200,6 +1208,7 @@ static void copy_places(struct lane *l)
         hr_pedal_inner(c < l->copies - 1);
         hr_pedal_use(was);
     }
+    hr_pedal_lane(l->pedal, l->copies);                 /* the line's copies, in order: blocks that stand for branches name them */
 }
 
 static int copies_apply(int k, int wanted)

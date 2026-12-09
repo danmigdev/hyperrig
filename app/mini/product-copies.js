@@ -17,7 +17,8 @@
 (() => {
   /* eslint-disable no-undef */
   const onPi = () => typeof hrPiPlace === "function" && !!hrPiPlace();
-  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, sub: "0", lastL: null, parts: [], vids: new Map(), A: 0, amps: [], models: [], rows: [], ampCopy: -1, groups: { P: [], Q: [] }, ready: false };
+  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, sub: "0", lastL: null, parts: [], vids: new Map(), A: 0, amps: [], models: [], rows: [], ampCopy: -1,
+    nested: new Map(), stands: [], groups: { P: [], Q: [] }, ready: false };
   const BANK = 10, ALL = 16, SPLITS = 3, POOLS = 4, POOLED = new Set([27, 31, 32, 33, 34, 35]);
   const VID = (c, id) => (c ? 100 * c + id : id);
   /* An AMP block that stands as a block has rows, so that a preset file and a backup keep it as any block: its capture's
@@ -29,6 +30,13 @@
     { idx: 4, name: "treble", min: -120, max: 120, def: 0 }, { idx: 5, name: "presence", min: -120, max: 120, def: 0 },
     { idx: 6, name: "gain", min: -120, max: 120, def: 0 }] };
   const EQ_WORDS = ["volume", "bass", "mid", "treble", "presence", "(?:gain|drive)"];
+  /* A branch of a split that holds an AMP block is played by copies of its own, nested (core/hrpedal.c, nested copies): in the
+   * copy that has the split an EQ block stands for it and says so in its rows: bass and treble -15, the mid's frequency 4,300 +
+   * how many copies, its level + 16 how far behind that copy the first of them is. The page never sees that block: it sees the
+   * branch's own blocks in its place. */
+  const STAND = { type: "eq", low: -15, hz: 4300, most: 23 };
+  const standOf = it => (it && it.type === STAND.type && it.p && it.p[0] === STAND.low && it.p[3] === STAND.low && it.p[2] > STAND.hz && it.p[2] <= STAND.hz + STAND.most
+    ? { offset: it.p[1] + 16, count: it.p[2] - STAND.hz } : null);
   const AMP_VID = c => 100 * c + 99;
   const isAmpVid = v => typeof v === "number" && v % 100 === 99;
   const copyOf = v => Math.floor(v / 100);
@@ -111,11 +119,22 @@
     const all = CC.n > 1 ? await askAll("FXS", FXS_END, 6000) : [await ask(0, "FXS", FXS_END, 3000)];
     CC.parts = all.map(parse);
     if (CC.parts.some(p => !p.done)) return false;
+    CC.nested = new Map();
+    CC.stands = [];
+    CC.parts.forEach((p, c) => {
+      for (const b of PQ) for (const it of p.chain[b]) {
+        const s = standOf(it);
+        if (!s || c + s.offset + s.count > CC.n) continue;
+        const st = { c, id: it.id, bank: b, lane: it.lane || 0, first: c + s.offset, count: s.count };
+        CC.stands.push(st);
+        for (let k = st.first; k < st.first + st.count; k++) CC.nested.set(k, st);
+      }
+    });
     CC.amps = CC.parts.map(p => !!p.amp.present);
-    CC.A = Math.max(0, CC.amps.indexOf(true));
+    CC.A = Math.max(0, CC.amps.findIndex((a, c) => a && !CC.nested.has(c)));    /* the page's own AMP: the first of the series */
     if (CC.ampCopy >= CC.n || (CC.ampCopy >= 0 && !CC.amps[CC.ampCopy])) CC.ampCopy = -1;
     CC.vids.clear();
-    CC.parts.forEach((p, c) => { for (const b of PQ) for (const it of p.chain[b]) CC.vids.set(VID(c, it.id), { c, id: it.id, bank: b, it }); });
+    CC.parts.forEach((p, c) => { for (const b of PQ) for (const it of p.chain[b]) if (!standOf(it)) CC.vids.set(VID(c, it.id), { c, id: it.id, bank: b, it }); });
     for (let c = 0; c < CC.n; c++)                      /* the capture each AMP block plays, for its look */
       if (CC.amps[c] && c !== CC.A) {
         const m = (await ask(c, "MODEL", "MODEL", 2000)).map(l => /^MODEL '([^']*)'/.exec(l)).find(Boolean);
@@ -138,25 +157,43 @@
   function merged() {
     const out = [], groups = { P: [], Q: [] }, n = { P: 0, Q: 0 };
     let mem = 0;
-    const put = (B, c, p, b, l) => {
+    const ampLine = c => `FX Q0 id=99 amp on=${CC.parts[c].amp.on === 0 ? 0 : 1} p=${(CC.rows[c] || [-1, 0, 0, 0, 0, 0, 0]).join(",")} ticks=0 l=0 g=-1 fu=0 mem=0`;
+    /* a line of copy C's bank B as the page's bank PB; OVER: the branch it is in, for a nested copy's line (the split's copy,
+     * its bank and split, the branch) */
+    const put = (PB, c, b, l, over) => {
       const m = /^FX [PQ]\d+ id=(\d+) /.exec(l), g = / g=(-?\d+)/.exec(l);
-      let line = l.replace(/^FX [PQ]\d+ id=\d+ /, `FX ${B}${n[B]++} id=${VID(c, +m[1])} `);
-      if (g && +g[1] >= 0) {
-        let k = groups[B].findIndex(x => x.c === c && x.b === b && x.g === +g[1]);
-        if (k < 0) { groups[B].push({ c, b, g: +g[1] }); k = groups[B].length - 1; }
+      const st = !over && CC.stands.find(x => x.c === c && x.id === +m[1]);
+      if (st) {                                         /* the block that stands for a branch: the branch's copies' blocks */
+        const o = { c, b, g: g ? +g[1] : -1, lane: +((/ l=(\d+)/.exec(l) || [0, 0])[1]) };
+        for (let k = st.first; k < st.first + st.count; k++) {
+          const q = CC.parts[k];
+          if (!q) continue;
+          for (const x of q.raws.P) put(PB, k, "P", x, o);
+          if (q.amp.present) put(PB, k, "Q", ampLine(k), o);
+          for (const x of q.raws.Q) put(PB, k, "Q", x, o);
+        }
+        return;
+      }
+      let line = l.replace(/^FX [PQ]\d+ id=\d+ /, `FX ${PB}${n[PB]++} id=${VID(c, +m[1])} `);
+      const key = over || (g && +g[1] >= 0 ? { c, b, g: +g[1] } : null);
+      if (over) line = line.replace(/ l=\d+/, ` l=${over.lane}`);
+      if (key && key.g >= 0) {
+        let k = groups[PB].findIndex(x => x.c === key.c && x.b === key.b && x.g === key.g);
+        if (k < 0) { groups[PB].push({ c: key.c, b: key.b, g: key.g }); k = groups[PB].length - 1; }
         line = line.replace(/ g=-?\d+/, ` g=${k}`);
       }
       out.push(line);
     };
     CC.parts.forEach((p, c) => {
-      if (c < CC.A) { for (const b of PQ) for (const l of p.raws[b]) put("P", c, p, b, l); }
-      else if (c === CC.A) { for (const l of p.raws.P) put("P", c, p, "P", l); for (const l of p.raws.Q) put("Q", c, p, "Q", l); }
-      else {
-        for (const l of p.raws.P) put("Q", c, p, "P", l);
-        if (p.amp.present) out.push(`FX Q${n.Q++} id=${AMP_VID(c)} amp on=${p.amp.on === 0 ? 0 : 1} p=${(CC.rows[c] || [-1, 0, 0, 0, 0, 0, 0]).join(",")} ticks=0 l=0 g=-1 fu=0 mem=0`);
-        for (const l of p.raws.Q) put("Q", c, p, "Q", l);
-      }
       mem += p.mem || 0;
+      if (CC.nested.has(c)) return;                     /* listed in the branch it plays */
+      if (c < CC.A) { for (const b of PQ) for (const l of p.raws[b]) put("P", c, b, l); }
+      else if (c === CC.A) { for (const l of p.raws.P) put("P", c, "P", l); for (const l of p.raws.Q) put("Q", c, "Q", l); }
+      else {
+        for (const l of p.raws.P) put("Q", c, "P", l);
+        if (p.amp.present) put("Q", c, "Q", ampLine(c));
+        for (const l of p.raws.Q) put("Q", c, "Q", l);
+      }
     });
     const a = CC.parts[ampAt()] || CC.parts[0];
     out.push(`FXS amp=${CC.amps[CC.A] ? 1 : 0} on=${a && a.amp.on === 0 ? 0 : 1}`);
@@ -202,31 +239,45 @@
         out.push({ k: "fx", size: 1, pooled: POOLED.has(typeId(b.type)) ? 1 : 0, items: [{ ...b, lane: 0 }] });
         continue;
       }
-      const items = [...s.A.map(id => ({ ...block(id), lane: 1 })), ...s.B.map(id => ({ ...block(id), lane: 2 }))].filter(x => x.type);
+      const branch = (ids, lane) => {
+        if (!ids.some(id => isAmpVid(id) || id === "new-amp")) return ids.map(id => ({ ...block(id), lane })).filter(x => x.type);
+        const list = entries(ids.map(id => ({ k: "fx", id })));      /* played by copies of its own: one block stands for it */
+        return list.length ? [{ vid: null, type: STAND.type, it: null, lane, stand: { list } }] : [];
+      };
+      const items = [...branch(s.A, 1), ...branch(s.B, 2)];
       if (items.length) out.push({ k: "grp", size: items.length, pooled: items.filter(x => POOLED.has(typeId(x.type))).length, items, mix: s.mix, xo: s.xo, eq: s.eq });
     }
     return out;
   }
   /* Where an entry is now: the copy of its block (of its first block, for a split) or of its AMP block; null for a new one. */
-  function now(e) {
-    if (e.k === "amp") return e.vid != null && !e.fresh ? copyOf(e.vid) : null;
-    const it = e.items.find(x => x.vid != null), v = it && local(it.vid);
-    return v ? v.c : null;
+  function nowOf(e) {
+    let c = null;
+    if (e.k === "amp") c = e.vid != null && !e.fresh ? copyOf(e.vid) : null;
+    else { const it = e.items.find(x => x.vid != null), v = it && local(it.vid); c = v ? v.c : null; }
+    return c != null && CC.nested.has(c) ? null : c;      /* one that is in a branch's copies now is laid as a new one */
   }
   /* The entries over the copies, in order: each copy's first bank (before its AMP block), its AMP block, its second bank. What is
    * where it can stay stays there: an entry never goes back to an earlier copy to fill a place that was left, and one that is in
    * a later copy keeps it, unless something behind it in the chain is in an earlier copy still (then it comes to where the chain
    * is); only where a copy is full does an entry go on to the next one (the second bank of a copy without an AMP block, in
    * stereo, or the first bank of the copy whose AMP block comes after it). */
-  function lay(list) {
+  function lay(list, fresh) {
     const copies = [newCopy()];
     const at = c => { while (copies.length <= c) copies.push(newCopy()); return copies[c]; };
-    const ampLater = (c, from) => list.slice(from).some(e => e.k === "amp" && !e.absent && now(e) === c);
+    const now = fresh ? () => null : nowOf;
+    const ampLater = fresh ? (c, from) => !at(c).amp && list.slice(from).some(e => e.k === "amp" && !e.absent)
+      : (c, from) => list.slice(from).some(e => e.k === "amp" && !e.absent && now(e) === c);
     const ahead = (c, from) => list.slice(from).every(e => (e.k === "amp" && e.absent) || now(e) == null || now(e) >= c);
     let ci = 0, phase = ampLater(0, 0) ? "P" : "Q";
     list.forEach((e, i) => {
       if (e.k === "amp") {
         if (e.absent) { phase = "Q"; return; }
+        if (fresh) {                                    /* a branch's AMP block: the copy it begins, or the next */
+          if (at(ci).amp || at(ci).Q.length) ci++;
+          at(ci).amp = e;
+          phase = "Q";
+          return;
+        }
         const want = now(e);
         if (want != null && want > ci && ahead(want, i + 1)) ci = want;
         else if (!(want === ci && !at(ci).amp) && !(want == null && !at(ci).amp && !at(ci).Q.length && !ampLater(ci, i + 1))) ci++;
@@ -236,11 +287,25 @@
       }
       const cur = now(e);
       if (cur != null && cur > ci && ahead(cur, i + 1)) { ci = cur; phase = ampLater(ci, i) ? "P" : "Q"; }
+      if (fresh && phase === "Q" && !at(ci).amp && ampLater(ci, i)) phase = "P";
       while (!fits(at(ci), phase, e)) { ci++; phase = ampLater(ci, i) ? "P" : "Q"; }
       at(ci)[phase].push(e);
       at(ci).pooled += e.pooled;
     });
     return copies;
+  }
+  /* The series as lay makes it, then behind it the copies of each branch that holds an AMP block, in the order of the series'
+   * copies and of their splits: each block that stands for a branch is told where its copies are. */
+  function layAll(list) {
+    const plan = lay(list), series = plan.length;
+    for (let c = 0; c < series; c++) for (const b of PQ) for (const e of plan[c][b]) for (const it of e.items) {
+      if (!it.stand) continue;
+      const sub = lay(it.stand.list, true);
+      it.stand.first = plan.length;
+      it.stand.count = sub.length;
+      for (const x of sub) { x.nestedBy = c; plan.push(x); }
+    }
+    return plan;
   }
 
   /* A copy's scenes: which are kept, and the one that plays (SNAPS). */
@@ -255,7 +320,8 @@
     return ask(c, `FXP ${id} ${k} ${v}`, "FXP", 2000);
   }
   /* A copy's working state as it stands (its blocks' rows and on), by the copy's ids. */
-  const working = c => { const w = new Map(); for (const b of PQ) for (const it of CC.parts[c].chain[b]) w.set(it.id, { p: it.p.slice(), on: it.on }); return w; };
+  const workingOf = fx => { const w = new Map(); for (const b of PQ) for (const it of fx.chain[b]) w.set(it.id, { p: it.p.slice(), on: it.on }); return w; };
+  const working = c => workingOf(CC.parts[c]);
   /* A copy put back as it was after its scenes were gone through: the scene that played, then whatever differs from WAS. */
   async function putBack(c, was, cur) {
     if (cur >= 0) await ask(c, `SNAP ${cur}`, "SNAP", 3000);
@@ -302,7 +368,7 @@
     {                                                   /* what is added fits the time the copies share */
       let more = 0;
       for (const x of plan) {
-        for (const b of PQ) for (const e of x[b]) for (const it of e.items) if (it.vid == null) more += (S.types[it.type] && S.types[it.type].cost) || 0;
+        for (const b of PQ) for (const e of x[b]) for (const it of e.items) if (it.vid == null && !it.stand) more += (S.types[it.type] && S.types[it.type].cost) || 0;
         if (x.amp && x.amp.fresh) more += CC.ampTicks;
       }
       const [used, budget] = load();
@@ -325,7 +391,7 @@
     }
     /* the blocks that leave their copy, and their values in each scene, read before they go */
     const target = new Map(), fresh = [], moving = [], leaving = [], sceneVals = new Map();
-    want.forEach((x, c) => { for (const b of PQ) for (const e of x[b]) for (const it of e.items) { if (it.vid == null) fresh.push({ c, b, it }); else target.set(it.vid, { c, b }); } });
+    want.forEach((x, c) => { for (const b of PQ) for (const e of x[b]) for (const it of e.items) { if (it.stand) continue; if (it.vid == null) fresh.push({ c, b, it }); else target.set(it.vid, { c, b }); } });
     for (const [vid, v] of CC.vids) { const t = target.get(vid); if (!t || t.c !== v.c) { leaving.push(v); if (t) moving.push({ vid, from: v, to: t }); } }
     let cur = -1;
     for (const s of new Set(moving.map(m => m.from.c))) {
@@ -376,6 +442,36 @@
           await ask(t, `SNAPSAVE ${k}`, "SNAPSAVE", 3000);
         }
         await putBack(t, was, cur);
+      }
+    }
+    /* the blocks that stand for branches: one that stands in that copy's bank already is kept, else one is made; their rows (in
+     * every scene too, so that no scene brings another chain back) say which copies play the branch; one not wanted goes */
+    await read();
+    for (let c = 0; c < CC.n; c++) {
+      const need = [], have = CC.stands.filter(x => x.c === c), used = new Set(), set = [];
+      for (const b of PQ) for (const e of want[c][b]) for (const it of e.items) if (it.stand) need.push({ b, it });
+      for (const nd of need) {
+        const st = nd.it.stand, rows = [STAND.low, st.first - c - 16, STAND.hz + st.count, STAND.low];
+        const same = h => h.first === st.first && h.count === st.count;
+        const h = have.find(x => !used.has(x.id) && x.bank === nd.b && same(x)) || have.find(x => !used.has(x.id) && x.bank === nd.b);
+        let id;
+        if (h) { used.add(h.id); id = h.id; } else {
+          const r = await ask(c, `FXA ${nd.b} 99 ${STAND.type}`, l => l.startsWith("FX cpu") || l.startsWith("ERR"), 4000), got = r.map(l => /^FXA id=(\d+)/.exec(l)).find(Boolean);
+          if (!got) { err = err || r.find(l => l.startsWith("ERR")) || "ERR FXA"; continue; }
+          id = +got[1];
+        }
+        nd.it.made = id;
+        if (!h || !same(h)) set.push({ id, rows });
+      }
+      for (const x of have) if (!used.has(x.id)) { const r = await ask(c, `FXR ${x.id}`, "FXR", 3000); if (/^ERR/.test(r[0] || "")) err = err || r[0]; }
+      if (!set.length) continue;
+      const rowsIn = async () => { for (const x of set) { for (let k = 0; k < 4; k++) await ask(c, `FXP ${x.id} ${k} ${x.rows[k]}`, "FXP", 2000); await ask(c, `FXE ${x.id} 1`, "FXE", 2000); } };
+      await rowsIn();
+      const sc = await scenesOf(c);
+      if (sc.list.length) {
+        const was = workingOf(parse(await ask(c, "FXS", FXS_END, 3000)));
+        for (const k of sc.list) { await ask(c, `SNAP ${k}`, "SNAP", 3000); await rowsIn(); await ask(c, `SNAPSAVE ${k}`, "SNAPSAVE", 3000); }
+        await putBack(c, was, sc.cur);
       }
     }
     /* each copy's order, splits and their mixes, as the page plans them */
@@ -459,7 +555,7 @@
     m = /^FXA ([PQ]) (\d+) (\S+)$/.exec(line);
     if (m) {
       const seg = m[3] === "amp" ? { k: "fx", id: "new-amp" } : { k: "fx", id: "new", fresh: m[3] };
-      const r = await apply(lay(entries(withBlock(await segsNow(), m[1], +m[2], seg))));
+      const r = await apply(layAll(entries(withBlock(await segsNow(), m[1], +m[2], seg))));
       if (r.err && r.made == null && m[3] !== "amp") return [r.err];
       const a = merged().find(l => l.startsWith("FXS cpu="));
       if (m[3] === "amp" && !(r.madeAmp >= 0)) return [r.err || "ERR FXA no room for the AMP block"];
@@ -471,7 +567,7 @@
       const segs = await segsNow(), vid = +m[1], at = segs.findIndex(s => (s.k === "fx" && s.id === vid) || (s.k === "grp" && hrIds(s).includes(vid)));
       if (at < 0) return ["ERR FXM no such block"];
       const seg = segs[at].k === "fx" ? segs.splice(at, 1)[0] : (segs[at].A = segs[at].A.filter(x => x !== vid), segs[at].B = segs[at].B.filter(x => x !== vid), { k: "fx", id: vid });
-      const r = await apply(lay(entries(withBlock(normalize(segs), m[2], +m[3], seg))));
+      const r = await apply(layAll(entries(withBlock(normalize(segs), m[2], +m[3], seg))));
       return r.err ? [r.err] : [`FXM ok ${vid} ${m[2]} ${m[3]}`];
     }
     m = /^(FXMIX|FXXO) ([PQ]) (\d+)( .*)?$/.exec(line);
@@ -546,7 +642,7 @@
     try {
       for (const id of gone) { const x = await route(`FXR ${id}`, "FXR"); if (/^ERR/.test(x[0] || "")) r.err = r.err || x[0]; }
       await read();
-      if (!r.err) r = await apply(lay(entries(segs.filter(s => !(s.k === "fx" && gone.includes(s.id))))));
+      if (!r.err) r = await apply(layAll(entries(segs.filter(s => !(s.k === "fx" && gone.includes(s.id))))));
       if (o.sel !== undefined) S.sel = o.sel;
       if (r.err) toast("Couldn't rearrange the chain: " + errText(r.err), "err");
       edMark("other");
@@ -691,12 +787,21 @@
         if (!onPi() || !S.types || !S.types.amp) return firstList.apply(this, arguments);
         const amp = S.types.amp;
         let opts = o;
-        if (o && o.amp && S.ampPresent) {
-          const lane = !!at && (at.t === "lane" || at.t === "newgrp");
-          opts = { ...o, amp: { fn: () => onPick("amp"), disabled: lane, note: lane ? "serial only" : "", title: "" } };
-        }
+        if (o && o.amp && (S.ampPresent || (at && (at.t === "lane" || at.t === "newgrp"))))   /* another, or one in a branch */
+          opts = { ...o, amp: { fn: () => onPick("amp"), disabled: false, note: "", title: "" } };
         delete S.types.amp;
         try { return firstList.call(this, m, onPick, opts); } finally { S.types.amp = amp; }
+      };
+    }
+    /* A preset that is not whole after its load (product-ui.js): the list of presets is the first copy's, whose stored blocks have
+     * the EQ blocks that stand for branches, which the page does not see. */
+    if (typeof hrLeftOutNow === "function") {
+      const first = hrLeftOutNow;
+      hrLeftOutNow = function () {                       // eslint-disable-line no-global-assign
+        const left = first.apply(this, arguments);
+        if (!onPi()) return left;
+        for (const st of CC.stands) if (st.c === 0) { const k = left.indexOf(STAND.type); if (k >= 0) left.splice(k, 1); }
+        return left;
       };
     }
     /* The page's own AMP block chosen again (a click, a key, its menu) after another one: its panel's lines go to its copy. */
