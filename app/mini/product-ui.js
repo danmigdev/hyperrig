@@ -43,6 +43,9 @@ function hrTunerRoom(none) {
  * same, and decide where they meet: only the second is in stereo, so a chain of more than ten has ten there and the first ones in the other; and neither a
  * split nor drives with oversampling that stand side by side, which the firmware works as one, are divided. */
 const HR_SECTION = 10, HR_CHAIN = 16;
+/* On a Raspberry Pi a chain is copies of the pedal's application one behind the other, and none of these limits holds there: the
+ * processor and the memory are its limits (product-copies.js lays a chain over the copies). */
+const hrFree = () => typeof hrPiCopies === "function" && hrPiCopies();
 const HR_LEAD = new Set([3, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23]), HR_FOLLOW = new Set([9, 10, 17, 18, 19, 20, 22, 23]);      // the effects of the firmware's group_first and group_length
 let hrNew = null;                                                                                                                // a block that was just added, before the chain is read again
 const hrIds = s => s.k === "fx" ? [s.id] : s.k === "grp" ? [...s.A, ...s.B] : [];
@@ -88,13 +91,14 @@ function hrArrange(segs) {
 /* The section a block is added to before it is moved to its place: that of what follows there, or the other when it is full. */
 function hrBank(segs, loc) {
   loc = loc || { t: "serial", si: segs.length };
-  if (S.ampPresent) return locBank(segs, loc);
+  if (S.ampPresent || hrFree()) return locBank(segs, loc);
   const next = segs[loc.si], bank = !next ? "Q" : next.k === "amp" ? "P" : next.k === "grp" ? next.bank : (findInst(next.id) || { bank: "Q" }).bank;
   return S.chain[bank].length < HR_SECTION ? bank : bank === "P" ? "Q" : "P";
 }
 
 /* Whether the sections can meet somewhere with one block more, and if not why. A chain of sixteen is refused by the rules. */
 function hrFits(loc) {
+  if (hrFree()) return true;
   const segs = cloneSegs(curSegs());
   loc = loc || { t: "serial", si: segs.length };
   if (S.ampPresent || (hrCount(segs) >= HR_CHAIN && !DEMO)) return true;
@@ -119,7 +123,7 @@ function* hrMoves(sim, tid, placed) {
 
 /* After a block was taken away, or the capture: the sections meet where they should again. */
 async function hrSettle() {
-  if (S.ampPresent || !S.chain.P.length) return;
+  if (hrFree() || S.ampPresent || !S.chain.P.length) return;
   const cur = flatCurrent(S.chain), segs = hrArrange(curSegs());
   if (!segs || !planCommands(cur, flatten(segs, cur)).length) return;
   const g = /^grp:([PQ]):(\d+)$/.exec(String(S.sel)), at = g ? findGrp(curSegs(), g[1], +g[2]) : -1, id = at < 0 ? null : hrIds(curSegs()[at])[0];
@@ -131,6 +135,7 @@ async function hrSettle() {
 /* A capture is added to a chain that had none: how many of its parts stand before that place; null, and why, when the sections do not hold what would be
  * before and after it. Nothing is sent then. */
 function hrAmpPlace(loc) {
+  if (hrFree()) return curSegs().slice(0, loc.si).filter(s => s.k !== "amp").length;
   const segs = curSegs(), before = segs.slice(0, loc.si).filter(s => s.k !== "amp"), after = segs.slice(loc.si).filter(s => s.k !== "amp");
   const p = hrCount(before), q = hrCount(after), many = p > HR_SECTION ? "before" : "after", touch = x => x.some((s, i) => i && s.k === "grp" && x[i - 1].k === "grp");
   if (p > HR_SECTION || q > HR_SECTION) toast(`At most 10 blocks fit ${many} it, and here there would be ${Math.max(p, q)}. Add it nearer the ${p > HR_SECTION ? "start" : "end"} of the chain.`, "err", { title: `No room ${many} the AMP block` });
@@ -149,7 +154,7 @@ function hrStep(segs, id, dir) {
 
 /* The first blocks of a chain of more than ten, without a capture, are in the section that is not in stereo: said when it comes to that, and in the block. */
 function hrMono() {
-  if (S.ampPresent || S.chain.P.length + S.chain.Q.length <= HR_SECTION || !stOn()) return [];
+  if (hrFree() || S.ampPresent || S.chain.P.length + S.chain.Q.length <= HR_SECTION || !stOn()) return [];
   const v = stImage([...S.chain.P, ...S.chain.Q], S.types, { on: true, geq: !!(S.geq && S.geq.some(x => +x)) });
   return S.chain.P.filter(x => x.on && v.blk[x.id].outv === 1 && v.blk[x.id].cls !== "pass").map(x => x.id);
 }
@@ -179,7 +184,7 @@ function hrImportChain(chain, amp, types) {
 }
 
 /* How many places are left, and a change of the chain that is not sent: why, in words one can act on. */
-const hrRoom = () => Math.max(0, HR_CHAIN - S.chain.P.length - S.chain.Q.length);
+const hrRoom = () => (hrFree() ? Infinity : Math.max(0, HR_CHAIN - S.chain.P.length - S.chain.Q.length));
 function hrNoRoom(command, reason) {
   const m = hrOther.kind ? null : /^FX(A|M \d+) ([PQ]) /.exec(String(command || ""));
   if (hrOther.kind) return toast("ERR MINI_APP " + reason, "err");

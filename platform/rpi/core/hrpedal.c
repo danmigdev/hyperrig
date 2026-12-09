@@ -34,7 +34,6 @@
 #include "hrpedal.h"
 #include "hrfft.h"
 #include "hrtune.h"
-#include "hrnam.h"
 
 /* The sides that take turns: the two tasks, a line of the console, the application's main task, and the program that calls
  * this. */
@@ -257,12 +256,12 @@ static int in_line;
  *
  * Time. The application admits an effect when the estimate of the chain's cost fits the ticks of a block (the word
  * HR_PEDAL_BUDGET). Its estimates are the pedal's; on the Pi a block of the whole pedal costs a seventh of the time it lasts.
- * The budget is BUDGET_TIMES the pedal's. The application gives it as what is left of a block beside its capture engine (the
- * amp), by the time it measured the engine take; off the pedal its clock goes on only between blocks, so that measure says
- * nothing here, and the engine takes on the Pi what a capture block takes (hrnam.c). So in a build with capture blocks the
- * budget is that of the pedal without the amp (SHARE, at its 396 MHz), BUDGET_TIMES over, less one capture (HR_NAM_TICKS) while
- * the amp plays: the Pi's own capacity, whatever the pedal's clock. */
-enum { EXTENTS = 512, BUDGET_TIMES = 4, SHARE = 150698 };
+ * The application gives the budget as what is left of a block beside its capture engine (the AMP), by the time it measured
+ * the engine take; off the pedal its clock goes on only between blocks, so that measure says nothing here. In a build with the
+ * main task (its settings at hand) the budget is the Pi's own capacity, whatever the pedal's clock: the pedal's without the AMP
+ * (SHARE, at its 396 MHz) BUDGET_TIMES over (HR_PEDAL_LINE_TICKS), less a capture (HR_PEDAL_AMP_TICKS) while the AMP plays. The
+ * copies of one chain each have that budget; what they take together is the editor's to keep within one (product-copies.js). */
+enum { EXTENTS = 512, BUDGET_TIMES = 4, SHARE = HR_PEDAL_LINE_TICKS / BUDGET_TIMES };
 static struct extent { uint32_t at, size; } free_room[EXTENTS], taken[EXTENTS];
 static unsigned frees, takens;
 static uint32_t budget_set;                             /* the budget as this program last wrote it */
@@ -271,9 +270,6 @@ static void pool_begin(void)
 {
     free_room[0].at = HR_PEDAL_HEAP;
     free_room[0].size = HR_PEDAL_HEAP_END - HR_PEDAL_HEAP;
-#ifdef HR_PEDAL_EFFECT_END
-    free_room[0].size -= HR_NAM_ROOM;                   /* the top of the pool: the name and rows of the Pi's capture block (hrnam.c) */
-#endif
     frees = 1;
     takens = 0;
 }
@@ -358,10 +354,10 @@ void f_pool_callbacks_pool_give(struct hr_cpu *c)
 
 static uint32_t budget_of(uint32_t pedal)
 {
-#ifdef HR_PEDAL_EFFECT_END
-    const int amp = LD8U(HR_PEDAL_SETTINGS + 2u) && LD8U(HR_PEDAL_SETTINGS + 3u);   /* the settings' 2: the amp on, 3: there */
+#ifdef HR_PEDAL_SETTINGS
+    const int amp = LD8U(HR_PEDAL_SETTINGS + 2u) && LD8U(HR_PEDAL_SETTINGS + 3u);   /* the settings' 2: the AMP on, 3: there */
     (void)pedal;
-    return (uint32_t)SHARE * BUDGET_TIMES - (amp ? HR_NAM_TICKS : 0u);
+    return (uint32_t)SHARE * BUDGET_TIMES - (amp ? HR_PEDAL_AMP_TICKS : 0u);
 #else
     uint64_t times = (uint64_t)pedal * BUDGET_TIMES;
     return times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
@@ -1024,9 +1020,6 @@ static int begin(const char *image, int mode, int switched_on)
         }
     fclose(f);
     pool_begin();
-#ifdef HR_PEDAL_EFFECT_END
-    hr_nam_start(HR_PEDAL_HEAP_END - HR_NAM_ROOM);
-#endif
     for (k = 0; k < PLACES; ++k)
         type_at[k] = -1;
     for (k = 0; k < TASKS; ++k) {

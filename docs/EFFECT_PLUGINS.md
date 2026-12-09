@@ -104,9 +104,7 @@ others is in them, so they add nothing to [the notice](../release/NOTICE.md).
    parameters with their ends and defaults, the effect of the application whose group and light it has, its ticks, its memory, and
    `set` and `run`. Names of parameters that the application has are there as well, and cost nothing.
 2. The name at the **end** of the list in [`effects.c`](../firmware/ultrarig/mini/product/effects.c). The place is the
-   id, and the id is in people's presets: never take one out or change the order. The id 49 is taken on a Raspberry Pi by
-   its capture block ([`platform/rpi/core/hrnam.c`](../platform/rpi/core/hrnam.c)): the tenth effect of the list needs a
-   place that holds 49 before it, so that it is 50.
+   id, and the id is in people's presets: never take one out or change the order.
 3. Its numbers, if it has any, in [`tools/make_effect_tables.py`](../tools/make_effect_tables.py).
 4. The same arithmetic in [`tools/effects_reference.py`](../tools/effects_reference.py), and its ticks, group and light in
    [`tools/check_mini_effects.py`](../tools/check_mini_effects.py).

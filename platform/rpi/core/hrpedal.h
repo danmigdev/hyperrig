@@ -12,6 +12,11 @@
 #include <stdint.h>
 
 enum { HR_PEDAL_FRAMES = 128, HR_PEDAL_PEDALS = 24 };   /* a block of the pedal; how many pedals a program may run */
+/* The Pi's time for a block's effects in the application's ticks (the pedal's budget without its AMP, at 396 MHz, four times
+ * over: on a Pi 4 that is a block's worth, measured with hr_pedal), and what one AMP's capture takes of it (some 210 of the
+ * 2,667 microseconds of a block of 128 frames, with room). The copies of one chain share it. */
+#define HR_PEDAL_LINE_TICKS 602792u
+#define HR_PEDAL_AMP_TICKS 90000u
 
 /* The pedal that the calls below are about, from 0, until another is named: each has its own memory, flash, chain and
  * console. Named from the program, never from inside a call of this file (a block between lines may name another, and

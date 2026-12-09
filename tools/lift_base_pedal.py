@@ -58,13 +58,6 @@ NATIVE = ('capture_live_layer6', 'capture_live_layer6_shift', 'capture_live_laye
 # capture_live_layer, translated. The three places of the application they name by address, in this order of the functions.
 DRIVER = ('capture_live_rechannel3', 'hr_capture_join_taps', 'capture_live_layer', 'hr_capture_chunks')
 DRIVER_PLACES = (('RECORDS', 'capture_live_layer'), ('JOINED', 'hr_capture_join_taps'), ('LAST', 'hr_capture_chunks'))
-# HyperRig's frame for effects of its own (firmware/ultrarig/mini/product/effects.c): the seven functions through which the
-# application knows the ids from 40 on. The Pi has them in a form of its own (platform/rpi/core/hrnam.c) that adds a type of the
-# Pi's (a NAM capture as a block) and leaves every other id to the translation; with the word that ends the list of ids and the
-# application's table of the stages, which the Pi extends when the pedal starts.
-NAM = ('hyperrig_effect_name', 'hyperrig_effect_like', 'hyperrig_effect_rows', 'hyperrig_effect_memory', 'hyperrig_effect_cost',
-       'hyperrig_effect_construct', 'hyperrig_effect_process')
-NAM_PLACES = (('EFFECT_END', 'hyperrig_effect_end'), ('STAGES', 'effect_stage_capabilities'))
 # The high-pass's record that switched_high_pass_switch works on (a fixed place of the application), and the function whose
 # instructions name the two tables of the resamplers' filters (the number of pairs of taps, then where the taps are).
 HIGH_PASS, RESAMPLING = 'L01c21cb8', 'effect_resampling_down'
@@ -247,11 +240,10 @@ def main(argv=None):
     absent = tuple(name for name in NO_HARDWARE if name in where) if main_task else ()
     driver = DRIVER if 'hr_capture_join_taps' in program.functions else ()
     native = NATIVE + driver
-    nam = NAM if 'hyperrig_effect_process' in program.functions else ()
     chain = CHAIN if all(name in program.functions for name in CHAIN + (CHAIN_FROM,)) else ()
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
     more = (MORE + (HEAD,) + main_task + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
-            + tuple(x for name in native + OWN + nam + chain + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
+            + tuple(x for name in native + OWN + chain + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
     hooks = (console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM) + ((DELAY, NOW) if main_task else ())
     if sound.lift(elf, args.out, where, at, more=more, hooks=hooks, by_hand=console.BY_HAND + absent, flash=True):
         print('some function that these reach is not translated: see above')
@@ -304,8 +296,6 @@ def main(argv=None):
              *returns_of(program, native),
              "/* the capture driver's places, when it is written by hand: the layers' records, the joined taps, the last layer's output */",
              *(f'#define HR_PEDAL_CAPTURE_{word} {address:#x}u' for word, address in (driver_places(program) if driver else ())),
-             "/* HyperRig's frame for effects, when the Pi adds its own type to it (hrnam.c): the word that ends the ids, the stages' table */",
-             *(f'#define HR_PEDAL_{word} {where[name]:#x}u' for word, name in (NAM_PLACES if nam else ())),
              "/* the chain of copies (CHAIN): the bytes that say the second bank is in stereo and that its right side is there, that side */",
              *(f'#define HR_PEDAL_CHAIN_{word} {address:#x}u' for word, address in (chain_places(program) if chain else ())),
              "/* the high-pass's record (switched_high_pass_switch), the resamplers' tables of filters: pairs of taps, and where the taps are */",

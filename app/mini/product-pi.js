@@ -679,7 +679,6 @@
   function named(on) {
     if (!on || !is.place) return;
     void voiceRead();
-    setTimeout(() => void namNamesRead(), 1500);       // after the editor's own first reads
     const b = document.getElementById("connBtn"), lbl = document.getElementById("connLbl"), stat = document.getElementById("stat");
     if (!b || !lbl) return;
     const fw = (typeof S !== "undefined" && S.fwName) || "HyperRig", ico = b.querySelector(".cico");
@@ -772,50 +771,16 @@
     }), del);
   }
 
-  /* The Pi's capture block (platform/rpi/core/hrnam.c, type "nam": a NAM capture of the library anywhere in the chain, as many as
-   * the processor and the memory take). The device lists it with its rows (FXT); here its look, its group, its tips, and its
-   * first knob as the names of the captures in the library's slots (CLIST), read again when the editor connects. A pedal has no
-   * such type, and its list never shows one. */
-  const NAM_ICO = '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>'
-    + '<path d="M6 12h2l1.5-3 2 6 2-8 2 7 1.5-2H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>';
-  const NAM_SLOTS = 15;
-  const namNames = () => Array.from({ length: NAM_SLOTS }, (_, k) => k + 1 + ": (empty)");
-  function namLook() {
+  /* On a Pi a chain has as many AMP blocks as the processor takes (product-copies.js: the chain is copies of the application,
+   * each with its AMP). The page knows one AMP block; the others stand in its chain as blocks of the type "amp", drawn here as the
+   * AMP block is (its look, the capture that plays in it), and their panel is the AMP's. In the add menu with the amps. */
+  function ampLook() {
     try {
       /* eslint-disable no-undef */
-      if (typeof LOOK === "object" && LOOK && !LOOK.nam) LOOK.nam = { name: "NAM Capture", c: "#4aa3c7", ico: NAM_ICO };
-      if (typeof CAT_OF === "object" && CAT_OF) CAT_OF.nam = "amp";
-      if (typeof HR_PARAM === "object" && HR_PARAM) HR_PARAM.nam_slot = ["Capture", "hrnam"];
-      if (typeof HR_LIST === "object" && HR_LIST && !HR_LIST.hrnam)
-        HR_LIST.hrnam = { first: 0, names: namNames(), tip: "Which capture of the library this block plays. A capture added to the library here leaves the amp as it is." };
-      if (typeof KNOB_TIP === "object" && KNOB_TIP) Object.assign(KNOB_TIP, {
-        "nam.ganancia_db": "Gain: how hard the guitar drives the capture, before it.",
-        "nam.nivel_db": "Level: louder or softer, after the capture.",
-        "nam.mezcla_pct": "Mix: the capture against the sound as it came. 100 is all capture." });
+      if (typeof LOOK === "object" && LOOK && !LOOK.amp) LOOK.amp = { name: "AMP", c: "#c9a227", ico: typeof AMP_ICO === "string" ? AMP_ICO : "" };
+      if (typeof CAT_OF === "object" && CAT_OF) CAT_OF.amp = "amp";
       /* eslint-enable no-undef */
-    } catch (e) { /* a page without these tables shows the block with its plain names */ }
-  }
-  async function namNamesRead() {
-    if (typeof HR_LIST !== "object" || !HR_LIST || !HR_LIST.hrnam || typeof Pedal === "undefined" || typeof doneBy !== "function") return;   // eslint-disable-line no-undef
-    try {
-      const lines = await Pedal.cmd("CLIST", doneBy("CLIST end", "CLIST fin"), 4000);   // eslint-disable-line no-undef
-      const names = namNames();
-      for (const l of [].concat(lines || [])) {
-        const m = /^CAP (\d+) \d+ '(.*)'/.exec(String(l));
-        if (m && +m[1] < NAM_SLOTS) names[+m[1]] = +m[1] + 1 + ": " + m[2];
-      }
-      HR_LIST.hrnam.names = names;   // eslint-disable-line no-undef
-    } catch (e) { /* the names stay as they were */ }
-  }
-  /* The same names from the library as the page reads it (after an upload, a deletion, an opening of the library). */
-  function namNamesFromLib() {
-    /* eslint-disable no-undef */
-    if (typeof libKind === "undefined" || libKind !== "cap" || (typeof libFull !== "undefined" && !libFull)) return;
-    if (typeof HR_LIST !== "object" || !HR_LIST || !HR_LIST.hrnam) return;
-    const names = namNames();
-    for (const r of window.libRows || []) if (r[0] >= 0 && r[0] < NAM_SLOTS) names[r[0]] = r[0] + 1 + ": " + r[1];
-    HR_LIST.hrnam.names = names;
-    /* eslint-enable no-undef */
+    } catch (e) { /* a page without these tables shows the block with its plain name */ }
   }
 
   /* A capture put into the library of a Pi goes straight into its slot: the service checks it whole and writes it as CSAVE would
@@ -939,10 +904,9 @@
     if (typeof showMenu === "function") { const first = showMenu; showMenu = function (m) { voiceItems(m); return first.apply(this, arguments); }; }   // eslint-disable-line no-global-assign
     /* eslint-disable no-global-assign */
     if (typeof uploadCaptures === "function") { const first = uploadCaptures; uploadCaptures = function (files, slot) { return is.place ? piUpload(files, slot) : first.apply(this, arguments); }; }
-    if (typeof renderLib === "function") { const first = renderLib; renderLib = function () { const r = first.apply(this, arguments); if (is.place) namNamesFromLib(); return r; }; }
     /* eslint-enable no-global-assign */
     new MutationObserver(tourWords).observe(document.body, { childList: true, subtree: true });
-    namLook();
+    ampLook();
     /* While the editor wants its device and has none (it was connected last time, and nothing is plugged in), a Pi that comes onto
      * the network is taken, as a pedal plugged in then is. Not after the person disconnected. */
     if (!web && !is.fixed) setInterval(async () => {

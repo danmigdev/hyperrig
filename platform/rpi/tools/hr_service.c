@@ -28,6 +28,9 @@
  *                      K the line whose console asks (1 or 2)
  *     HRPI links, HRPI link PRESET SCENE|-1 VOICE|-1, HRPI voices   the preset of line 2 that a preset or scene of line 1 calls
  *                      up, and line 2's presets (below, "line 2's preset that a preset or a scene of line 1 calls up")
+ *     HRPI copies [N]  the copies of the pedal's application that are the line's chain, one behind the other, 1 to "most" (below,
+ *                      "the copies of a line"): "HRPI copies N most=M ticks=T amp=A [why=TEXT]", T the time the copies share for
+ *                      their effects in the application's ticks, A what an AMP that plays takes of it
  *     HRPI cbegin SLOT BYTES NAME, HRPI cb AT HEX, HRPI cend CRC   a capture put into the line's library without its amp (below,
  *                      "a capture put into a line's library")
  *     HRPI pair      a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
@@ -1180,7 +1183,7 @@ static int copies_apply(int k, int wanted)
             snprintf(copies_says, sizeof copies_says, "no more copies in this program");
             break;
         }
-        int fresh = 1;                                  /* a copy that had no flash yet: its AMP is off, as a block of the chain asks */
+        int fresh = 1;                                  /* a copy that had no flash yet: no AMP block in it until one is put there */
         was = hr_pedal_use(next_pedal);
         if (flash_1[0]) {
             const char *base = k ? flash_2 : flash_1;
@@ -1199,7 +1202,7 @@ static int copies_apply(int k, int wanted)
         if (!failed) {
             hr_pedal_library(l->pedal[0]);
             if (fresh)
-                hr_pedal_line("AMP 0", 0, 0);
+                hr_pedal_line("AMPX 0", 0, 0);
         }
         hr_pedal_use(was);
         if (failed)
@@ -1501,7 +1504,8 @@ static void service_line(struct visitor *v, char *text)
                 copies_apply(v->at, want);
                 keep_wanted = 1;
             }
-            snprintf(answer, sizeof answer, "HRPI copies %d most=%d%s%s\n", lanes[v->at].copies, COPIES_MOST, copies_says[0] ? " why=" : "", copies_says);
+            snprintf(answer, sizeof answer, "HRPI copies %d most=%d ticks=%u amp=%u%s%s\n", lanes[v->at].copies, COPIES_MOST, HR_PEDAL_LINE_TICKS, HR_PEDAL_AMP_TICKS,
+                     copies_says[0] ? " why=" : "", copies_says);
         }
     } else if (!strcmp(word, "cbegin") || !strcmp(word, "cb") || !strcmp(word, "cend"))
         upload_line(v->at, word, answer, sizeof answer);
