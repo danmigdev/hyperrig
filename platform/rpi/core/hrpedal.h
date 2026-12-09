@@ -51,6 +51,13 @@ void hr_pedal_library(int owner);
  * mute): then its output is what goes on. */
 int hr_pedal_held(int32_t *left, int32_t *right);
 
+/* Nested copies (core/hrpedal.c): a branch of a split that copies of its own play, through an EQ block of the split that stands
+ * for it and says which copies of the line they are. hr_pedal_lane: the COUNT copies PEDALS of one line, in the line's order
+ * (the first one's pedal names the line); given again when the line's copies change. hr_pedal_nested: 1 while PEDAL plays
+ * nested, inside another copy's block: it is not to be played in the line's series. Those copies are inner (hr_pedal_inner). */
+void hr_pedal_lane(const int *pedals, int count);
+int hr_pedal_nested(int pedal);
+
 /* What makes a block go by while a line of the console waits for the sound task (it calls hr_pedal_block once): a program
  * with a sound card gives its own; unless given, a block of silence goes by. */
 void hr_pedal_between(void (*block)(void *to), void *to);

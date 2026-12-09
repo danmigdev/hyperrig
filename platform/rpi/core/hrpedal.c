@@ -715,9 +715,11 @@ static struct { PEDAL_STATE(KEPT) } kept[HR_PEDAL_PEDALS];
 #undef KEPT
 static int kept_ready;                                 /* in_use: with the flash, above */
 
-int hr_pedal_use(int pedal)
+/* The pedal in use put away, and pedal TO taken: also from inside a pedal that runs (nested copies, below), whose state is put
+ * away as it stands and taken again as it was. */
+static void swap_pedals(int to)
 {
-    int was = in_use, k;
+    int k;
     if (!kept_ready) {                                  /* a pedal that was not used yet is as this file is when the program begins */
         for (k = 0; k < HR_PEDAL_PEDALS; ++k) {
             kept[k].running = CALLER;
@@ -725,15 +727,23 @@ int hr_pedal_use(int pedal)
         }
         kept_ready = 1;
     }
-    if (pedal < 0 || pedal >= HR_PEDAL_PEDALS || pedal == in_use || running != CALLER)
-        return was;
 #define PUT(name) memcpy(&kept[in_use].name, &name, sizeof name);
-#define TAKE(name) memcpy(&name, &kept[pedal].name, sizeof name);
+#define TAKE(name) memcpy(&name, &kept[to].name, sizeof name);
     PEDAL_STATE(PUT)
     PEDAL_STATE(TAKE)
 #undef PUT
 #undef TAKE
-    in_use = pedal;
+    in_use = to;
+}
+
+int hr_pedal_use(int pedal)
+{
+    int was = in_use;
+    if (!kept_ready)
+        swap_pedals(in_use);
+    if (pedal < 0 || pedal >= HR_PEDAL_PEDALS || pedal == in_use || running != CALLER)
+        return was;
+    swap_pedals(pedal);
     return was;
 }
 
@@ -750,9 +760,94 @@ int hr_pedal_use(int pedal)
  * of its chain (hr_pedal_inner) leaves the global EQ to the last: what it holds is taken in front of it; its output stages are
  * not heard either. */
 static struct chain {
-    int how, inner, right_due, held, stage, first_ran, first_ran_now;
+    int how, inner, right_due, held, held_stereo, stage, first_ran, first_ran_now;
     int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES], held_left[HR_PEDAL_FRAMES], held_right[HR_PEDAL_FRAMES];
 } chains[HR_PEDAL_PEDALS];
+
+/* --- nested copies ---
+ *
+ * A branch of a split that copies of its own play (one that holds an AMP block, which is a stage of a copy and not a block of a
+ * bank): in the copy that has the split, one block of the branch stands for it. When the application comes to that block the
+ * copies are played there and then, one behind the other as copies in series are, fed what the block has (the application's
+ * scale), and what the last of them holds is put in the block's place; the block's own work is not done. The split mixes it
+ * with its own levels, crossover and even gain, in the same block. The copy that runs is put away while they play, in the middle
+ * of its sound task (their tasks run on stacks of their own and come back to it), and taken again.
+ *
+ * The block says so itself, in what a preset keeps of it, so that the chain is right in the block a preset comes in, whoever
+ * loads it: an EQ (type 4) whose bass and treble are both -15 dB and whose mid's frequency is 4,301 to 4,323 Hz. The mid's
+ * frequency less 4,300 is how many copies play the branch; its level plus 16 is how far behind this copy the first of them is in
+ * the line (hr_pedal_lane). A block's object is 480 bytes at STAND_TABLE + 480 its id: its type at 0, its rows from 70, two bytes
+ * each. A copy that played nested is not played in the line's series (hr_pedal_nested) until a block in which the copy that
+ * owns it ran its banks without coming to it. */
+enum { STAND_TABLE = 0x1C31140u, STAND_OBJECT = 480u, STAND_ROWS = 70u, STAND_TYPE = 4, STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23 };
+static int lane_of[HR_PEDAL_PEDALS], lane_at[HR_PEDAL_PEDALS], lane_pedals[HR_PEDAL_PEDALS][HR_PEDAL_PEDALS], lane_count[HR_PEDAL_PEDALS];
+static int nested_by[HR_PEDAL_PEDALS] = { [0 ... HR_PEDAL_PEDALS - 1] = -1 };
+static unsigned long nested_when[HR_PEDAL_PEDALS], blocks_of[HR_PEDAL_PEDALS];
+
+void hr_pedal_lane(const int *pedals, int count)
+{
+    int k, j;
+    if (count < 1 || count > HR_PEDAL_PEDALS || pedals[0] < 0 || pedals[0] >= HR_PEDAL_PEDALS)
+        return;
+    for (k = 0; k < count; ++k) {
+        const int p = pedals[k];
+        if (p < 0 || p >= HR_PEDAL_PEDALS)
+            continue;
+        lane_of[p] = pedals[0];
+        lane_at[p] = k;
+    }
+    lane_count[pedals[0]] = count;
+    for (j = 0; j < count; ++j)
+        lane_pedals[pedals[0]][j] = pedals[j];
+}
+
+int hr_pedal_nested(int pedal)
+{
+    return pedal >= 0 && pedal < HR_PEDAL_PEDALS && nested_by[pedal] >= 0;
+}
+
+/* While the application's stage runs, the blocks that stand for branches are IR blocks to it (type 7, and a word at 288 that
+ * says so): its splits then take their latency from dsp_stage_ir_delay, which says that of the branch (latency_of, as the
+ * copies that play it had it in the block before). Put back as they were behind the stage. */
+static struct mark { int pedal; uint32_t object, word; } marks[HR_PEDAL_PEDALS * PLACES];
+static int marks_n;
+static uint32_t latency_of[HR_PEDAL_PEDALS][PLACES];
+
+static int marked(uint32_t object)
+{
+    int k;
+    for (k = marks_n - 1; k >= 0; --k)
+        if (marks[k].pedal == in_use && marks[k].object == object)
+            return 1;
+    return 0;
+}
+
+/* Block OBJECT of the copy in use, if it stands for a branch: the copies that play it into PEDALS, and how many; 0 otherwise. */
+static int stand_in(uint32_t object, int *pedals)
+{
+    const uint32_t at = STAND_TABLE + STAND_OBJECT * object;
+    int16_t bass, level, hz, treble;
+    int head, first, count, k;
+    if (object >= PLACES || (LD8U(at) != STAND_TYPE && !marked(object)))
+        return 0;
+    bass = (int16_t)LD16U(at + STAND_ROWS);
+    level = (int16_t)LD16U(at + STAND_ROWS + 2u);
+    hz = (int16_t)LD16U(at + STAND_ROWS + 4u);
+    treble = (int16_t)LD16U(at + STAND_ROWS + 6u);
+    if (bass != STAND_LOW || treble != STAND_LOW || hz <= STAND_HZ || hz > STAND_HZ + STAND_MOST)
+        return 0;
+    head = lane_of[in_use];
+    first = lane_at[in_use] + level + 16;
+    count = hz - STAND_HZ;
+    if (first < 0 || first + count > lane_count[head])
+        return 0;
+    for (k = 0; k < count; ++k)
+        if ((pedals[k] = lane_pedals[head][first + k]) == in_use)
+            return 0;
+    return count;
+}
+
+static int nested_play(const int *pedals, int count, uint32_t object, uint32_t samples, uint32_t right_at, int right_in, int stereo_ok);
 
 void hr_pedal_feed(int how, const int32_t *left, const int32_t *right)
 {
@@ -780,6 +875,97 @@ int hr_pedal_held(int32_t *left, int32_t *right)
 }
 
 #ifdef HR_PEDAL_CHAIN_RIGHT
+/* Where the application keeps, in the image these were read in (its second bank's right side at 0x1C390E4): its stage's state
+ * (byte 9: the bank in hand can be in stereo; byte 14 + the stage: how many blocks a bank has, their ids from 348 + 10 the
+ * stage), and the word that says where the block in hand has its right side. With another image nested copies are off. */
+enum { STAND_STATE = 0x1C37CD0u, STAND_RIGHT_AT = 0x1C1F078u, STAND_IR = 7, STAND_IR_WORD = 288u, STAND_MARK = 0x4852534Eu };
+#define STAND_IMAGE (HR_PEDAL_CHAIN_RIGHT == 0x1C390E4u)
+
+static int group_first(unsigned type)
+{
+    return type == 3 || type == 9 || type == 10 || (type >= 16 && type <= 23);
+}
+
+static int group_next(unsigned type, unsigned mode)
+{
+    return mode == 1 && (type == 9 || type == 10 || (type >= 17 && type <= 20) || type == 22 || type == 23);
+}
+
+/* The latency of the blocks of the copy in use, as the application counts a branch's in a split (lifted.c, the stage's latency
+ * pass): a block that is on with oversampling 9 samples (its mode 1 to 3) or 12 (4 and up), drives side by side that are worked
+ * as one 9 once, an IR block what dsp_stage_ir_delay says of it. */
+static uint32_t copy_latency(void)
+{
+    uint32_t total = 0, stage, i, j, n;
+    for (stage = 0; stage < 2; ++stage) {
+        n = LD8U(STAND_STATE + 14u + stage);
+        if (n > 10)
+            n = 10;
+        for (i = 0; i < n; i = j) {
+            const uint32_t at = STAND_TABLE + STAND_OBJECT * LD8U(STAND_STATE + 348u + 10u * stage + i);
+            const unsigned type = LD8U(at), mode = LD8U(at + 6u);
+            j = i + 1;
+            if (!LD8U(at + 2u) || !LD8U(at + 1u))
+                continue;
+            if ((mode == 1 || mode == 3) && group_first(type))
+                while (j < n && group_next(LD8U(STAND_TABLE + STAND_OBJECT * LD8U(STAND_STATE + 348u + 10u * stage + j)),
+                                           LD8U(STAND_TABLE + STAND_OBJECT * LD8U(STAND_STATE + 348u + 10u * stage + j) + 6u)))
+                    ++j;
+            if (j - i >= 2)
+                total += 9;
+            else if (type == STAND_IR && LD32(at + STAND_IR_WORD))
+                total += LD32(LD32(at + STAND_IR_WORD)) ? 0u : 34u;
+            else if (mode)
+                total += mode <= 3 ? 9u : 12u;
+        }
+    }
+    return total;
+}
+
+/* COUNT copies PEDALS played for block OBJECT of the copy in use on its samples at SAMPLES, as said above; its right side at
+ * RIGHT_AT, which comes in when RIGHT_IN and goes out when STEREO_OK (a bank that can be in stereo) and they made two sides.
+ * In a bank that cannot, what they made is one side (the mean of two). 1: two sides went out. */
+static int nested_play(const int *pedals, int count, uint32_t object, uint32_t samples, uint32_t right_at, int right_in, int stereo_ok)
+{
+    int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES], card[HR_PEDAL_FRAMES], out_left[HR_PEDAL_FRAMES], out_right[HR_PEDAL_FRAMES];
+    const int me = in_use;
+    uint32_t latency = 0;
+    int p, i, stereo = 0;
+    for (p = 0; p < count; ++p) {
+        nested_by[pedals[p]] = me;
+        nested_when[pedals[p]] = blocks_of[me];
+    }
+    for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+        left[i] = (int32_t)LD32(samples + 4u * (uint32_t)i);
+        right[i] = right_in ? (int32_t)LD32(right_at + 4u * (uint32_t)i) : left[i];
+    }
+    for (p = 0; p < count; ++p) {
+        for (i = 0; i < HR_PEDAL_FRAMES; ++i)
+            card[i] = left[i] / 8;                      /* what its own input sees (its meters): 24 bits */
+        swap_pedals(pedals[p]);
+        hr_pedal_feed(stereo_ok ? HR_PEDAL_FED_LINE : HR_PEDAL_FED_MONO, left, right);
+        hr_pedal_block(card, out_left, out_right);
+        if (hr_pedal_held(left, right)) {               /* its banks did not play: its output goes on */
+            for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+                left[i] = out_left[i] * 8;
+                right[i] = out_right[i] * 8;
+            }
+            stereo = 0;
+        } else
+            stereo = chains[in_use].held_stereo;
+        latency += copy_latency();
+    }
+    swap_pedals(me);
+    latency_of[me][object] = latency;
+    stereo = stereo && stereo_ok && right_at;
+    for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+        ST32(samples + 4u * (uint32_t)i, (uint32_t)(stereo || stereo_ok ? left[i] : (int32_t)(((int64_t)left[i] + right[i]) >> 1)));
+        if (stereo)
+            ST32(right_at + 4u * (uint32_t)i, (uint32_t)right[i]);
+    }
+    return stereo;
+}
+
 /* Whether the copy in use is fed in stereo in this block. */
 static int fed_stereo(const struct chain *k)
 {
@@ -804,24 +990,81 @@ void f_dsp_stage_stage(struct hr_cpu *c)
     k->right_due = stage == 1 && k->how != HR_PEDAL_FED_NONE && stereo;
     k->stage = (int)stage;
     k->first_ran_now = 0;
-    f_dsp_stage_stage_translated(c);
+    {
+        const int from = marks_n;
+        int pedals[HR_PEDAL_PEDALS];
+        uint32_t object;
+        for (object = 0; STAND_IMAGE && object < PLACES && marks_n < (int)(sizeof marks / sizeof *marks); ++object)
+            if (stand_in(object, pedals) > 0) {         /* to the stage an IR block, whose latency is the branch's */
+                const uint32_t at = STAND_TABLE + STAND_OBJECT * object;
+                marks[marks_n].pedal = in_use;
+                marks[marks_n].object = object;
+                marks[marks_n++].word = LD32(at + STAND_IR_WORD);
+                ST8(at, STAND_IR);
+                ST32(at + STAND_IR_WORD, STAND_MARK);
+            }
+        f_dsp_stage_stage_translated(c);
+        while (marks_n > from) {
+            const struct mark *m = &marks[--marks_n];
+            ST8(STAND_TABLE + STAND_OBJECT * m->object, STAND_TYPE);
+            ST32(STAND_TABLE + STAND_OBJECT * m->object + STAND_IR_WORD, m->word);
+        }
+    }
     if (stage == 0)
         k->first_ran = k->first_ran_now;
     k->stage = -1;
     k->right_due = 0;
 }
 
+/* A copy fed in stereo: its second bank's right side, once the stage has said that none is there yet, before what takes it first:
+ * the bank's first block, or a split that begins the bank. */
+static void right_in(struct chain *k)
+{
+    uint32_t i;
+    if (!k->right_due)
+        return;
+    k->right_due = 0;
+    for (i = 0; i < HR_PEDAL_FRAMES; ++i)
+        ST32(HR_PEDAL_CHAIN_RIGHT + 4u * i, (uint32_t)k->right[i]);
+    ST8(HR_PEDAL_CHAIN_RIGHT_VALID, 1u);
+}
+
+void f_dsp_stage_stereo_prepare(struct hr_cpu *c)
+{
+    right_in(&chains[in_use]);
+    f_dsp_stage_stereo_prepare_translated(c);
+}
+
+/* The block is known by its object (r1): the word at 288 is also where the stage keeps a row that moves to its value, and may
+ * have moved from the mark by the time it is read. */
+void f_dsp_stage_ir_delay(struct hr_cpu *c)
+{
+    int k;
+    for (k = marks_n - 1; k >= 0; --k)
+        if (marks[k].pedal == in_use && STAND_TABLE + STAND_OBJECT * marks[k].object == c->r[1]) {
+            c->r[0] = latency_of[in_use][marks[k].object];
+            return;
+        }
+    f_dsp_stage_ir_delay_translated(c);
+}
+
 void f_effect_processing_individual(struct hr_cpu *c)
 {
     struct chain *k = &chains[in_use];
-    uint32_t i;
     if (k->stage == 0)
         k->first_ran_now = 1;
-    if (k->right_due) {                                 /* the second bank's first block: its right side is the one fed */
-        k->right_due = 0;
-        for (i = 0; i < HR_PEDAL_FRAMES; ++i)
-            ST32(HR_PEDAL_CHAIN_RIGHT + 4u * i, (uint32_t)k->right[i]);
-        ST8(HR_PEDAL_CHAIN_RIGHT_VALID, 1u);
+    right_in(k);                                        /* the second bank's first block: its right side is the one fed */
+    {
+        int pedals[HR_PEDAL_PEDALS], count;
+        if (STAND_IMAGE && c->r[2] == HR_PEDAL_FRAMES && (count = stand_in(c->r[0], pedals)) > 0) {   /* a block that stands for a branch */
+            const int stereo_ok = LD8U(STAND_STATE + 9u) != 0;
+            const uint32_t right_at = stereo_ok ? LD32(STAND_RIGHT_AT) : 0u;
+            const int two = nested_play(pedals, count, c->r[0], c->r[1], right_at, right_at && LD8U(HR_PEDAL_CHAIN_RIGHT_VALID), stereo_ok);
+            if (stereo_ok)
+                ST8(HR_PEDAL_CHAIN_RIGHT_VALID, two ? 1u : 0u);
+            c->r[0] = 0;                                /* the time it took, as the application's call says it: none of its own */
+            return;
+        }
     }
     f_effect_processing_individual_translated(c);
 }
@@ -835,6 +1078,7 @@ void f_biquad_chain_process(struct hr_cpu *c)
     if (!k->inner)
         f_biquad_chain_process_translated(c);
     stereo = LD8U(HR_PEDAL_CHAIN_STEREO) && LD8U(HR_PEDAL_CHAIN_RIGHT_VALID);
+    k->held_stereo = stereo;
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         k->held_left[i] = (int32_t)LD32(samples + 4u * i);
         k->held_right[i] = stereo ? (int32_t)LD32(HR_PEDAL_CHAIN_RIGHT + 4u * i) : k->held_left[i];
@@ -1170,6 +1414,11 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
         left[i] = (int32_t)(LD32(HR_PEDAL_OUT + 8u * (uint32_t)i) << 8) >> 8;
         right[i] = (int32_t)(LD32(HR_PEDAL_OUT + 8u * (uint32_t)i + 4u) << 8) >> 8;
     }
+    if (chains[in_use].held)                            /* its banks ran: a copy it did not play nested in this block is free */
+        for (i = 0; i < HR_PEDAL_PEDALS; ++i)
+            if (nested_by[i] == in_use && nested_when[i] != blocks_of[in_use])
+                nested_by[i] = -1;
+    ++blocks_of[in_use];
 }
 
 static const struct hr_pedal_effect *effect_of(int type)

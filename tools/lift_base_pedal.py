@@ -68,8 +68,11 @@ OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_i
 # by the one before it where its first bank begins (dsp_stage_stage, stage 0) and, for its second bank's right side, where the
 # second bank's first block begins (effect_processing_individual); what it holds behind its second bank is taken behind the
 # global EQ (biquad_chain_process, called once, by the audio task). The places: read where the audio task, back from that call,
-# looks whether the second bank is in stereo, whether its right side is there, and where that side is.
-CHAIN = ('dsp_stage_stage', 'effect_processing_individual', 'biquad_chain_process')
+# looks whether the second bank is in stereo, whether its right side is there, and where that side is. A branch of a split that
+# copies of its own play (nested copies) is a block that stands for it there: its latency is said through the latency of an IR
+# block (dsp_stage_ir_delay), and the right side of a copy fed in stereo is put in before a split that begins its second bank
+# takes it (dsp_stage_stereo_prepare).
+CHAIN = ('dsp_stage_stage', 'effect_processing_individual', 'biquad_chain_process', 'dsp_stage_ir_delay', 'dsp_stage_stereo_prepare')
 CHAIN_FROM, CHAIN_GEQ = 'audio_task_task', 'biquad_chain_process'
 # HyperRig's own part of each turn of the pedal's control scan (hyperrig_panel_turn, every 10 ms or more): of its steps the
 # ones that need none of the pedal's hardware, in its order, with the milliseconds for those that take them (True). Not the
