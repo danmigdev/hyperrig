@@ -1,6 +1,6 @@
 /* The pedal's whole sound path over a WAV file (core/hrpedal.c), and what a block of it costs on this machine.
  *
- *     hr_pedal IMAGE IN.wav OUT.wav [--mode M] [--path P] [EFFECT[:parameter=number...] ...]
+ *     hr_pedal IMAGE IN.wav OUT.wav [--mode M] [--path P] [--line TEXT] [EFFECT[:parameter=number...] ...]
  *     hr_pedal --list
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote. The left channel of IN.wav goes in, block for block
@@ -8,15 +8,24 @@
  * mode the pedal plays in: the capture that the application carries, its chain and what stands behind them; mode 1 passes the
  * input through. Each EFFECT is one of the pedal's own, made at the end of path P (0, the default: before the capture; 1: behind
  * it), with the parameters the pedal's console has for it. Says the time of a block: the middle one, the longest, and how many
- * were longer than the block lasts. This is a run from a file: no sound card, and nothing that an ear has judged. */
+ * were longer than the block lasts. --line gives a line to the pedal's console where it stands among the effects, and prints
+ * its answer ("CSAVE 0 NAME", then "FXA Q 99 nam" on a Raspberry Pi's build). This is a run from a file: no sound card, and
+ * nothing that an ear has judged. */
 #define _POSIX_C_SOURCE 199309L
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "hrpedal.h"
 #include "hrwav.h"
+
+static void said(const uint8_t *bytes, unsigned count, void *to)
+{
+    (void)to;
+    fwrite(bytes, 1, count, stdout);
+}
 
 static int by_time(const void *a, const void *b)
 {
@@ -38,7 +47,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc < 4)
-        return fprintf(stderr, "usage: hr_pedal IMAGE IN.wav OUT.wav [--mode M | --on] [--path P] [EFFECT[:parameter=number...] ...]\n"), 2;
+        return fprintf(stderr, "usage: hr_pedal IMAGE IN.wav OUT.wav [--mode M | --on] [--path P] [--line TEXT] [EFFECT[:parameter=number...] ...]\n"), 2;
     for (k = 4; k < argc; ++k)
         if (!strcmp(argv[k], "--mode") && k + 1 < argc)
             mode = atoi(argv[k + 1]);
@@ -59,6 +68,12 @@ int main(int argc, char **argv)
             continue;
         if (!strcmp(name, "--path") && k + 1 < argc) {
             path = atoi(argv[++k]);
+            continue;
+        }
+        if (!strcmp(name, "--line") && k + 1 < argc) {  /* a line of the pedal's console, in its place among the effects; its answer */
+            hr_pedal_line(argv[++k], said, 0);
+            if (hr_pedal_fault())
+                return fprintf(stderr, "the pedal stopped at \"%s\": %s\n", argv[k], hr_pedal_fault()), 1;
             continue;
         }
         rest = strchr(name, ':');

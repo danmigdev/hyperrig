@@ -34,6 +34,7 @@
 #include "hrpedal.h"
 #include "hrfft.h"
 #include "hrtune.h"
+#include "hrnam.h"
 
 /* The sides that take turns: the two tasks, a line of the console, the application's main task, and the program that calls
  * this. */
@@ -230,6 +231,9 @@ static void pool_begin(void)
 {
     free_room[0].at = HR_PEDAL_HEAP;
     free_room[0].size = HR_PEDAL_HEAP_END - HR_PEDAL_HEAP;
+#ifdef HR_PEDAL_EFFECT_END
+    free_room[0].size -= HR_NAM_ROOM;                   /* the top of the pool: the name and rows of the Pi's capture block (hrnam.c) */
+#endif
     frees = 1;
     takens = 0;
 }
@@ -790,6 +794,14 @@ int hr_pedal_flash(const char *path)
     return 0;
 }
 
+int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count)
+{
+    if (!flash || at > FLASH || count > FLASH - at)
+        return -1;
+    memcpy(to, flash + at, count);
+    return 0;
+}
+
 void hr_pedal_between(void (*block)(void *to), void *to)
 {
     between = block ? block : silence_between;
@@ -831,6 +843,9 @@ static int begin(const char *image, int mode, int switched_on)
         }
     fclose(f);
     pool_begin();
+#ifdef HR_PEDAL_EFFECT_END
+    hr_nam_start(HR_PEDAL_HEAP_END - HR_NAM_ROOM);
+#endif
     for (k = 0; k < PLACES; ++k)
         type_at[k] = -1;
     for (k = 0; k < TASKS; ++k) {

@@ -21,6 +21,8 @@ int hr_pedal_use(int pedal);
 /* Before the start: the pedal's flash chip is this file, a megabyte, made with every bit 1 when it is not there; what the pedal
  * keeps (presets, settings) is kept in it. Without this the chip is in memory only and forgets. 0, or -1. */
 int hr_pedal_flash(const char *path);
+/* COUNT bytes of the pedal's flash chip from AT (the pedal in use), for what reads the pedal's library beside it (hrnam.c). */
+int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count);
 
 /* What makes a block go by while a line of the console waits for the sound task (it calls hr_pedal_block once): a program
  * with a sound card gives its own; unless given, a block of silence goes by. */

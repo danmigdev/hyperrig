@@ -642,6 +642,7 @@
   function named(on) {
     if (!on || !is.place) return;
     void voiceRead();
+    setTimeout(() => void namNamesRead(), 1500);       // after the editor's own first reads
     const b = document.getElementById("connBtn"), lbl = document.getElementById("connLbl"), stat = document.getElementById("stat");
     if (!b || !lbl) return;
     const fw = (typeof S !== "undefined" && S.fwName) || "HyperRig", ico = b.querySelector(".cico");
@@ -733,8 +734,44 @@
     }), del);
   }
 
+  /* The Pi's capture block (platform/rpi/core/hrnam.c, type "nam": a NAM capture of the library anywhere in the chain, as many as
+   * the processor and the memory take). The device lists it with its rows (FXT); here its look, its group, its tips, and its
+   * first knob as the names of the captures in the library's slots (CLIST), read again when the editor connects. A pedal has no
+   * such type, and its list never shows one. */
+  const NAM_ICO = '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>'
+    + '<path d="M6 12h2l1.5-3 2 6 2-8 2 7 1.5-2H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>';
+  const NAM_SLOTS = 15;
+  const namNames = () => Array.from({ length: NAM_SLOTS }, (_, k) => k + 1 + ": (empty)");
+  function namLook() {
+    try {
+      /* eslint-disable no-undef */
+      if (typeof LOOK === "object" && LOOK && !LOOK.nam) LOOK.nam = { name: "NAM Capture", c: "#4aa3c7", ico: NAM_ICO };
+      if (typeof CAT_OF === "object" && CAT_OF) CAT_OF.nam = "amp";
+      if (typeof HR_PARAM === "object" && HR_PARAM) HR_PARAM.nam_slot = ["Capture", "hrnam"];
+      if (typeof HR_LIST === "object" && HR_LIST && !HR_LIST.hrnam)
+        HR_LIST.hrnam = { first: 0, names: namNames(), tip: "Which capture of the library this block plays. Captures are saved to the library as for the amp." };
+      if (typeof KNOB_TIP === "object" && KNOB_TIP) Object.assign(KNOB_TIP, {
+        "nam.ganancia_db": "Gain: how hard the guitar drives the capture, before it.",
+        "nam.nivel_db": "Level: louder or softer, after the capture.",
+        "nam.mezcla_pct": "Mix: the capture against the sound as it came. 100 is all capture." });
+      /* eslint-enable no-undef */
+    } catch (e) { /* a page without these tables shows the block with its plain names */ }
+  }
+  async function namNamesRead() {
+    if (typeof HR_LIST !== "object" || !HR_LIST || !HR_LIST.hrnam || typeof Pedal === "undefined" || typeof doneBy !== "function") return;   // eslint-disable-line no-undef
+    try {
+      const lines = await Pedal.cmd("CLIST", doneBy("CLIST end", "CLIST fin"), 4000);   // eslint-disable-line no-undef
+      const names = namNames();
+      for (const l of [].concat(lines || [])) {
+        const m = /^CAP (\d+) \d+ '(.*)'/.exec(String(l));
+        if (m && +m[1] < NAM_SLOTS) names[+m[1]] = +m[1] + 1 + ": " + m[2];
+      }
+      HR_LIST.hrnam.names = names;   // eslint-disable-line no-undef
+    } catch (e) { /* the names stay as they were */ }
+  }
+
   /* The tour's first step speaks of the pedal: with a Pi as the port, of the Pi. */
-  const TOUR_WORDS =[["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
+  const TOUR_WORDS = [["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
   function tourWords() {
     const coach = is.place && document.querySelector(".coach");
     if (!coach) return;
@@ -752,6 +789,7 @@
     if (typeof snapMenu === "function") { const first = snapMenu; snapMenu = function (e, k) { sceneAsked = { k, x: e ? e.clientX : 40, y: e ? e.clientY : 120 }; try { return first.apply(this, arguments); } finally { sceneAsked = null; } }; }   // eslint-disable-line no-global-assign
     if (typeof showMenu === "function") { const first = showMenu; showMenu = function (m) { voiceItems(m); return first.apply(this, arguments); }; }   // eslint-disable-line no-global-assign
     new MutationObserver(tourWords).observe(document.body, { childList: true, subtree: true });
+    namLook();
     /* While the editor wants its device and has none (it was connected last time, and nothing is plugged in), a Pi that comes onto
      * the network is taken, as a pedal plugged in then is. Not after the person disconnected. */
     if (!web && !is.fixed) setInterval(async () => {
