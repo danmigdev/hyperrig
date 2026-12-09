@@ -433,6 +433,16 @@
       const lines = await ask(g.c, `${m[1]} ${g.b} ${g.g}${m[4] || ""}`, l => stop(l.replace(/^(FXMIX|FXXO) [PQ] \d+/, `$1 ${m[2]} ${m[3]}`)), timeout || 3000);
       return lines.map(l => l.replace(/^(FXMIX|FXXO) [PQ] \d+/, `$1 ${m[2]} ${m[3]}`));
     }
+    /* The list of presets: on a Pi whose flash is new the application says that a preset is current that is not there, which
+     * the page's checks take for a list they cannot trust (and refuse to save any preset): said as none current. */
+    if (line === "PLIST") {
+      const lines = await pageCmd(line, until, timeout), end = lines.findIndex(l => /^PLIST (?:end|fin) (?:current|actual)=\d+$/.test(l));
+      if (end >= 0) {
+        const cur = /=(\d+)$/.exec(lines[end])[1];
+        if (!lines.some(l => l.startsWith(`PRE ${cur} `))) lines[end] = lines[end].replace(/=\d+$/, "=-1");
+      }
+      return lines;
+    }
     /* MIDI's settings and map: the service keeps them as they are written and gives each copy its share of the chain's blocks
      * (hr_service.c, "MIDI of a line whose chain is copies"); read, they are the service's, with the first copy's own words */
     if (line === "MIDI" || /^MIDI =[0-9a-f]{60}$/.test(line)) {
