@@ -47,8 +47,8 @@ enum {
     BLOB = OUT + 4 * TURN, ARENA = BLOB + 8192, ARENA_ROOM = 104448, BYTES = ARENA + ARENA_ROOM
 };
 
-/* Where its name and rows are in the pedal's memory (hr_nam_start). */
-static uint32_t place;
+/* Where its name and rows are in the pedal's memory (hr_nam_start); the block of sound in which a capture was last made. */
+static uint32_t place, made_in = 0xFFFFFFFFu;
 
 /* A function of the application, called from here on the caller's stack: its first four arguments, its answer. */
 static uint32_t call(void (*f)(struct hr_cpu *), const struct hr_cpu *from, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
@@ -218,8 +218,15 @@ void f_hyperrig_effect_process(struct hr_cpu *c)
     slot = LD32(object + STATE);
     if (slot >= SLOTS)
         slot = 0;
-    if (LD32(m + AT_MAGIC) != MAGIC || LD32(m + AT_BASE) != m || LD32(m + AT_SLOT) != slot)
+    if (LD32(m + AT_MAGIC) != MAGIC || LD32(m + AT_BASE) != m || LD32(m + AT_SLOT) != slot) {
+        /* One capture is made in a block, and a block that waits for its turn lets the sound by: six made in one block (a preset
+         * that comes) would take longer than the block lasts. */
+        const uint32_t block = LD32(HR_PEDAL_STATE + 380u);
+        if (block == made_in)
+            return;
+        made_in = block;
         make(c, m, slot);
+    }
     if (!LD32(m + AT_READY))
         return;
     gain = (int32_t)LD32(object + STATE + 4u);
