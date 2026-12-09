@@ -87,13 +87,17 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     assert 'fetch("pi/" + what' in desktop and 'WebSocket' not in desktop and 'http' not in desktop.replace('/^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)', '')
     assert 'const post = (what, body) => (web ? web.answer(what, body) : fetch("pi/" + what' in desktop
     assert "connect-src 'self'" in (ROOT / 'app/desktop/rules.js').read_text(encoding='utf-8')
-    # the search of the network is the person's doing (the box that chooses a Pi is opened, or "Look again"), says one word, and chooses nothing
+    # the search of the network says one word and chooses nothing by itself; the page asks for it as a cable would decide: only when
+    # no pedal is on USB and no Pi is the port, at most once in four seconds, or from the header's menu; the app's form asks too
     assert MAIN.count('pi.find()') == 1 and 'if (what === "find" && !piFixed)' in MAIN
     find = MAIN[MAIN.index('if (what === "find" && !piFixed)'):MAIN.index('if (what === "install" && !piFixed)')]
     assert 'piKeep' not in find and 'piLink' not in find
     link = (ROOT / 'app/desktop/pi.js').read_text(encoding='utf-8')
     assert link.count('socket.send(') == 1 and 'socket.send("HRPI?\\n", port, to' in link
-    assert page.count('post("find")') == 1 and page.count('find();') == 1 and page.count('onclick: find') == 1   # called where the form opens, and by its button
+    assert page.count('post("find")') == 2 and page.count('if (web) find();') == 1 and page.count('onclick: find') == 1
+    ports = page[page.index('async function ports()'):page.index('Object.defineProperty(navigator.serial, "requestPort"')]
+    assert ports.index('await own.getPorts()') < ports.index('if (is.place) return [port];') < ports.index('lookForPi(false)')
+    assert 'if (!force && Date.now() - look.at < 4000) return false;' in page and 'await refresh();' in page[page.index('async function lookForPi'):]
     # the Pi's own settings: only the lines that pi.js knows, to the Pi that was chosen, with its key; the page never says "mute",
     # and a change of the card or of the input says nothing of on and off
     service = MAIN[MAIN.index('if (what === "service")'):MAIN.index('if (what === "open")')]

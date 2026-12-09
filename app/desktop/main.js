@@ -144,7 +144,8 @@ async function piAnswer(what, request) {
     }
     if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); note("pi", { chosen: "" }); return done(); }
     if (what === "find" && !piFixed) {
-      /* the HyperRigs that answer on the networks this computer is in: asked for by the person, in the box that chooses one */
+      /* the HyperRigs that answer on the networks this computer is in: asked for by the page when it has no port (no pedal on
+       * USB, no Pi), or by the person in the header's menu; the page chooses among them (pi/choose), this answer chooses nothing */
       const found = await pi.find();
       note("pi", { found: found.length });
       return json({ found });
@@ -175,7 +176,7 @@ async function piAnswer(what, request) {
         piLink.close();
         piKeep({ place, key });
         note("pi", { installed: pi.labelOf(place) });
-        return json({ place: pi.labelOf(place), keyed: true, version: carried.version });
+        return json({ place: pi.labelOf(place), keyed: !!key, version: carried.version });
       } catch (e) {
         note("pi", { failed: e instanceof piInstall.InstallError || e instanceof pi.PiError ? e.message : "other" });
         return json({ error: e instanceof piInstall.InstallError || e instanceof pi.PiError ? e.message : "the install failed" }, 502);
@@ -409,9 +410,9 @@ function guard(ses) {
     if (found.length === 1) { done(found[0].portId); return; }
     if (!found.length) {
       done("");
-      dialog.showMessageBox(win, { type: "info", title: "HyperRig", message: "No TANK-MINI with HyperRig was found.",
-        detail: "Connect the pedal to this computer by USB, wait a few seconds and try again. A pedal that runs M-VAVE's firmware does not appear here"
-          + (hasInstaller() ? ": put HyperRig on it first." : "."),
+      dialog.showMessageBox(win, { type: "info", title: "HyperRig", message: "No TANK-MINI or Raspberry Pi with HyperRig was found.",
+        detail: "Connect the pedal to this computer by USB, or switch on the Raspberry Pi on this computer's network, wait a few seconds and try again."
+          + " A pedal that runs M-VAVE's firmware does not appear here" + (hasInstaller() ? ": put HyperRig on it first." : "."),
         buttons: hasInstaller() ? ["OK", "Install HyperRig..."] : ["OK"], cancelId: 0, defaultId: 0 }).then(r => { if (r.response === 1) goTo(rules.INSTALL); });
       return;
     }

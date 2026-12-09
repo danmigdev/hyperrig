@@ -44,6 +44,9 @@ const make = (answers, more = {}) => { const s = stage(answers); return { ...s, 
   assert.deepEqual(await t.it.install({ host: "hyperrig.local", user: "hyperrig", password: WORD }, text => said.push(text)), { key: KEY });
   assert.deepEqual(said, ["Copying HyperRig to the Raspberry Pi…", "Installing it there…"]);
   assert.equal(t.calls.length, 2);
+  /* a Pi as installed asks for no key: the script's last word is "open", and no key comes back */
+  const open = make([{ code: 0 }, { code: 0, out: "HyperRig runs as the service hyperrig, for the user hyperrig\nopen\n" }]);
+  assert.deepEqual(await open.it.install({ host: "hyperrig.local", user: "hyperrig", password: WORD }, () => {}), { key: null });
   const [copy, run] = t.calls;
   assert.ok(/scp(.exe)?$/.test(copy.program));
   assert.deepEqual(copy.words.slice(-2), [pack, "hyperrig@hyperrig.local:hyperrig-rpi.tar.gz"]);

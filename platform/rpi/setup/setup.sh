@@ -8,8 +8,9 @@
 #     sudo sh setup.sh rt     Raspberry Pi's real-time kernel, when the system has a package of it; the stock kernel stays installed
 #     sudo sh setup.sh stock  back to the stock kernel
 #     sudo sh setup.sh service FOLDER   HyperRig itself: the program hr_service and the pedal's memory base-image.bin of FOLDER go
-#                             to /opt/hyperrig, a key is made in /etc/hyperrig/key when there is none, what the pedal keeps goes
-#                             to /var/lib/hyperrig, and a service of the system starts it now and at every start of the Pi
+#                             to /opt/hyperrig, what the pedal keeps goes to /var/lib/hyperrig, and a service of the system
+#                             starts it now and at every start of the Pi. An editor on this network reaches it as one on a
+#                             cable reaches a pedal, with nothing to type (unless a key is on: see `key`)
 #     sudo sh setup.sh sound on|mute|off   whether the service uses the Pisound: its input through the pedal to its outputs, the
 #                             same with silent outputs (a trial that must not be heard), or not at all (as installed). An
 #                             editor says the same to the service itself, and which card and which of its inputs.
@@ -17,7 +18,8 @@
 #                             network adapter, and reaches HyperRig over it as over any network (the port is also the
 #                             Pi's power: the computer's port has to feed the Pi, or the power has to come another way).
 #                             In force after a restart of the Pi.
-#     sudo sh setup.sh key    the key, which an editor needs once to reach this Pi
+#     sudo sh setup.sh key [on|off]   on: editors need a key to reach this Pi (made in /etc/hyperrig/key when there is none,
+#                             and said); off: none is needed (as installed); alone: the key when it is on, else "open"
 #     sudo sh setup.sh remove the service and the program are taken away; the key and what the pedal keeps stay
 #
 # After `base`, `rt` or `usb` the Pi has to be restarted. Each step says what it found and did.
@@ -109,6 +111,7 @@ stock() {
 
 PROGRAM=/opt/hyperrig
 KEY=/etc/hyperrig/key
+KEY_ON=/etc/hyperrig/key-on                             # there: editors need the key; not there: the service is open to this network
 OPTIONS=/etc/hyperrig/options                           # of an install of before the service kept its own settings
 KEPT=/var/lib/hyperrig
 SETTINGS=$KEPT/service                                  # the service's own: sound=, card=, input=, midi= (hr_service.c)
@@ -124,11 +127,6 @@ service() {
     install -m 755 "$from/hr_service" "$PROGRAM/hr_service"
     install -m 644 "$from/base-image.bin" "$PROGRAM/base-image.bin"
     install -d -m 750 -o root -g "$owner" /etc/hyperrig
-    if [ ! -s "$KEY" ]; then
-        ( umask 027; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$KEY"; echo >> "$KEY" )
-        chown root:"$owner" "$KEY"
-        say "a key was made: $KEY"
-    fi
     install -d -m 750 -o "$owner" -g "$owner" "$KEPT"
     if [ -e "$OPTIONS" ]; then                          # what an older install was told goes into the service's own settings, once
         if [ ! -e "$SETTINGS" ]; then
@@ -139,14 +137,27 @@ service() {
         fi
         rm -f "$OPTIONS"
     fi
+    unit "$owner"
+    systemctl daemon-reload
+    systemctl enable --now hyperrig.service
+    if [ -e "$KEY_ON" ]; then
+        say "HyperRig runs as the service hyperrig, for the user $owner, and starts with the Pi; an editor reaches it at port 5155 with the key (sudo sh setup.sh key)"
+    else
+        say "HyperRig runs as the service hyperrig, for the user $owner, and starts with the Pi; an editor on this network reaches it at port 5155"
+    fi
+}
+
+# The system's service for the user $1: with the key when it is on, open to the network otherwise.
+unit() {
+    if [ -e "$KEY_ON" ]; then way="--key $KEY"; else way="--open"; fi
     cat > "$UNIT" <<EOF
 [Unit]
 Description=HyperRig: the pedal's sound and its console for an editor
 After=network.target sound.target
 
 [Service]
-User=$owner
-ExecStart=$PROGRAM/hr_service $PROGRAM/base-image.bin --key $KEY --flash $KEPT/flash.bin --settings $SETTINGS
+User=$1
+ExecStart=$PROGRAM/hr_service $PROGRAM/base-image.bin $way --flash $KEPT/flash.bin --settings $SETTINGS
 Restart=on-failure
 RestartSec=2
 LimitRTPRIO=95
@@ -159,9 +170,6 @@ ProtectHome=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl daemon-reload
-    systemctl enable --now hyperrig.service
-    say "HyperRig runs as the service hyperrig, for the user $owner, and starts with the Pi; an editor reaches it at port 5155 with the key (sudo sh setup.sh key)"
 }
 
 # The word for the sound into the service's settings, the rest of them as it was (as installed: the Pisound, its left input).
@@ -286,8 +294,29 @@ UNIT
 
 key() {
     need_root
-    [ -s "$KEY" ] || { say "no key yet: it is made when the service is installed"; exit 1; }
-    cat "$KEY"
+    case "${1:-}" in
+        on|off)
+            owner=$(stat -c %U "$KEPT" 2>/dev/null || true)
+            [ -e "$UNIT" ] && [ -n "$owner" ] || { say "HyperRig is not installed here: setup.sh service FOLDER first"; exit 1; }
+            if [ "$1" = on ]; then
+                if [ ! -s "$KEY" ]; then
+                    ( umask 027; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$KEY"; echo >> "$KEY" )
+                    chown root:"$owner" "$KEY"
+                fi
+                touch "$KEY_ON"
+            else
+                rm -f "$KEY_ON"
+            fi
+            unit "$owner"
+            systemctl daemon-reload
+            systemctl restart hyperrig.service
+            if [ "$1" = on ]; then cat "$KEY"; else say open; fi
+            ;;
+        "")
+            if [ -e "$KEY_ON" ] && [ -s "$KEY" ]; then cat "$KEY"; else say open; fi
+            ;;
+        *) say "key, key on or key off"; exit 2 ;;
+    esac
 }
 
 remove() {
@@ -296,7 +325,7 @@ remove() {
     rm -f "$UNIT"
     systemctl daemon-reload
     rm -rf "$PROGRAM"
-    say "the service and the program are gone; the key ($KEY) and what the pedal keeps ($KEPT) stay"
+    say "the service and the program are gone; the key ($KEY, if one was made) and what the pedal keeps ($KEPT) stay"
 }
 
 case "${1:-}" in
@@ -308,7 +337,7 @@ case "${1:-}" in
     service) service "${2:-}" ;;
     sound) sound "${2:-}" ;;
     usb) usb "${2:-}" ;;
-    key) key ;;
+    key) key "${2:-}" ;;
     remove) remove ;;
-    *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

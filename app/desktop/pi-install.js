@@ -6,7 +6,8 @@
  * Pi's sudo through the connection itself. The Pi's host key is noted at the first connection, in this program's own folder,
  * and a Pi that shows another key later is not talked to.
  *
- * What comes back is the Pi's key (pi.js), which the script made there: with it the editor reaches the Pi afterwards. */
+ * What comes back is the Pi's key (pi.js) when the Pi has one on (setup.sh key on), with which the editor reaches it afterwards,
+ * or none: as installed, a Pi is open to its network, as a pedal is to its cable. */
 "use strict";
 const childProcess = require("node:child_process");
 const fs = require("node:fs");
@@ -77,11 +78,13 @@ function installer({ folder, pack, spawn = childProcess.spawn, ssh = own("ssh"),
         say("Copying HyperRig to the Raspberry Pi…");
         await go(scp, [...options, pack, at + ":" + REMOTE], password);
         say("Installing it there…");
-        /* one sudo for the whole of it, its password on the connection; the script's last word is the key */
+        /* one sudo for the whole of it, its password on the connection; the script's last word is the key, or "open" when the Pi
+         * asks for none (as installed: an editor on the network reaches it as one on a cable reaches a pedal) */
         const there = "rm -rf " + FOLDER + " && tar -xzf " + REMOTE + " && rm -f " + REMOTE + " && sudo -S -p '' sh -c 'sh " + FOLDER + "/setup.sh prepare && sh " + FOLDER +
           "/setup.sh service " + FOLDER + " && sh " + FOLDER + "/setup.sh key'";
         const said = await go(ssh, [...options, at, there], password, password + "\n");
         const key = said.trim().split(/\r?\n/).pop().trim();
+        if (key === "open") return { key: null };
         if (!KEY.test(key)) throw new InstallError("the Raspberry Pi did not say its key");
         return { key };
       } finally {

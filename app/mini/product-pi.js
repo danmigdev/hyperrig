@@ -7,9 +7,10 @@
  * asks the Pi's service itself, beside the pedal's lines: its sound card and its MIDI device.
  *
  * Here the first four are made into what the editor's serial transport wants of a port: open, a stream to read, a stream to
- * write, close. When a Pi is chosen, that port is the one the page is given when it asks for the pedal's, and the editor goes on
- * as with a pedal on a cable: the same lines, the same answers. The choice is made in the box that asks to connect. When no Pi
- * is chosen, or outside the desktop program, nothing changes.
+ * write, close. When a Pi is the port, it is the one the page is given when it asks for the pedal's, and the editor goes on
+ * as with a pedal on a cable: the same lines, the same answers. Which device is the port is decided as a cable decides it,
+ * with nothing to type: a pedal on USB first, else a Pi found on the network (ports, below); the header names the device and
+ * its menu switches to another one found. Outside the desktop program nothing changes.
  *
  * In the Android app there is no desktop program, and the web view has no plain connections: the page reaches the Pi itself,
  * with a WebSocket to the service's next port (platform/rpi/tools/hr_service.c), and answers the requests above here (web,
@@ -25,9 +26,10 @@
   const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
   const web = WEB ? webSide() : null;
   const post = (what, body) => (web ? web.answer(what, body) : fetch("pi/" + what, { method: "POST", cache: "no-store", body }));
-  const is = { here: false, place: "", keyed: false, fixed: false, carries: "" };       // here: the desktop program answers; place: the Pi that is the port, or ""
+  /* here: the desktop program (or the app's side) answers; place: the Pi that is the port, or ""; last: the Pi used last */
+  const is = { here: false, place: "", keyed: false, fixed: false, carries: "", last: "" };
   const asked = post("status").then(r => (r.ok ? r.json() : null)).then(s => {
-    if (s) { is.here = true; is.place = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; is.carries = typeof s.carries === "string" ? s.carries : ""; }
+    if (s) { is.here = true; is.place = is.last = typeof s.place === "string" ? s.place : ""; is.keyed = !!s.keyed; is.fixed = !!s.fixed; is.carries = typeof s.carries === "string" ? s.carries : ""; }
     serialKind();
   }).catch(() => {});
 
@@ -224,7 +226,11 @@
     async open() {
       if (web) return web.open(this);
       const r = await post("open");
-      if (!r.ok) throw await failure(r, "The Raspberry Pi could not be reached.");
+      if (!r.ok) {
+        /* the Pi is not there (switched off, another network): the next time the page asks for a port, the editor looks again */
+        if (!is.fixed && !piByHand) { is.place = ""; show(); }
+        throw await failure(r, "The Raspberry Pi could not be reached.");
+      }
       this.readable = new ReadableStream({
         async pull(control) {
           for (;;) {
@@ -250,8 +256,69 @@
     },
   };
   const own = { requestPort: navigator.serial.requestPort.bind(navigator.serial), getPorts: navigator.serial.getPorts.bind(navigator.serial) };
-  Object.defineProperty(navigator.serial, "requestPort", { configurable: true, value: async options => { await asked; return is.place ? port : own.requestPort(options); } });
-  Object.defineProperty(navigator.serial, "getPorts", { configurable: true, value: async () => { await asked; return is.place ? [port] : own.getPorts(); } });
+  /* Which device is the port, decided as a cable decides it, with nothing to type: a pedal on USB comes first; with none, a
+   * HyperRig on a Raspberry Pi of this network, the one this editor used last when it is there, else the first that answers
+   * (a Pi's first line before its second). The desktop program looks (pi/find) when the page asks for a port and has none, at
+   * most once in a few seconds; a Pi that asks for a key (setup.sh key on) is taken only with the key this editor kept for it. A
+   * Pi chosen in the header's menu stays the port with a pedal on the cable too, until the pedal is chosen there. The app cannot
+   * look: there the Pi that was chosen is the port. */
+  const look = { at: 0, busy: null, found: [], pedal: false };
+  let piByHand = false;
+  async function use(place) {
+    try {
+      const r = await post("choose", JSON.stringify({ place }));
+      if (!r.ok) return false;
+      const said = await r.json();
+      is.place = said.place; is.keyed = !!said.keyed; is.last = said.place;
+      serialKind();
+      show();
+      return true;
+    } catch (e) { return false; }
+  }
+  /* The HyperRigs that answer on this computer's networks, and whether a pedal is on the cable: for the choice below and the menu. */
+  async function refresh() {
+    let found = [];
+    try { const r = await post("find"); if (r.ok) found = (await r.json()).found || []; } catch (e) { found = []; }
+    look.at = Date.now();
+    look.found = found.filter(one => one && typeof one.place === "string");
+    try { look.pedal = (await own.getPorts()).length > 0; } catch (e) {}
+  }
+  async function lookForPi(force) {
+    if (web || !is.here || is.fixed) return false;
+    if (look.busy) return look.busy;
+    if (!force && Date.now() - look.at < 4000) return false;
+    look.busy = (async () => {
+      await refresh();
+      if (look.pedal && !piByHand) return false;        // a pedal on the cable comes first
+      const rank = one => (one.place === is.last ? 0 : 2) + (/:\d+$/.test(one.place) ? 1 : 0);
+      for (const one of [...look.found].sort((a, b) => rank(a) - rank(b))) if (await use(one.place)) return true;
+      return false;
+    })();
+    try { return await look.busy; } finally { look.busy = null; }
+  }
+  async function ports() {
+    await asked;
+    if (web || is.fixed) return is.place ? [port] : own.getPorts();
+    const mine = await own.getPorts();
+    look.pedal = mine.length > 0;
+    if (mine.length && !(piByHand && is.place)) {
+      if (is.place) { is.place = ""; serialKind(); show(); }
+      return mine;
+    }
+    if (is.place) return [port];
+    return (await lookForPi(false)) ? [port] : [];
+  }
+  Object.defineProperty(navigator.serial, "requestPort", { configurable: true, value: async options => { const got = await ports(); return got[0] === port ? port : own.requestPort(options); } });
+  Object.defineProperty(navigator.serial, "getPorts", { configurable: true, value: ports });
+  /* The device the person chose in the header's menu: a Pi by its place, or "" for the pedal on the cable. */
+  async function switchTo(place) {
+    if (typeof S !== "undefined" && S.connected && typeof connect === "function") await connect();          // the one in use is let go
+    piByHand = !!place;
+    if (place) {
+      if (!(await use(place))) { if (typeof toast === "function") toast("The Raspberry Pi " + place + " did not answer.", "err"); return; }
+    } else { is.place = ""; serialKind(); show(); }
+    if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
+  }
   /* For the page's own words: the name of the Pi that is the port, or "" when the port is a pedal's. */
   globalThis.hrPiPlace = () => is.place;
 
@@ -286,7 +353,7 @@
       const field = "width:100%;box-sizing:border-box;margin:4px 0;padding:6px 8px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px;font:inherit";
       mine = el("div", { id: "hrPi", className: "locksub" },
         el("span", { id: "hrPiSay" }), " ",
-        el("button", { id: "hrPiGo", type: "button", className: "btn mini", onclick: () => { const f = document.getElementById("hrPiForm"); f.hidden = !f.hidden; if (!f.hidden) { document.getElementById("hrPiName").focus(); find(); } } }),
+        el("button", { id: "hrPiGo", type: "button", className: "btn mini", onclick: () => { const f = document.getElementById("hrPiForm"); f.hidden = !f.hidden; if (!f.hidden) { document.getElementById("hrPiName").focus(); if (web) find(); } } }),
         el("div", { id: "hrPiForm", hidden: true },
           el("div", { id: "hrPiFound", role: "status" }),
           el("input", { id: "hrPiName", type: "text", spellcheck: false, autocomplete: "off", placeholder: "hyperrig.local", title: "The name or the address of the Raspberry Pi on this network" }),
@@ -305,11 +372,17 @@
       const demo = box.querySelector(".lockdemo");
       if (demo) demo.before(mine); else box.append(mine);
     }
-    mine.querySelector("#hrPiSay").textContent = is.place ? "The port is HyperRig on a Raspberry Pi: " + is.place + "." : "";
+    mine.querySelector("#hrPiSay").textContent = is.place ? "HyperRig on a Raspberry Pi: " + is.place + "." : "";
     const go = mine.querySelector("#hrPiGo");
-    go.textContent = is.place ? "Change" : "Connect to a Raspberry Pi";
-    go.hidden = is.fixed;
-    mine.querySelector("#hrPiNo").hidden = !is.place;
+    if (web) {                                          // the app cannot look for a Pi: its name, and its key or code where it asks for one
+      go.textContent = is.place ? "Change" : "Connect to a Raspberry Pi";
+      go.hidden = is.fixed;
+      mine.querySelector("#hrPiNo").hidden = !is.place;
+    } else {                                            // the desktop program finds a Pi by itself: here only HyperRig is put on one
+      go.textContent = "Install HyperRig on a Raspberry Pi…";
+      go.hidden = is.fixed || !is.carries;
+      for (const id of ["hrPiFound", "hrPiKey", "hrPiUse", "hrPiNo"]) mine.querySelector("#" + id).hidden = true;
+    }
     if (is.place && !mine.querySelector("#hrPiName").value) mine.querySelector("#hrPiName").value = is.place;
     mine.querySelector("#hrPiNew").hidden = !is.carries;
     mine.querySelector("#hrPiNewSay").textContent = is.carries ? "No HyperRig on it yet, or an older one? This program puts HyperRig " + is.carries + " on it over the network. It takes about a minute." : "";
@@ -358,13 +431,18 @@
       if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
     } catch (e) { word.value = ""; err.textContent = "The install did not go through."; } finally { for (const b of buttons) b.disabled = false; }
   }
-  /* The box's own words speak of a pedal on a cable: with a Pi as the port they speak of the Pi. */
+  /* The box's own words speak of a pedal on a cable: with a Pi as the port they speak of the Pi, and in the desktop program, which
+   * finds either, of both. */
   function words() {
     const text = document.getElementById("lockTxt"), sub = document.getElementById("lockSub");
-    if (!text || !sub || !is.place) return;
-    if (text.textContent !== "Pedal disconnected") return;
-    text.textContent = "Raspberry Pi disconnected";
-    sub.textContent = "HyperRig on " + is.place + ": " + (APP ? "tap" : "click") + " Connect.";
+    if (!text || !sub || text.textContent !== "Pedal disconnected") return;
+    if (is.place) {
+      text.textContent = "Raspberry Pi disconnected";
+      sub.textContent = "HyperRig on " + is.place + ": " + (APP ? "tap" : "click") + " Connect.";
+    } else if (!web && sub.textContent === "Plug it in over USB and click Connect.") {
+      text.textContent = "Not connected";
+      sub.textContent = "Plug the pedal in over USB, or switch on the Raspberry Pi on this network, and click Connect.";
+    }
   }
   async function choose() {
     const name = document.getElementById("hrPiName"), key = document.getElementById("hrPiKey"), err = document.getElementById("hrPiErr"), use = document.getElementById("hrPiUse");
@@ -556,11 +634,66 @@
   }
   globalThis.hrPiSoundRead = soundRead;
 
+  /* The header's device button names what is connected, a Raspberry Pi as a pedal is named by its model; its menu lists the
+   * other devices found, and choosing one connects to it. */
+  const NET_ICO = '<path d="M4 9.5a11.5 11.5 0 0 1 16 0M7 13a7 7 0 0 1 10 0M10 16.5a3 3 0 0 1 4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'
+    + '<circle cx="12" cy="19.5" r="1.3" fill="currentColor"/>';
+  const piName = place => "Raspberry Pi " + place.replace(/:5157$/, " (line 2)");
+  function named(on) {
+    if (!on || !is.place) return;
+    const b = document.getElementById("connBtn"), lbl = document.getElementById("connLbl"), stat = document.getElementById("stat");
+    if (!b || !lbl) return;
+    const fw = (typeof S !== "undefined" && S.fwName) || "HyperRig", ico = b.querySelector(".cico");
+    lbl.textContent = /:5157$/.test(is.place) ? "RASPBERRY PI 2" : "RASPBERRY PI";
+    if (ico) ico.innerHTML = NET_ICO;
+    b.title = fw + " · " + piName(is.place);
+    b.setAttribute("aria-label", piName(is.place) + " connected, " + fw + ". Open connection menu");
+    if (stat) stat.textContent = "Connected: " + piName(is.place) + ", " + fw;
+    if (typeof S !== "undefined") S.connDesc = piName(is.place) + ", " + fw;
+  }
+  async function lookAgain() {
+    await refresh();
+    if (typeof connMenu === "function" && typeof S !== "undefined" && S.connected) connMenu();
+  }
+  function devices() {
+    const m = document.getElementById("menu");
+    if (!m || web || is.fixed || !m.classList.contains("connmenu") || typeof mItem !== "function") return;
+    const head = m.querySelector(".mhd");
+    if (head && is.place) head.textContent = ((typeof S !== "undefined" && S.fwName) || "HyperRig") + " · " + piName(is.place);
+    const PEDAL_AIR = ["Let another device in", "Forget phones and computers…", "Connect via Bluetooth"];    // the pedal's radio: a Pi has none in use
+    if (is.place) for (const b of [...m.querySelectorAll("button")]) if (PEDAL_AIR.includes(b.textContent.trim())) b.remove();
+    const before = [...m.children].find(x => x.textContent.trim() === "Disconnect") || null;
+    const add = (label, fn) => m.insertBefore(mItem(m, label, fn), before);
+    for (const one of look.found) if (one.place !== is.place) add("Use " + piName(one.place), () => switchTo(one.place));
+    if (is.place && look.pedal) add("Use the TANK-MINI on USB", () => switchTo(""));
+    add(look.at ? "Look for other devices again" : "Look for other devices", lookAgain);
+  }
+  /* The tour's first step speaks of the pedal: with a Pi as the port, of the Pi. */
+  const TOUR_WORDS = [["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
+  function tourWords() {
+    const coach = is.place && document.querySelector(".coach");
+    if (!coach) return;
+    const walk = document.createTreeWalker(coach, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) for (const [was, now] of TOUR_WORDS) if (n.nodeValue.includes(was)) n.nodeValue = n.nodeValue.replace(was, now);
+  }
+
   const begin = async () => {
     await asked;
     if (!is.here) return;
     soundSection();
     if (typeof setLock === "function") { const first = setLock; setLock = function () { first.apply(this, arguments); words(); }; }   // eslint-disable-line no-global-assign
+    if (typeof connUi === "function") { const first = connUi; connUi = function (on) { first.apply(this, arguments); named(on); }; }   // eslint-disable-line no-global-assign
+    if (typeof connMenu === "function") { const first = connMenu; connMenu = function () { first.apply(this, arguments); devices(); }; }   // eslint-disable-line no-global-assign
+    new MutationObserver(tourWords).observe(document.body, { childList: true, subtree: true });
+    /* While the editor wants its device and has none (it was connected last time, and nothing is plugged in), a Pi that comes onto
+     * the network is taken, as a pedal plugged in then is. Not after the person disconnected. */
+    if (!web && !is.fixed) setInterval(async () => {
+      if (typeof S === "undefined" || S.connected || S.connecting || is.place || typeof connect !== "function") return;
+      let wanted = null;
+      try { wanted = typeof loadIntent === "function" ? loadIntent() : null; } catch (e) { wanted = null; }
+      if (!wanted || wanted.st !== "on" || look.pedal) return;
+      if (await lookForPi(false) && !S.connected && !S.connecting) connect();
+    }, 5000);
     show();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin); else begin();
