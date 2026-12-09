@@ -1337,47 +1337,111 @@ static void midi_known(int k)
     m->known = 1;
 }
 
-/* Each copy's share, for the chain as the copies hold it now. */
+/* Each copy's share, for the chain as the copies hold it now. The places are the page's: the series' copies in their order, the
+ * blocks of a branch that copies of their own play (nested, core/hrpedal.c) where the EQ block that stands for it is, which has
+ * no place itself; AMP blocks have none either (the page's AMP is the settings' amp, the others type 98 and their order). The
+ * blocks' controllers go on one a place in each copy whose places follow one another; a copy that has a split played by nested
+ * copies has none (its knobs and the map still reach its blocks). */
+enum { STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23 };
 static void midi_remap(int k)
 {
     struct lane *l = &lanes[k];
     struct line_midi *m = &lmidi[k];
-    static int types[COPIES_MOST][CHAIN_MOST];
+    static int types[COPIES_MOST][CHAIN_MOST], first_of[COPIES_MOST][CHAIN_MOST], count_of[COPIES_MOST][CHAIN_MOST];
+    static int global[COPIES_MOST][CHAIN_MOST], at_c[COPIES_MOST * CHAIN_MOST], at_j[COPIES_MOST * CHAIN_MOST];
+    static char bank[COPIES_MOST][CHAIN_MOST];
     struct heard h;
-    int c, e, offset = 0, amps[COPIES_MOST], first = -1;
+    int c, e, j, x, pass, amps[COPIES_MOST], nested[COPIES_MOST], amp_order[COPIES_MOST], n_amps = 0, places = 0, first = -1;
     midi_known(k);
     if (!m->known)
         return;
-    for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks' types, in the order of its places, and its AMP block */
+    for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks: their types, banks, and the ones that stand for branches */
         const char *p;
+        nested[c] = -1;
         m->count[c] = 0;
         copy_ask(k, c, "FXS", &h);
         amps[c] = strstr(h.text, "FXS amp=1") != 0;
-        if (amps[c] && first < 0)
-            first = c;
         for (p = h.text; (p = strstr(p, "FX ")) != 0 && m->count[c] < CHAIN_MOST; p += 3) {
-            const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0;
+            const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0, *rows = strstr(p, " p="), *end = strchr(p, '\n');
+            int r[4];
+            j = m->count[c];
             if (!name || (p[3] != 'P' && p[3] != 'Q'))
                 continue;
-            types[c][m->count[c]++] = type_number(name + 1, strcspn(name + 1, " "));
+            types[c][j] = type_number(name + 1, strcspn(name + 1, " "));
+            bank[c][j] = p[3];
+            first_of[c][j] = count_of[c][j] = 0;
+            global[c][j] = -1;
+            if (rows && (!end || rows < end) && !strncmp(name + 1, "eq ", 3) && sscanf(rows + 3, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4
+                && r[0] == STAND_LOW && r[3] == STAND_LOW && r[2] > STAND_HZ && r[2] <= STAND_HZ + STAND_MOST && r[1] + 16 >= 1
+                && c + r[1] + 16 + r[2] - STAND_HZ <= l->copies) {
+                first_of[c][j] = c + r[1] + 16;
+                count_of[c][j] = r[2] - STAND_HZ;
+            }
+            m->count[c]++;
+        }
+    }
+    for (c = 0; c < l->copies; ++c)
+        for (j = 0; j < m->count[c]; ++j)
+            for (x = first_of[c][j]; x < first_of[c][j] + count_of[c][j]; ++x)
+                nested[x] = c;
+    for (c = 0; c < l->copies && first < 0; ++c)        /* the page's AMP block: the first of the series' */
+        if (amps[c] && nested[c] < 0)
+            first = c;
+    for (c = 0; c < l->copies; ++c) {                   /* the page's order: a copy's first bank, its AMP, its second bank */
+        if (nested[c] >= 0)
+            continue;
+        for (pass = 0; pass < 3; ++pass) {
+            if (pass == 1) {
+                if (amps[c] && c != first)
+                    amp_order[n_amps++] = c;
+                continue;
+            }
+            for (j = 0; j < m->count[c]; ++j) {
+                if (bank[c][j] != (pass ? 'Q' : 'P'))
+                    continue;
+                if (!count_of[c][j]) {
+                    global[c][j] = places;
+                    at_c[places] = c;
+                    at_j[places++] = j;
+                    continue;
+                }
+                for (x = first_of[c][j]; x < first_of[c][j] + count_of[c][j]; ++x) {     /* the branch, in its place */
+                    int pass2, i;
+                    for (pass2 = 0; pass2 < 3; ++pass2) {
+                        if (pass2 == 1) {
+                            if (amps[x])
+                                amp_order[n_amps++] = x;
+                            continue;
+                        }
+                        for (i = 0; i < m->count[x]; ++i)
+                            if (bank[x][i] == (pass2 ? 'Q' : 'P') && !count_of[x][i]) {
+                                global[x][i] = places;
+                                at_c[places] = x;
+                                at_j[places++] = i;
+                            }
+                    }
+                }
+            }
         }
     }
     for (c = 0; c < l->copies; ++c) {
         uint8_t set[MIDI_BYTES];
         char line[16 + 2 * MIDI_BYTES];
-        int i;
-        m->place[c] = offset;
+        int i, follows = m->count[c] > 0;
+        for (j = 0; j < m->count[c]; ++j)               /* its places follow one another in the page's order */
+            follows = follows && global[c][j] >= 0 && global[c][j] == global[c][0] + j;
+        m->place[c] = follows ? global[c][0] : 0;
         memcpy(set, m->set, sizeof set);
-        if (c != (first >= 0 ? first : 0))              /* the amp's controller: the first AMP block's, as a pedal's one */
+        if (c != (first >= 0 ? first : 0))              /* the amp's controller: the page's AMP block's, as a pedal's one */
             set[M_AMP] = MIDI_OFF;
         if (set[M_BLOCKS] != MIDI_OFF)
-            set[M_BLOCKS] = set[M_BLOCKS] + offset <= 127 ? (uint8_t)(set[M_BLOCKS] + offset) : MIDI_OFF;
+            set[M_BLOCKS] = follows && set[M_BLOCKS] + m->place[c] <= 127 ? (uint8_t)(set[M_BLOCKS] + m->place[c]) : MIDI_OFF;
         for (i = 0; i < MIDI_KNOBS; ++i) {
             uint8_t *knob = set + M_KNOB + 5 * i;
             if (knob[0] == MIDI_OFF)
                 continue;
-            if (knob[1] >= offset && knob[1] < offset + m->count[c])
-                knob[1] = (uint8_t)(knob[1] - offset);
+            if (knob[1] < places && at_c[knob[1]] == c)
+                knob[1] = (uint8_t)at_j[knob[1]];
             else
                 knob[0] = MIDI_OFF;
         }
@@ -1385,44 +1449,43 @@ static void midi_remap(int k)
         hr_key_hex(set, MIDI_BYTES, line + 6);
         copy_ask(k, c, line, &h);
         for (e = 0; e < MAP_ENTRIES; ++e) {
-            uint8_t x[MAP_BYTES], *a = x + 4;
+            uint8_t xs[MAP_BYTES], *a = xs + 4;
             char put[24 + 2 * MAP_BYTES];
-            memcpy(x, m->map[e], sizeof x);
+            memcpy(xs, m->map[e], sizeof xs);
             if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] != BY_PLACE && a[1] == AMP_BLOCK) {
-                int d, n = -1;                          /* an AMP block behind the first: "amp on and off" in its copy */
-                for (d = first + 1; first >= 0 && d <= c; ++d)
-                    n += amps[d];
-                if (first >= 0 && c > first && amps[c] && n == a[2]) {
+                if (a[2] < n_amps && amp_order[a[2]] == c) {    /* an AMP block behind the page's: "amp on and off" in its copy */
                     a[0] = A_AMP;
                     a[1] = a[2] = a[3] = 0;
                 } else
                     memset(a, 0, 4);
-            } else if (a[0] == A_AMP) {                 /* "amp on and off": the first AMP block's too */
+            } else if (a[0] == A_AMP) {                 /* "amp on and off": the page's AMP block's too */
                 if (c != (first >= 0 ? first : 0))
                     memset(a, 0, 4);
             } else if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] == BY_PLACE) {
-                if (a[1] >= offset && a[1] < offset + m->count[c])
-                    a[1] = (uint8_t)(a[1] - offset);
+                if (a[1] < places && at_c[a[1]] == c)
+                    a[1] = (uint8_t)at_j[a[1]];
                 else
                     memset(a, 0, 4);
             } else if (a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK || a[0] == A_KNOB_OF) {
-                int before = 0, here = 0, d, j, n = a[0] == A_KNOB_OF ? 0 : a[2];
-                for (d = 0; d < c; ++d)
-                    for (j = 0; j < m->count[d]; ++j)
-                        before += types[d][j] == a[1];
-                for (j = 0; j < m->count[c]; ++j)
-                    here += types[c][j] == a[1];
-                if (n >= before && n < before + here) {
+                int n = a[0] == A_KNOB_OF ? 0 : a[2], g, seen = 0, tc = -1, tj = -1;
+                for (g = 0; g < places && tc < 0; ++g)  /* the Nth of the type in the page's order, and its copy */
+                    if (types[at_c[g]][at_j[g]] == a[1] && seen++ == n) {
+                        tc = at_c[g];
+                        tj = at_j[g];
+                    }
+                if (tc == c) {
+                    int before = 0;
+                    for (j = 0; j < tj; ++j)            /* which of its type it is in its copy, as the copy counts */
+                        before += types[c][j] == a[1];
                     if (a[0] != A_KNOB_OF)
-                        a[2] = (uint8_t)(n - before);
+                        a[2] = (uint8_t)before;
                 } else
                     memset(a, 0, 4);
             }
             snprintf(put, sizeof put, "MAP %d =", e);
-            hr_key_hex(x, MAP_BYTES, put + strlen(put));
+            hr_key_hex(xs, MAP_BYTES, put + strlen(put));
             copy_ask(k, c, put, &h);
         }
-        offset += m->count[c];
     }
 }
 
