@@ -158,7 +158,8 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
  * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
 const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
   /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
-  /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/];
+  /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/,
+  /^HRPI (?:look [12]|names)$/, /^HRPI name [12] (?:-|[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?)$/];
 const asks = line => typeof line === "string" && ASKS.some(r => r.test(line));
 function ask(place, key, line, { connect = net.connect, waiting = 6000 } = {}) {
   if (!place || typeof place.host !== "string" || !Number.isInteger(place.port)) return Promise.reject(new PiError("no such place"));

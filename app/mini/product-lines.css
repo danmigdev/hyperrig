@@ -1,0 +1,36 @@
+/* The two lines of a Raspberry Pi (product-lines.js): the header's switch, and the other line's chain as a strip under the chain. */
+.hrlsw { display: inline-flex; align-items: stretch; margin-right: 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; overflow: hidden; flex: none; }
+.hrlsw[hidden] { display: none; }
+.hrlsw button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; max-width: 160px; }
+.hrlsw button + button { border-left: 1px solid rgba(255,255,255,.14); }
+.hrlsw button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrlsw button b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 10px; background: rgba(255,255,255,.08); color: var(--dim); flex: none; }
+.hrlsw button:hover:not(:disabled) { color: var(--text); }
+.hrlsw button.on { background: color-mix(in srgb, var(--gold) 20%, transparent); color: var(--text); cursor: default; }
+.hrlsw button.on b { background: var(--gold); color: #1d2024; }
+.hrlsw button:disabled { opacity: .6; cursor: default; }
+.hrlsw button:focus-visible { outline: 2px dashed var(--gold2); outline-offset: -3px; }
+
+.hrls { margin: 12px 0 0; padding: 10px 12px 12px; border: 1px dashed rgba(255,255,255,.16); border-radius: 12px; background: rgba(255,255,255,.025); }
+.hrls[hidden] { display: none; }
+.hrls[aria-busy="true"] { opacity: .6; }
+.hrls-hd { display: flex; align-items: center; gap: 10px; min-height: 26px; font-size: 12px; color: var(--dim); }
+.hrls-hd .grow { flex: 1; }
+.hrls-ln { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; letter-spacing: .04em; }
+.hrls-ln b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 10px; background: rgba(255,255,255,.1); color: var(--dim); }
+.hrls-pre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrls-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.hrls-b { --c: #888; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
+  background: color-mix(in srgb, var(--c) 24%, #1d2024); color: var(--text); font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.hrls-b:hover:not(:disabled) { background: color-mix(in srgb, var(--c) 36%, #1d2024); }
+.hrls-b:focus-visible { outline: 2px dashed var(--gold2); outline-offset: 2px; }
+.hrls-b.off { filter: grayscale(.85) brightness(.6); }
+.hrls-b.hrls-amp { letter-spacing: .18em; color: var(--gold2); }
+.hrls-b:disabled { cursor: default; }
+.hrls-split { display: inline-flex; flex-direction: column; gap: 4px; padding: 4px 6px; border-left: 2px solid rgba(255,255,255,.2); border-right: 2px solid rgba(255,255,255,.2); border-radius: 8px; }
+.hrls-br { display: flex; gap: 6px; }
+.hrls-to { color: var(--faint); font-size: 13px; }
+.hrls-say { color: var(--faint); font-size: 12px; }
+body.ph .hrlsw button span { display: none; }
+body.ph .hrlsw button { padding: 5px 8px; }

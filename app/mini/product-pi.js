@@ -129,7 +129,8 @@
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
     const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
       /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
-      /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/];
+      /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/,
+      /^HRPI (?:look [12]|names)$/, /^HRPI name [12] (?:-|[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?)$/];
     async function ask(k, line) {
       const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
       return new Promise((yes, no) => {
@@ -513,7 +514,41 @@
     return String(said.answer || "");
   };
   const listOf = answer => answer.split(" ").slice(2).join(" ").split(";").filter(Boolean).map(one => { const at = one.indexOf("|"); return at > 0 ? [one.slice(0, at), one.slice(at + 1)] : [one, one]; });
-  const sound = { is: null, busy: false };
+  const sound = { is: null, busy: false, names: ["", ""] };
+  /* the lines' names: "HRPI names 'NAME1' 'NAME2'" (hr_service.c, "a line's chain at a glance"); a name as the service takes it */
+  const NAME_OK = /^[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?$/;
+  function namesParse(answer) {
+    const m = /^HRPI names '([^']*)' '([^']*)'$/.exec(answer);
+    return m ? [m[1], m[2]] : null;
+  }
+  /* The other line: the same Pi on the other line's port (two behind line 1's), with the key this editor has for it. LINE is the one
+   * this editor edits now. Changes this editor has not saved stay on the Pi, in the line's preset as it plays, but the editor no
+   * longer has them to remind of when it comes back: it asks first. NAMES: the lines' names, where they have some. Resolves false
+   * when nothing was done. */
+  async function otherLine(line, names = sound.names) {
+    const here = /^(.*?)(?::(\d+))?$/.exec(is.place);
+    if (!is.place || !here || (line !== 1 && line !== 2)) return false;
+    const named = k => (names && names[k - 1] ? names[k - 1] + " (line " + k + ")" : "line " + k), other = 3 - line;
+    if (typeof edCount === "function" && edCount() > 0 && typeof uiConfirm === "function" && !await uiConfirm({ title: "Changes not saved",
+      body: sentence(named(line)).slice(0, -1) + " has changes that are not saved. They stay on the Raspberry Pi as they play now, but this editor will not remind you of them when you come back to " + named(line) + ". Save them first to keep them in the preset.",
+      okLabel: "Edit " + (names && names[other - 1] ? names[other - 1] : "line " + other) })) return false;
+    const port = (here[2] ? +here[2] : 5155) + (line === 1 ? 2 : -2), place = here[1] + (port === 5155 ? "" : ":" + port);
+    const r = await post("choose", JSON.stringify({ place, same: true }));
+    const said = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(sentence(said.error) || "The other line could not be reached.");
+    if (typeof S !== "undefined" && S.connected && typeof Pedal !== "undefined") { await Pedal.disconnect(); if (typeof onDisconnected === "function") onDisconnected(); }
+    if (typeof S !== "undefined") S.sel = null;            // a block of this line is not one of the other's
+    is.place = said.place; is.keyed = !!said.keyed;
+    serialKind();
+    if (typeof setLock === "function") setLock();
+    show();
+    if (typeof toast === "function") toast("Editing " + named(other) + " of the Raspberry Pi.", "ok");
+    if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
+    return true;
+  }
+  globalThis.hrPiOtherLine = otherLine;
+  /* a line for the Pi's service, beside the console (product-lines.js) */
+  globalThis.hrPiService = line => service(line);
   function soundParse(answer) {
     const m = /^HRPI sound (off|on|mute) card=(\S+) input=(left|right) playing=([01])(?: why=(.*))?$/.exec(answer);
     return m ? { state: m[1], card: m[2], input: m[3], playing: m[4] === "1", why: m[5] || "" } : null;
@@ -544,6 +579,12 @@
     for (const b of section.querySelectorAll("[data-hrpiout]")) press(b, b.dataset.hrpiout === lines.out);
     section.querySelector("#hrPiInputL").textContent = lines.count < 2 ? "Instrument on" : "Line 1 on";
     section.querySelector("#hrPiOutRow").hidden = lines.count < 2;
+    section.querySelector("#hrPiNames").hidden = lines.count < 2 || !s.named;     // a Pi of before the names has none
+    for (const k of [1, 2]) {
+      const field = section.querySelector("#hrPiName" + k);
+      if (document.activeElement !== field) { field.value = sound.names[k - 1]; field.dataset.was = sound.names[k - 1]; }
+      field.disabled = sound.busy;
+    }
     section.querySelector("#hrPiOther").hidden = lines.count < 2;
     section.querySelector("#hrPiOther").textContent = "Edit line " + (3 - lines.line);
     section.querySelector("#hrPiOther").disabled = sound.busy;
@@ -573,7 +614,9 @@
       if (!now || !midi) { sound.is = null; soundShow(); return; }
       const lines = linesParse(await service("HRPI lines").catch(() => ""));          // a Pi of before two lines answers ERR: one line
       const about = /^HRPI about version=\S+ blocks=(\d+) late=(\d+) again=(\d+) /.exec(await service("HRPI about").catch(() => ""));
-      sound.is = { ...now, midi, lines, cards: listOf(await service("HRPI cards")), midis: listOf(await service("HRPI midis")),
+      const names = lines && lines.count > 1 ? namesParse(await service("HRPI names").catch(() => "")) : null;
+      if (names) sound.names = names;
+      sound.is = { ...now, midi, lines, named: !!names, cards: listOf(await service("HRPI cards")), midis: listOf(await service("HRPI midis")),
         about: about ? (+about[2] + +about[3] ? "It was held up " + (+about[2] + +about[3]) + " times since it started." : "It has not been held up since it started.") : "" };
     } catch (e) { sound.is = null; }
     soundShow();
@@ -586,6 +629,11 @@
       if (now) Object.assign(sound.is, now);
       if (midi) sound.is.midi = midi;
       if (lines) sound.is.lines = lines;
+      if (lines && lines.count > 1 && !sound.is.named) {
+        const names = namesParse(await service("HRPI names").catch(() => ""));
+        if (names) { sound.names = names; sound.is.named = true; }
+      }
+      if (lines && typeof hrLinesAgain === "function") hrLinesAgain();       // the header's switch and the strip (product-lines.js)
       if (typeof toast === "function" && lines && lines.why) toast("Line 2 is not there: " + lines.why + ".", "err", { title: "The Raspberry Pi's lines" });
       if (typeof toast === "function" && now && now.state !== "off" && !now.playing) toast((now.why || "The card could not be opened") + ".", "err", { title: "The Raspberry Pi's sound card" });
       else if (typeof toast === "function" && said) toast(said, "ok");
@@ -604,6 +652,9 @@
       el("p", { className: "hrmsay", id: "hrPiSoundSay", role: "status" }),
       seg("hrPiLinesL", "Lines", "hrpilines", [["1", "One"], ["2", "Two"]]),
       el("div", { id: "hrPiOutRow" }, seg("hrPiOutL", "Outputs", "hrpiout", [["mix", "Both lines on both"], ["split", "Line 1 left, line 2 right"]])),
+      el("div", { className: "row wrap", id: "hrPiNames" },
+        ...[1, 2].map(k => el("label", { className: "spill" }, el("span", {}, "Line " + k + " name"), " ",
+          el("input", { type: "text", id: "hrPiName" + k, maxLength: 16, placeholder: k === 1 ? "Guitar" : "Mic", spellcheck: false, autocomplete: "off" })))),
       el("p", { className: "hrmsay", id: "hrPiLinesSay", role: "status" }),
       el("div", { className: "row wrap" }, el("button", { type: "button", className: "btn mini", id: "hrPiOther", hidden: true }, "Edit line 2")),
       el("label", { className: "spill" }, el("span", {}, "MIDI device"), " ", el("select", { id: "hrPiMidi" })),
@@ -633,25 +684,28 @@
       if (b.getAttribute("aria-pressed") === "true") return;
       void soundSay("HRPI lines 2 out=" + b.dataset.hrpiout, "");
     };
-    /* The other line: the same Pi on the other line's port (two behind line 1's), with the key this editor has for it. */
     section.querySelector("#hrPiOther").onclick = async () => {
-      const lines = sound.is && sound.is.lines, here = /^(.*?)(?::(\d+))?$/.exec(is.place);
-      if (!lines || lines.count < 2 || !here) return;
-      const port = (here[2] ? +here[2] : 5155) + (lines.line === 1 ? 2 : -2), place = here[1] + (port === 5155 ? "" : ":" + port);
+      const lines = sound.is && sound.is.lines;
+      if (!lines || lines.count < 2) return;
       sound.busy = true; soundShow();
-      try {
-        const r = await post("choose", JSON.stringify({ place, same: true }));
-        const said = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(sentence(said.error) || "The other line could not be reached.");
-        if (typeof S !== "undefined" && S.connected && typeof Pedal !== "undefined") { await Pedal.disconnect(); if (typeof onDisconnected === "function") onDisconnected(); }
-        is.place = said.place; is.keyed = !!said.keyed;
-        serialKind();
-        if (typeof setLock === "function") setLock();
-        show();
-        if (typeof toast === "function") toast("Editing line " + (3 - lines.line) + " of the Raspberry Pi.", "ok");
-        if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
-      } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; sound.is = null; soundShow(); void soundRead(); }
+      try { await otherLine(lines.line); } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; sound.is = null; soundShow(); void soundRead(); }
     };
+    /* the lines' names, kept on the Pi: in the header's switch and the other line's strip (product-lines.js) */
+    for (const k of [1, 2]) {
+      const field = section.querySelector("#hrPiName" + k);
+      const put = async () => {
+        const name = field.value.trim().replace(/\s+/g, " ");
+        if (name === (field.dataset.was || "")) return;
+        if (name && !NAME_OK.test(name)) { if (typeof toast === "function") toast("A line's name has 1 to 16 letters, digits, spaces, dots, dashes or underscores.", "err"); field.value = field.dataset.was || ""; return; }
+        try {
+          const names = namesParse(await service("HRPI name " + k + " " + (name || "-")));
+          if (names) { sound.names = names; field.dataset.was = names[k - 1]; field.value = names[k - 1]; }
+          if (typeof hrLinesAgain === "function") hrLinesAgain();
+        } catch (e) { if (typeof toast === "function") toast(e.message, "err"); field.value = field.dataset.was || ""; }
+      };
+      field.onchange = () => void put();
+      field.onkeydown = e => { if (e.key === "Enter") field.blur(); };
+    }
     /* Another phone or computer: for a minute the Pi gives its key to one device that types the code shown here. */
     let pairEnd = null;
     section.querySelector("#hrPiPair").onclick = async () => {

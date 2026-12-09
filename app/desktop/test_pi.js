@@ -156,7 +156,10 @@ function service(key, sockets) {
 
   /* a line for the service itself: a visit beside the editor's, which says that it does not want the console */
   for (const good of ["HRPI about", "HRPI cards", "HRPI midis", "HRPI sound", "HRPI midi", "HRPI sound on", "HRPI sound off", "HRPI sound on card=hw:pisound input=right", "HRPI sound off input=left",
-    "HRPI sound card=hw:pisound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound", "HRPI lines", "HRPI lines 2", "HRPI lines 1", "HRPI lines 2 out=split", "HRPI lines out=mix"]) assert.equal(pi.asks(good), true, good);
+    "HRPI sound card=hw:pisound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound", "HRPI lines", "HRPI lines 2", "HRPI lines 1", "HRPI lines 2 out=split", "HRPI lines out=mix",
+    "HRPI look 1", "HRPI look 2", "HRPI names", "HRPI name 1 Guitar", "HRPI name 2 Lead Vox", "HRPI name 2 -", "HRPI name 1 a", "HRPI name 1 Mic_2.b-c 16 let"]) assert.equal(pi.asks(good), true, good);
+  for (const bad of ["HRPI look", "HRPI look 3", "HRPI look 1 2", "HRPI names 1", "HRPI name 1", "HRPI name 3 Bass", "HRPI name 1  Pad", "HRPI name 1 Pad ", "HRPI name 1 it's",
+    "HRPI name 1 seventeen letters!", "HRPI name 1 abcdefghijklmnopq", "HRPI name 1 Mic\nPSAVE 3 x"]) assert.equal(pi.asks(bad), false, bad);
   for (const bad of ["PING", "HRPI", "HRPI sound mute", "HRPI sound on card=x", "HRPI sound on\nPSAVE 3 x", "HRPI sound on card=hw:a b", "HRPI midi", "HRPI about x", "hrpi about", " HRPI about", "HRPI lines 3", "HRPI lines 2 out=both", "HRPI lines\nPSAVE 3 x", null, 5])
     assert.equal(pi.asks(bad), bad === "HRPI midi", String(bad));
   const side = (key, answers, seen) => socket => {
