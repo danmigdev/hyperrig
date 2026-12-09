@@ -668,6 +668,26 @@
         return r;
       };
     }
+    /* The block menus on a Pi: the AMP block has one entry, the page's own ("Capture (NAM/AM)"), never shut for being in the
+     * chain already: with an AMP block there it adds another. The type that AMP blocks standing as blocks have in the editor is
+     * not listed as a type of its own. */
+    if (typeof addMenu === "function" && typeof typeList === "function") {
+      let at = null;
+      const firstMenu = addMenu;
+      addMenu = function (ev, loc) { at = loc; return firstMenu.apply(this, arguments); };   // eslint-disable-line no-global-assign
+      const firstList = typeList;
+      typeList = function (m, onPick, o = {}) {           // eslint-disable-line no-global-assign
+        if (!onPi() || !S.types || !S.types.amp) return firstList.apply(this, arguments);
+        const amp = S.types.amp;
+        let opts = o;
+        if (o && o.amp && S.ampPresent) {
+          const lane = !!at && (at.t === "lane" || at.t === "newgrp");
+          opts = { ...o, amp: { fn: () => onPick("amp"), disabled: lane, note: lane ? "serial only" : "", title: "" } };
+        }
+        delete S.types.amp;
+        try { return firstList.call(this, m, onPick, opts); } finally { S.types.amp = amp; }
+      };
+    }
     /* The page's own AMP block chosen again (a click, a key, its menu) after another one: its panel's lines go to its copy. */
     const mainAmp = e => {
       if (!onPi() || !(CC.ampCopy >= 0 && CC.ampCopy !== CC.A)) return;
