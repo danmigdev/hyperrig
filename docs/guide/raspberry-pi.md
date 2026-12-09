@@ -64,6 +64,9 @@ On the Pi a chain has none of the pedal's limits on blocks: no sixteen in all, n
 
 - **More AMP blocks.** Add **AMP** among the amps, anywhere in the chain. Each one is the AMP block, with its capture from your library, its input trim and calibration, its gain and tone, and its bypass: select it and its panel is its own.
 - **Captures you add to the library** go into it without changing what an AMP block plays; replacing the capture an AMP block plays changes that block, as on the pedal.
+- **Moving an AMP block** takes its capture, its tone and its bypass with it.
+- **MIDI and AMP blocks.** In the MIDI map, a block switch can name any AMP block of the chain; the **AMP** controller of the MIDI settings switches the first one.
+- **Preset files and backups** keep every AMP block with its capture, named by the capture's name and size, as an IR block keeps its IR. Imported on the Pi, a file's chain comes in whole, however long.
 - **How it is done.** The Pi plays the chain as several pedals' worth of HyperRig one behind the other, in stereo between them and without losing anything at the joins; the editor lays the chain over them by itself. A Raspberry Pi 4 plays six AMP blocks at once. Presets and scenes are saved and loaded across the whole chain, a MIDI program change loads all of it, and MIDI's controllers, knobs and map reach every block of the chain, past the sixteenth too (the **Blocks** controllers go on one a place).
 - **On a pedal.** A preset with more than a pedal holds, loaded on a pedal, plays only what fits there.
 

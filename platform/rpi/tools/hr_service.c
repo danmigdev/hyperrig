@@ -1359,7 +1359,7 @@ static void midi_remap(int k)
         int i;
         m->place[c] = offset;
         memcpy(set, m->set, sizeof set);
-        if (c != first)                                 /* the amp's controller: the first AMP block's, as a pedal's one */
+        if (c != (first >= 0 ? first : 0))              /* the amp's controller: the first AMP block's, as a pedal's one */
             set[M_AMP] = MIDI_OFF;
         if (set[M_BLOCKS] != MIDI_OFF)
             set[M_BLOCKS] = set[M_BLOCKS] + offset <= 127 ? (uint8_t)(set[M_BLOCKS] + offset) : MIDI_OFF;
@@ -1387,6 +1387,9 @@ static void midi_remap(int k)
                     a[0] = A_AMP;
                     a[1] = a[2] = a[3] = 0;
                 } else
+                    memset(a, 0, 4);
+            } else if (a[0] == A_AMP) {                 /* "amp on and off": the first AMP block's too */
+                if (c != (first >= 0 ? first : 0))
                     memset(a, 0, 4);
             } else if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] == BY_PLACE) {
                 if (a[1] >= offset && a[1] < offset + m->count[c])
