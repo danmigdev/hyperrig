@@ -587,6 +587,30 @@ def way_to_the_update(bundle, output):
         window.close()
 
 
+ERRORS = ('window.__errs = []; addEventListener("error", e => window.__errs.push(String(e.message)));'
+          ' addEventListener("unhandledrejection", e => window.__errs.push("rejection: " + String(e.reason && e.reason.message || e.reason)));')
+
+
+def demo(output):
+    """The demo: the page starts whole, with its pedal drawn by the product's scripts too, and says no error, scrolled down too."""
+    window = Window(None, output, simulated=False)
+    cdp = window.cdp
+    try:
+        cdp.call('Page.addScriptToEvaluateOnNewDocument', {'source': ERRORS})
+        window.wait('window.__urOk === true', 'the page', 40)
+        cdp.evaluate('location.hash = "#demo"; location.reload(); true')      # as the page goes into its demo
+        time.sleep(2)
+        window.wait('window.__urOk === true && DEMO && S.connected && document.querySelectorAll("#chain .blk").length > 3 && '
+                    'document.querySelectorAll("#snaps .snap").length > 0', 'the demo', 40)
+        cdp.evaluate('document.querySelector(".ccall .tskip")?.click(); window.scrollTo(0, 5000); document.scrollingElement.scrollTop = 5000; true')
+        time.sleep(1.5)
+        seen = cdp.evaluate('[window.__errs, document.body.innerText.includes("HyperRig couldn\'t start"), document.querySelectorAll("#chain .blk").length]')
+        require(seen[0] == [] and not seen[1], f'the demo: {seen}')
+        return {'errors': 0, 'blocks': seen[2]}
+    finally:
+        window.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--program', type=Path, required=True)
@@ -607,7 +631,7 @@ def main(argv=None):
         print(json.dumps({'tone3000': tone3000, 'patchstorage': patchstorage}[args.only](program, ROOT / json.loads((Path(args.program) / 'desktop.json').read_bytes())['bundle'], output), indent=1))
         return 0
     report = {'kind': 'hyperrig-desktop-editor-check', 'program': str(args.program), 'device_io': False, 'rules': rules.stdout.strip(),
-              'locks': locks(program, output)}
+              'locks': locks(program, output), 'demo': demo(output)}
     if not args.locks_only:
         bundle = ROOT / json.loads((Path(args.program) / 'desktop.json').read_bytes())['bundle']
         session = page_check.run(bundle, output / 'session', Window)
@@ -619,7 +643,7 @@ def main(argv=None):
         report['patchstorage'] = patchstorage(program, bundle, output)
     report['result'] = 'pass'
     (output / 'desktop-report.json').write_bytes(desktop.editor.encoded(report))
-    print(json.dumps({'result': 'pass', 'locks': report['locks'], 'session_steps': sorted(report.get('session', {}).get('steps', {})), 'tone3000': report.get('tone3000'), 'patchstorage': report.get('patchstorage')}, indent=1))
+    print(json.dumps({'result': 'pass', 'locks': report['locks'], 'demo': report['demo'], 'session_steps': sorted(report.get('session', {}).get('steps', {})), 'tone3000': report.get('tone3000'), 'patchstorage': report.get('patchstorage')}, indent=1))
     return 0
 
 

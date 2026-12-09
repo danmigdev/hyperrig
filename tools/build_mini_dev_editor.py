@@ -503,6 +503,19 @@ PRODUCT_PAGE += [
     ('    if (!gate.allowed) { toast("Chain edit unavailable: " + gate.reason, "err"); return false; }',
      '    if (!gate.allowed) { hrNoRoom(gate.command, gate.reason); return false; }'),
 ]
+# The demo's pedal comes once the page has all its scripts, as a pedal connects after they are there: the page draws it with what the
+# product's scripts add (hrRoom, hrScene...), which are after the page's own script. Drawn before them, it stopped the page's start.
+PRODUCT_PAGE += [
+    ('if (DEMO) {\n  const T = (id, name, cost, ps) =>', 'const hrDemoPedal = () => {\n  const T = (id, name, cost, ps) =>'),
+    ('  S.ceKnown = true; loadExtras();\n}\nsetLock();\n'
+     'render(); if (DEMO) { S.snaps = [1, 1, 1, 1]; S.snapNames = ["Clean", "Crunch", "Lead", "Ambient"]; S.snap = 0; curPreset = 2; loadPresets(); } else renderPresets();',
+     '  S.ceKnown = true; loadExtras();\n'
+     '  S.snaps = [1, 1, 1, 1]; S.snapNames = ["Clean", "Crunch", "Lead", "Ambient"]; S.snap = 0; curPreset = 2; loadPresets();\n'
+     '  setLock(); render(); renderPerf();\n};\nsetLock();\n'
+     'if (!DEMO) { render(); renderPresets(); }'),
+    ('\nrenderPerf();\nTabs.init();', '\nif (!DEMO) renderPerf();      // the demo draws itself, with its pedal\nTabs.init();'),
+    ('\nwindow.__urOk = true;', '\nif (DEMO) addEventListener("DOMContentLoaded", hrDemoPedal, { once: true });\nwindow.__urOk = true;'),
+]
 # Ten banks of three: presets 31 and 32 (11A and 11B) are HyperRig's own settings (firmware mini/product/own.c). The pedal's list names them;
 # the editor passes over them, and offers the thirty presets alone.
 PRODUCT_PAGE += [

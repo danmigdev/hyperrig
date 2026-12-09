@@ -849,6 +849,19 @@ for(const c of ['IRBEGIN 4 0 48','ISAVE 0 x','ILOAD 0','IDEL 0','IREAD 0','LDBEG
         self.assertNotIn('TANK MINI', self.page)
         self.assertIn('0123456789abcdef', self.files['editor/DERIVATION.txt'].decode('utf-8'))
 
+    def test_the_demo_comes_after_the_product_scripts(self):
+        # The page's own script draws nothing of the demo: drawn before the product's scripts, it called their functions (hrRoom,
+        # hrScene...) before they were there and stopped the page's start. tools/check_desktop_editor.py starts the demo itself.
+        start = self.page.index('const hrDemoPedal = () => {')
+        end = self.page.index('\n};\n', start)
+        self.assertNotIn('if (DEMO) {\n  const T = (id, name, cost, ps)', self.page)
+        self.assertIn('setLock(); render(); renderPerf();', self.page[start:end])
+        tail = self.page[end:self.page.index('window.__urOk = true;', end)]
+        self.assertIn('if (!DEMO) { render(); renderPresets(); }', tail)
+        self.assertIn('if (!DEMO) renderPerf();', tail)
+        self.assertIn('if (DEMO) addEventListener("DOMContentLoaded", hrDemoPedal, { once: true });', tail)
+        self.assertLess(end, self.page.index('<script src="product-ui.js">'))
+
     def test_the_page_names_no_device(self):
         # The page is the editor's index, the v4 package's page that sent to it gone: the editor edits a TANK-MINI and a Pi.
         self.assertEqual(editor.PAGE_FILE, 'index.html')
