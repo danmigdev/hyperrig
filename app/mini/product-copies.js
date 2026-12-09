@@ -225,10 +225,10 @@
         if (x.amp && x.amp.fresh) more += CC.ampTicks;
       }
       const [used, budget] = load();
-      if (more && used + more > budget) return { err: "ERR FXA not enough cpu: the Raspberry Pi's processor is full (" + Math.round(100 * used / budget) + "% in use)" };
+      if (more && used + more > budget) return { made: null, madeAmp: -1, err: "ERR FXA not enough cpu: the Raspberry Pi's processor is full (" + Math.round(100 * used / budget) + "% in use)" };
     }
     if (plan.length > CC.n) await copiesAsk(Math.min(plan.length, CC.most));
-    if (plan.length > CC.n) return { err: "ERR the Raspberry Pi has no room for more blocks (" + CC.n + " parts of the chain at most)" };
+    if (plan.length > CC.n) return { made: null, madeAmp: -1, err: "ERR FXA the Raspberry Pi has no room for more blocks (" + CC.n + " parts of the chain at most)" };
     const want = Array.from({ length: CC.n }, (_, c) => plan[c] || newCopy());
     /* AMP blocks: read where they are, then put where they go */
     const states = new Map();
@@ -325,7 +325,7 @@
       const r = await apply(lay(entries(withBlock(cloneSegs(curSegs()), m[1], +m[2], seg))));
       if (r.err && r.made == null && m[3] !== "amp") return [r.err];
       const a = merged().find(l => l.startsWith("FXS cpu="));
-      if (m[3] === "amp" && r.madeAmp < 0) return [r.err || "ERR FXA no room for the AMP block"];
+      if (m[3] === "amp" && !(r.madeAmp >= 0)) return [r.err || "ERR FXA no room for the AMP block"];
       return m[3] === "amp" ? ["FXA id=" + AMP_VID(r.madeAmp) + " amp", a.replace("FXS ", "FX ")]
         : [`FXA id=${r.made} ${m[3]}`, a.replace("FXS ", "FX ")];
     }

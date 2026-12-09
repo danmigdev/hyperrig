@@ -58,18 +58,14 @@ The two lines keep their own presets, so one vocal preset can serve many guitar 
 
 With a **MIDI device** chosen, program changes choose presets and controllers do what they do on the pedal: see [MIDI mapping and feedback](midi.md). The Pi also sends its own changes to the device's MIDI output, as the pedal does over its port: the preset, the scene, the bypass, the blocks and the tuner, so a controller's lights follow it. When the device is chosen it gets the whole state at once. A device with no MIDI output is only heard.
 
-## Captures as blocks
+## As many blocks as the Pi takes
 
-On the Pi a NAM capture can also be a block of the chain, as many as the Pi's processor takes, anywhere in it: **NAM Capture**, among the amps when you add a block.
+On the Pi a chain has none of the pedal's limits on blocks: no sixteen in all, no ten before or after the AMP block, no three splits on a side, as many AMP blocks, IR blocks and effects as the Pi's processor and memory take. The editor's processor meter shows what is left.
 
-| Knob | What it does |
-|---|---|
-| **Capture** | Which capture of your library the block plays. |
-| **Gain** | How hard the signal drives the capture, -24 to +24 dB. |
-| **Level** | Louder or softer after the capture, -30 to +12 dB. |
-| **Mix** | The capture against the sound as it came in. 100% is all capture. |
-
-A capture block sounds as the amp does with the same capture. A Raspberry Pi 4 plays six captures at once, the amp counting as one when it is on; the editor's processor meter shows what is left. Captures you add to the library on a Pi go into it without changing what the amp plays; replacing the capture the amp plays changes the amp too, as on the pedal. A preset with capture blocks, loaded on a pedal, plays without them.
+- **More AMP blocks.** Add **AMP** among the amps, anywhere in the chain. Each one is the AMP block, with its capture from your library, its input trim and calibration, its gain and tone, and its bypass: select it and its panel is its own.
+- **Captures you add to the library** go into it without changing what an AMP block plays; replacing the capture an AMP block plays changes that block, as on the pedal.
+- **How it is done.** The Pi plays the chain as several pedals' worth of HyperRig one behind the other, in stereo between them and without losing anything at the joins; the editor lays the chain over them by itself. A Raspberry Pi 4 plays six AMP blocks at once. Presets and scenes are saved and loaded across the whole chain, and a MIDI program change loads all of it.
+- **On a pedal.** A preset with more than a pedal holds, loaded on a pedal, plays only what fits there.
 
 ## From a phone
 
@@ -82,7 +78,7 @@ The [Android app](android.md) reaches the Pi over your Wi-Fi, not over Bluetooth
 | No footswitches, lights or battery | The Pi has none: play it with MIDI. |
 | No Bluetooth, no USB audio, no processor speed test | Those are the pedal's hardware; the editor does not show them for a Pi. |
 | **pitchpro** and **spectral** can sound slightly different | They use a part of the pedal's chip that the Pi does not have; the Pi does that work in software, close to the chip but not identical. |
-| More memory and time for effects | The effects have about 3.5 MB of memory on the Pi, where the pedal has about 120 KB, and four times the pedal's processing budget: a chain of twelve effects with three reverbs fits. The firmware's own maximum of four reverbs of a kind stays ([CPU and memory limits](limits.md)). |
+| No limit on blocks | The Pi's processor and memory are the only limits: see above. Each pedal's worth of the chain has about 3.5 MB of memory for its effects, where the pedal has about 120 KB. |
 
 ## If it does not connect
 
