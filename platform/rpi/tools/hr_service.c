@@ -28,6 +28,8 @@
  *                      K the line whose console asks (1 or 2)
  *     HRPI links, HRPI link PRESET SCENE|-1 VOICE|-1, HRPI voices   the preset of line 2 that a preset or scene of line 1 calls
  *                      up, and line 2's presets (below, "line 2's preset that a preset or a scene of line 1 calls up")
+ *     HRPI cbegin SLOT BYTES NAME, HRPI cb AT HEX, HRPI cend CRC   a capture put into the line's library without its amp (below,
+ *                      "a capture put into a line's library")
  *     HRPI pair      a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
  *                      own addresses (a comma between two, "-" for none). A device that answers
  *                      the greeting with "HRPC CODE" in that minute is told "HRPC KEY", the key in 64 digits, and the minute
@@ -98,6 +100,7 @@
 #include <alsa/asoundlib.h>
 #endif
 #include "hrkey.h"
+#include "hrnam.h"
 #include "hrpedal.h"
 #include "hrws.h"
 
@@ -718,6 +721,83 @@ static void voices_text(char *to, size_t room)
         snprintf(to, room, "-");
 }
 
+/* --- a capture put into a line's library, not into its amp ---
+ * The editor's upload of a capture goes through the amp on a pedal (LDBEGIN, LDB, LDEND load it and the amp plays it, CSAVE keeps
+ * it), which on a Pi with capture blocks would change the amp's sound for a capture meant for a block. Here it goes straight into
+ * its slot (core/hrnam.c, hr_nam_keep), in pieces, the line's own (the line of the port that was asked), one at a time:
+ *     HRPI cbegin SLOT BYTES NAME   a capture of BYTES for slot SLOT (0 to 14), under NAME: "HRPI cbegin SLOT BYTES"
+ *     HRPI cb AT HEX                its bytes from AT, in order (a piece may be sent again): "HRPI cb AT COUNT"
+ *     HRPI cend CRC                 all of it there, its CRC-32 in 8 digits: written, "HRPI cend ok SLOT BYTES 'NAME'"
+ * Only an A2-Lite capture whose last four bytes are the CRC-32 of the rest is taken; a CSAVE of the same capture keeps the same
+ * bytes in the slot. The amp plays on as it did, also when it plays that slot (the editor loads it again then). */
+enum { PIECE_MOST = 480 };
+static struct upload {
+    int open, slot;
+    uint32_t size, have;
+    char name[24];
+    uint8_t data[HR_NAM_MOST];
+} uploads[LANES];
+
+static void upload_line(int lane, const char *word, char *answer, size_t room)
+{
+    struct upload *u = &uploads[lane];
+    if (!strcmp(word, "cbegin")) {
+        char *a = strtok(0, " "), *b = strtok(0, " "), *name = strtok(0, "");
+        int slot, size;
+        size_t length = name ? strlen(name) : 0, k;
+        int bad = number_of(a, 0, HR_NAM_SLOTS - 1, &slot) || number_of(b, 64, HR_NAM_MOST, &size) || !length || length > 23
+            || name[0] == ' ' || name[length - 1] == ' ';
+        for (k = 0; !bad && k < length; ++k)
+            bad = name[k] < 0x20 || name[k] > 0x7E || name[k] == '\'';
+        if (bad)
+            snprintf(answer, room, "HRPI ERR cbegin SLOT BYTES NAME: a slot 0 to %u, 64 to %u bytes, a name of 1 to 23 letters\n", HR_NAM_SLOTS - 1, HR_NAM_MOST);
+        else {
+            u->open = 1;
+            u->slot = slot;
+            u->size = (uint32_t)size;
+            u->have = 0;
+            memcpy(u->name, name, length + 1);
+            snprintf(answer, room, "HRPI cbegin %d %d\n", slot, size);
+        }
+    } else if (!strcmp(word, "cb")) {
+        char *a = strtok(0, " "), *hex = strtok(0, " ");
+        size_t digits = hex ? strlen(hex) : 0, count = digits / 2;
+        int at;
+        if (!u->open)
+            snprintf(answer, room, "HRPI ERR cb: no capture begun\n");
+        else if (strtok(0, " ") || number_of(a, 0, (long)u->size - 1, &at) || !count || digits % 2 || count > PIECE_MOST
+                 || (uint32_t)at > u->have || (uint32_t)at + count > u->size || hr_key_unhex(hex, u->data + at, count))
+            snprintf(answer, room, "HRPI ERR cb AT HEX: in order, up to %d bytes, within the capture\n", PIECE_MOST);
+        else {
+            if ((uint32_t)at + count > u->have)
+                u->have = (uint32_t)at + (uint32_t)count;
+            snprintf(answer, room, "HRPI cb %d %zu\n", at, count);
+        }
+    } else {
+        char *a = strtok(0, " "), *end = 0;
+        unsigned long crc = a && strlen(a) == 8 ? strtoul(a, &end, 16) : 0;
+        int rc, was;
+        if (!u->open)
+            snprintf(answer, room, "HRPI ERR cend: no capture begun\n");
+        else if (strtok(0, " ") || !end || *end)
+            snprintf(answer, room, "HRPI ERR cend CRC: 8 digits\n");
+        else if (u->have != u->size)
+            snprintf(answer, room, "HRPI ERR cend: %u of %u bytes came\n", u->have, u->size);
+        else if (hr_nam_crc(u->data, u->size) != (uint32_t)crc)
+            snprintf(answer, room, "HRPI ERR cend: the CRC is not the bytes'\n");
+        else {
+            was = hr_pedal_use(lane);
+            rc = hr_nam_keep((uint32_t)u->slot, u->name, u->data, u->size);
+            hr_pedal_use(was);
+            u->open = 0;
+            if (rc)
+                snprintf(answer, room, "HRPI ERR cend: %s\n", rc == -3 || rc == -4 ? "not a capture the Raspberry Pi takes" : "the library cannot be written");
+            else
+                snprintf(answer, room, "HRPI cend ok %d %u '%s'\n", u->slot, u->size, u->name);
+        }
+    }
+}
+
 /* --- what is kept of the service's own settings --- */
 static const char *settings_file;
 
@@ -1274,7 +1354,9 @@ static void service_line(struct visitor *v, char *text)
             voices_text(list, sizeof list);
             snprintf(answer, sizeof answer, "HRPI voices %s\n", list);
         }
-    } else if (!strcmp(word, "about"))
+    } else if (!strcmp(word, "cbegin") || !strcmp(word, "cb") || !strcmp(word, "cend"))
+        upload_line(v->at, word, answer, sizeof answer);
+    else if (!strcmp(word, "about"))
         snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
     else
         snprintf(answer, sizeof answer, "HRPI ERR no such line\n");

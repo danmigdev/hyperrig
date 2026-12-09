@@ -124,7 +124,8 @@
     }
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
     const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
-      /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/];
+      /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
+      /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/];
     async function ask(k, line) {
       const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
       return new Promise((yes, no) => {
@@ -749,7 +750,7 @@
       if (typeof CAT_OF === "object" && CAT_OF) CAT_OF.nam = "amp";
       if (typeof HR_PARAM === "object" && HR_PARAM) HR_PARAM.nam_slot = ["Capture", "hrnam"];
       if (typeof HR_LIST === "object" && HR_LIST && !HR_LIST.hrnam)
-        HR_LIST.hrnam = { first: 0, names: namNames(), tip: "Which capture of the library this block plays. Captures are saved to the library as for the amp." };
+        HR_LIST.hrnam = { first: 0, names: namNames(), tip: "Which capture of the library this block plays. A capture added to the library here leaves the amp as it is." };
       if (typeof KNOB_TIP === "object" && KNOB_TIP) Object.assign(KNOB_TIP, {
         "nam.ganancia_db": "Gain: how hard the guitar drives the capture, before it.",
         "nam.nivel_db": "Level: louder or softer, after the capture.",
@@ -769,6 +770,104 @@
       HR_LIST.hrnam.names = names;   // eslint-disable-line no-undef
     } catch (e) { /* the names stay as they were */ }
   }
+  /* The same names from the library as the page reads it (after an upload, a deletion, an opening of the library). */
+  function namNamesFromLib() {
+    /* eslint-disable no-undef */
+    if (typeof libKind === "undefined" || libKind !== "cap" || (typeof libFull !== "undefined" && !libFull)) return;
+    if (typeof HR_LIST !== "object" || !HR_LIST || !HR_LIST.hrnam) return;
+    const names = namNames();
+    for (const r of window.libRows || []) if (r[0] >= 0 && r[0] < NAM_SLOTS) names[r[0]] = r[0] + 1 + ": " + r[1];
+    HR_LIST.hrnam.names = names;
+    /* eslint-enable no-undef */
+  }
+
+  /* A capture put into the library of a Pi goes straight into its slot: the service checks it whole and writes it as CSAVE would
+   * keep it (hr_service.c, HRPI cbegin, cb, cend; core/hrnam.c, hr_nam_keep). On a pedal an upload goes through the amp (LDEND
+   * loads it and the amp plays it, then CSAVE keeps it), which here would change the amp's sound for a capture meant for a block.
+   * So the amp plays on as it did. A capture that replaces the very slot the amp plays goes the pedal's way (captureToSlot), as
+   * the amp is to play what its slot holds: the application does not load again the slot it plays (CLOAD of it is skipped). The
+   * blocks on a slot that was given another capture take it by themselves. Otherwise as the page's uploadCaptures: the free
+   * slots, the queue, the library read again. */
+  /* eslint-disable no-undef */
+  const PIECE = 480;
+  const hexOf = u8 => Array.from(u8, x => x.toString(16).padStart(2, "0")).join("");
+  const keepName = s => (typeof pioAscii === "function" ? pioAscii(s, 23) : String(s || "").slice(0, 23)).replace(/'/g, " ").trim() || "Capture";
+  async function piKeep(f, slot, onProg) {
+    const prog = (ph, fr) => onProg && onProg(ph, fr);
+    const t0 = performance.now();
+    let data, name = f.name.replace(/\.a2l$/i, ""), conv = "", inDbu = null;
+    if (/\.nam$/i.test(f.name)) { const c = await namToBlob(f, fr => prog("convert", fr)); data = c.data; name = c.name; conv = c.info; inDbu = c.inDbu; }
+    else data = new Uint8Array(await f.arrayBuffer());
+    if (data.length < 64 || data.length > 8152 || String.fromCharCode(data[0], data[1], data[2], data[3]) !== "A2L1") throw new Error("not a NAM capture the Raspberry Pi takes");
+    name = keepName(name);
+    try {
+      prog("upload", 0);
+      if (await service(`HRPI cbegin ${slot} ${data.length} ${name}`) !== `HRPI cbegin ${slot} ${data.length}`) throw new Error("the Raspberry Pi did not take it");
+      for (let at = 0; at < data.length; at += PIECE) {
+        const piece = data.subarray(at, at + PIECE);
+        if (await service(`HRPI cb ${at} ${hexOf(piece)}`) !== `HRPI cb ${at} ${piece.length}`) throw new Error(`transfer failed at byte ${at}`);
+        prog("upload", (at + piece.length) / data.length);
+      }
+      prog("save", 1);
+      const end = await service("HRPI cend " + (crc32(data) >>> 0).toString(16).padStart(8, "0"));
+      if (!end.startsWith(`HRPI cend ok ${slot} `)) throw new Error("not saved: " + end);
+      if (inDbu != null && inDbu >= -20 && inDbu <= 40) await Pedal.cmd(`CTRIM ${slot} 0 ${Math.round(inDbu * 10)}`, "CTRIM ", 2000).catch(() => {});
+      Log.act("capture_upload", { name: f.name, size: data.length, slot, ok: true, ms: Math.round(performance.now() - t0), pi: true });
+      return { name, conv };
+    } catch (err) {
+      Log.act("capture_upload", { name: f.name, size: data.length, slot, ok: false, ms: Math.round(performance.now() - t0), err: err.message, pi: true });
+      throw err;
+    }
+  }
+  async function piUpload(files, slot) {
+    const good = files.filter(f => CAP_RE.test(f.name) && !AMX_RE.test(f.name)), skip = files.filter(f => !good.includes(f));
+    const what = l => (l.length === 1 ? l[0].name : l.length + " files");
+    if (skip.length) toast(`Skipped ${what(skip)}: choose a .nam or .a2l file.`, "err");
+    if (!good.length) return;
+    if (!S.connected) { toast("Connect the Raspberry Pi first.", "err"); return; }
+    if (capJobs) { toast("Wait for the current uploads to finish.", "err"); return; }
+    if (!await libReadFull("cap")) return;
+    const used = new Set(window.libUsed || []);
+    let free = [];
+    for (let i = 0; i < libSlots; i++) if (!used.has(i)) free.push(i);
+    const targets = [];
+    if (slot != null) {
+      if (used.has(slot)) {
+        const r = (window.libRows || []).find(x => x[0] === slot);
+        if (!await uiConfirm({ title: "Replace capture?", body: `"${r ? r[1] : "slot " + (slot + 1)}" in slot ${slot + 1} will be replaced with ${good[0].name}.`, okLabel: "Replace", danger: true })) return;
+      }
+      targets.push(slot);
+      free = free.filter(i => i !== slot);
+    }
+    while (targets.length < good.length && free.length) targets.push(free.shift());
+    const left = good.slice(targets.length);
+    if (left.length) toast(`No free slot for ${what(left)}.`, "err");
+    if (!targets.length) return;
+    const jobs = capJobs = targets.map((s, k) => ({ f: good[k], slot: s, st: "wait", ph: "", fr: 0, msg: "" }));
+    qKind = "cap";
+    Log.act("capture_batch", { n: jobs.length, slots: targets, skipped: left.length, pi: true });
+    renderLib();
+    try {
+      for (const j of jobs) {
+        if (!S.connected) { j.st = "err"; j.msg = "The Raspberry Pi disconnected."; continue; }
+        j.st = "run";
+        renderQueue();
+        const amp = j.slot === S.capSlot, shown = (ph, fr) => { j.ph = ph; j.fr = fr || 0; renderQueue(); };
+        try { const r = await (amp ? captureToSlot(j.f, j.slot, shown) : piKeep(j.f, j.slot, shown)); j.st = "ok"; j.name = r.name; j.conv = r.conv; j.amp = amp; }
+        catch (err) { j.st = "err"; j.msg = err.message; }
+        if (S.connected) await openLib("cap", true).catch(() => {});
+      }
+    } finally { capJobs = null; }
+    const okN = jobs.filter(j => j.st === "ok").length, errN = jobs.length - okN;
+    lastJobs = jobs;
+    if (!errN) setTimeout(() => { if (lastJobs === jobs) { lastJobs = null; renderQueue(); } }, 5000);
+    if (!S.connected) { closeLib(); toast(`The Raspberry Pi disconnected: ${okN} of ${jobs.length} captures saved.`, "err"); return; }
+    await openLib("cap", true).catch(() => {});
+    if (jobs.length === 1 && okN) toast(`Capture saved to slot ${jobs[0].slot + 1}: ${jobs[0].name}` + (jobs[0].conv ? ` (converted from .nam: ${jobs[0].conv})` : "")
+      + (jobs[0].amp ? ". The amp plays it, as it plays that slot." : "."), "ok");
+    else toast(errN ? `${okN} of ${jobs.length} saved; ${errN} failed.` : `${okN} captures saved.`, errN ? "err" : "ok");
+  }
+  /* eslint-enable no-undef */
 
   /* The tour's first step speaks of the pedal: with a Pi as the port, of the Pi. */
   const TOUR_WORDS = [["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
@@ -788,6 +887,10 @@
     if (typeof connMenu === "function") { const first = connMenu; connMenu = function () { first.apply(this, arguments); devices(); }; }   // eslint-disable-line no-global-assign
     if (typeof snapMenu === "function") { const first = snapMenu; snapMenu = function (e, k) { sceneAsked = { k, x: e ? e.clientX : 40, y: e ? e.clientY : 120 }; try { return first.apply(this, arguments); } finally { sceneAsked = null; } }; }   // eslint-disable-line no-global-assign
     if (typeof showMenu === "function") { const first = showMenu; showMenu = function (m) { voiceItems(m); return first.apply(this, arguments); }; }   // eslint-disable-line no-global-assign
+    /* eslint-disable no-global-assign */
+    if (typeof uploadCaptures === "function") { const first = uploadCaptures; uploadCaptures = function (files, slot) { return is.place ? piUpload(files, slot) : first.apply(this, arguments); }; }
+    if (typeof renderLib === "function") { const first = renderLib; renderLib = function () { const r = first.apply(this, arguments); if (is.place) namNamesFromLib(); return r; }; }
+    /* eslint-enable no-global-assign */
     new MutationObserver(tourWords).observe(document.body, { childList: true, subtree: true });
     namLook();
     /* While the editor wants its device and has none (it was connected last time, and nothing is plugged in), a Pi that comes onto

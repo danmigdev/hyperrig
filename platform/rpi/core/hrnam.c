@@ -16,8 +16,12 @@
  * by the application's own parser (capture_live_parse) from the slot's bytes, each block's on its own: the model's context, its
  * network's layers and rings. All of that is in the block's own memory, which the application gives, counts in MEM, may move and
  * takes back with the block: the memory also says where it was when it was made, and a block that finds itself moved makes it
- * again (its rings start silent then, as after a change of the slot). Nothing of a block is kept beside it, so two pedals (the
- * Pi's two lines) each have their own.
+ * again (its rings start silent then, as after a change of the slot), and so does one whose slot was given another capture since
+ * (the slot's header is not the one it was made from). Nothing of a block is kept beside it, so two pedals (the Pi's two lines)
+ * each have their own.
+ *
+ * The library is written here too, for the Pi's service (hr_nam_keep): a capture goes into its slot as CSAVE keeps one, without
+ * passing through the amp as an upload of the pedal's does (LDBEGIN, LDB, LDEND, then CSAVE), so the amp plays on as it did.
  *
  * HyperRig code. */
 #include <math.h>
@@ -29,6 +33,58 @@
 #include "hrpedal.h"
 #include "hrnam.h"
 
+/* Where slot N of the library is in the flash, as the application keeps it: 0 to 7 from 0xDF000, 8 to 14 from 0xCF000, 8 KB each. */
+static uint32_t slot_place(uint32_t slot)
+{
+    return slot < 8u ? 0xDF000u + 8192u * slot : 0xCF000u + 8192u * (slot - 8u);
+}
+
+static void put32(uint8_t *at, uint32_t v)
+{
+    at[0] = (uint8_t)v;
+    at[1] = (uint8_t)(v >> 8);
+    at[2] = (uint8_t)(v >> 16);
+    at[3] = (uint8_t)(v >> 24);
+}
+
+uint32_t hr_nam_crc(const uint8_t *data, uint32_t count)
+{
+    uint32_t c = 0xFFFFFFFFu, k;
+    while (count--) {
+        c ^= *data++;
+        for (k = 0; k < 8u; ++k)
+            c = c & 1u ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+    }
+    return ~c;
+}
+
+int hr_nam_keep(uint32_t slot, const char *name, const uint8_t *data, uint32_t count)
+{
+    uint8_t kept[8192];
+    const size_t length = strlen(name);
+    size_t k;
+    if (slot >= HR_NAM_SLOTS)
+        return -1;
+    if (!length || length > 23u || name[0] == ' ' || name[length - 1] == ' ')
+        return -2;
+    for (k = 0; k < length; ++k)
+        if (name[k] < 0x20 || name[k] > 0x7E || name[k] == '\'')
+            return -2;
+    if (count < 64u || count > HR_NAM_MOST || memcmp(data, "A2L1", 4))
+        return -3;
+    if (hr_nam_crc(data, count - 4u) != (data[count - 4u] | data[count - 3u] << 8 | data[count - 2u] << 16 | (uint32_t)data[count - 1u] << 24))
+        return -4;
+    memset(kept, 0xFF, sizeof kept);
+    memcpy(kept, "TKGC", 4);
+    put32(kept + 4, count);
+    put32(kept + 8, hr_nam_crc(data, count));
+    put32(kept + 12, 0);
+    memset(kept + 16, 0, 24);
+    memcpy(kept + 16, name, length);
+    memcpy(kept + 40, data, count);
+    return hr_pedal_flash_put(slot_place(slot), kept, sizeof kept) ? -5 : 0;
+}
+
 #ifdef HR_PEDAL_EFFECT_END
 
 enum {
@@ -39,10 +95,11 @@ enum {
     MAGIC = 0x314D414Eu                                 /* "NAM1" */
 };
 
-/* The block's memory: where it was made and of what, then the model's context, the parser's box, a turn in and out, the slot's
- * bytes and the network's own memory (the arena). An A2-Lite's arena is 101,008 bytes; a larger shape is refused. */
+/* The block's memory: where it was made and of what (the slot, and the first 12 bytes of its header as they were then: a capture
+ * saved into the slot since is seen by them), then the model's context, the parser's box, a turn in and out, the slot's bytes and
+ * the network's own memory (the arena). An A2-Lite's arena is 101,008 bytes; a larger shape is refused. */
 enum {
-    AT_MAGIC = 0, AT_BASE = 4, AT_SLOT = 8, AT_READY = 12, AT_LEFT = 16,
+    AT_MAGIC = 0, AT_BASE = 4, AT_SLOT = 8, AT_READY = 12, AT_LEFT = 16, AT_HEAD = 20, HEAD = 12,
     CONTEXT = 64, BOX = 320, DRY = 336, IN = DRY + 4 * TURN, OUT = IN + 4 * TURN,
     BLOB = OUT + 4 * TURN, ARENA = BLOB + 8192, ARENA_ROOM = 104448, BYTES = ARENA + ARENA_ROOM
 };
@@ -175,13 +232,16 @@ void f_hyperrig_effect_construct(struct hr_cpu *c)
 static void make(const struct hr_cpu *c, uint32_t m, uint32_t slot)
 {
     uint8_t head[40];
-    const uint32_t physical = slot < 8u ? 0xDF000u + 8192u * slot : 0xCF000u + 8192u * (slot - 8u);
+    const uint32_t physical = slot_place(slot);
     uint32_t bytes, size;
     ST32(m + AT_MAGIC, MAGIC);
     ST32(m + AT_BASE, m);
     ST32(m + AT_SLOT, slot);
     ST32(m + AT_READY, 0);
-    if (hr_pedal_flash_read(physical, head, sizeof head) || (head[0] | head[1] << 8 | head[2] << 16 | (uint32_t)head[3] << 24) != 0x43474B54u)
+    if (hr_pedal_flash_read(physical, head, sizeof head))
+        memset(head, 0xFF, sizeof head);
+    memcpy(HR_AT(m + AT_HEAD), head, HEAD);
+    if ((head[0] | head[1] << 8 | head[2] << 16 | (uint32_t)head[3] << 24) != 0x43474B54u)
         return;
     bytes = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
     if (bytes < 40u || bytes > BLOB_MOST || hr_pedal_flash_read(physical + 40u, HR_AT(m + BLOB), bytes))
@@ -208,6 +268,7 @@ void f_hyperrig_effect_process(struct hr_cpu *c)
     uint32_t m, slot, done, k;
     int32_t gain, level, mix;
     int in_shift, out_shift;
+    uint8_t head[HEAD];
     if (LD8U(object) != NAM || !place) {
         f_hyperrig_effect_process_translated(c);
         return;
@@ -218,7 +279,9 @@ void f_hyperrig_effect_process(struct hr_cpu *c)
     slot = LD32(object + STATE);
     if (slot >= SLOTS)
         slot = 0;
-    if (LD32(m + AT_MAGIC) != MAGIC || LD32(m + AT_BASE) != m || LD32(m + AT_SLOT) != slot) {
+    if (hr_pedal_flash_read(slot_place(slot), head, HEAD))
+        memset(head, 0xFF, HEAD);
+    if (LD32(m + AT_MAGIC) != MAGIC || LD32(m + AT_BASE) != m || LD32(m + AT_SLOT) != slot || memcmp(HR_AT(m + AT_HEAD), head, HEAD)) {
         /* One capture is made in a block, and a block that waits for its turn lets the sound by: six made in one block (a preset
          * that comes) would take longer than the block lasts. */
         const uint32_t block = LD32(HR_PEDAL_STATE + 380u);

@@ -816,6 +816,15 @@ int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count)
     return 0;
 }
 
+int hr_pedal_flash_put(uint32_t at, const void *from, uint32_t count)
+{
+    if (!flash || at > FLASH || count > FLASH - at)
+        return -1;
+    memcpy(flash + at, from, count);
+    flash_kept(at, count);
+    return 0;
+}
+
 void hr_pedal_between(void (*block)(void *to), void *to)
 {
     between = block ? block : silence_between;

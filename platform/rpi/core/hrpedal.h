@@ -23,6 +23,9 @@ int hr_pedal_use(int pedal);
 int hr_pedal_flash(const char *path);
 /* COUNT bytes of the pedal's flash chip from AT (the pedal in use), for what reads the pedal's library beside it (hrnam.c). */
 int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count);
+/* COUNT bytes put into it at AT as an erase and a program of them would leave them, and kept in its file: for what writes the
+ * pedal's library beside it (hrnam.c, hr_nam_keep). 0, or -1. */
+int hr_pedal_flash_put(uint32_t at, const void *from, uint32_t count);
 
 /* What makes a block go by while a line of the console waits for the sound task (it calls hr_pedal_block once): a program
  * with a sound card gives its own; unless given, a block of silence goes by. */
