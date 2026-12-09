@@ -17,7 +17,7 @@
 (() => {
   /* eslint-disable no-undef */
   const onPi = () => typeof hrPiPlace === "function" && !!hrPiPlace();
-  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, parts: [], vids: new Map(), A: 0, amps: [], models: [], ampCopy: -1, groups: { P: [], Q: [] }, ready: false };
+  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, sub: "0", lastL: null, parts: [], vids: new Map(), A: 0, amps: [], models: [], ampCopy: -1, groups: { P: [], Q: [] }, ready: false };
   const BANK = 10, ALL = 16, SPLITS = 3, POOLS = 4, POOLED = new Set([27, 31, 32, 33, 34, 35]);
   const VID = (c, id) => (c ? 100 * c + id : id);
   const AMP_VID = c => 100 * c + 99;
@@ -74,7 +74,14 @@
   }
   async function copiesAsk(want) {
     const m = /^HRPI copies (\d+) most=(\d+)(?: ticks=(\d+) amp=(\d+))?/.exec(await serviceLine(want ? "HRPI copies " + want : "HRPI copies"));
-    if (m) { CC.n = +m[1]; CC.most = +m[2]; CC.ticks = +(m[3] || 0); CC.ampTicks = +(m[4] || 0); CC.ready = true; }
+    if (m) {
+      const was = CC.n;
+      CC.n = +m[1]; CC.most = +m[2]; CC.ticks = +(m[3] || 0); CC.ampTicks = +(m[4] || 0); CC.ready = true;
+      if (was !== CC.n && CC.sub !== "0") {             /* the live meter's output follows the last copy */
+        if (was > 1) await ask(was - 1, "LVLSUB 0", "LVLSUB", 800).catch(() => {});
+        if (CC.n > 1) await ask(CC.n - 1, "LVLSUB " + CC.sub, "LVLSUB", 800).catch(() => {});
+      }
+    }
     return CC.n;
   }
 
@@ -176,22 +183,59 @@
     }
     return out;
   }
+  /* Where an entry is now: the copy of its block (of its first block, for a split) or of its AMP block; null for a new one. */
+  function now(e) {
+    if (e.k === "amp") return e.vid != null && !e.fresh ? copyOf(e.vid) : null;
+    const it = e.items.find(x => x.vid != null), v = it && local(it.vid);
+    return v ? v.c : null;
+  }
+  /* The entries over the copies, in order: each copy's first bank (before its AMP block), its AMP block, its second bank. What is
+   * where it can stay stays there: an entry never goes back to an earlier copy to fill a place that was left, and one that is in
+   * a later copy keeps it, unless something behind it in the chain is in an earlier copy still (then it comes to where the chain
+   * is); only where a copy is full does an entry go on to the next one (the second bank of a copy without an AMP block, in
+   * stereo, or the first bank of the copy whose AMP block comes after it). */
   function lay(list) {
     const copies = [newCopy()];
-    let x = copies[0], phase = "P";
-    for (const e of list) {
+    const at = c => { while (copies.length <= c) copies.push(newCopy()); return copies[c]; };
+    const ampLater = (c, from) => list.slice(from).some(e => e.k === "amp" && !e.absent && now(e) === c);
+    const ahead = (c, from) => list.slice(from).every(e => (e.k === "amp" && e.absent) || now(e) == null || now(e) >= c);
+    let ci = 0, phase = ampLater(0, 0) ? "P" : "Q";
+    list.forEach((e, i) => {
       if (e.k === "amp") {
-        if (e.absent) { phase = "Q"; continue; }
-        if (phase === "P" && !x.amp) x.amp = e;
-        else { x = newCopy(); copies.push(x); x.amp = e; }
+        if (e.absent) { phase = "Q"; return; }
+        const want = now(e);
+        if (want != null && want > ci && ahead(want, i + 1)) ci = want;
+        else if (!(want === ci && !at(ci).amp) && !(want == null && !at(ci).amp && !at(ci).Q.length && !ampLater(ci, i + 1))) ci++;
+        at(ci).amp = e;
         phase = "Q";
-        continue;
+        return;
       }
-      if (!fits(x, phase, e)) { x = newCopy(); copies.push(x); }
-      x[phase].push(e);
-      x.pooled += e.pooled;
-    }
+      const cur = now(e);
+      if (cur != null && cur > ci && ahead(cur, i + 1)) { ci = cur; phase = ampLater(ci, i) ? "P" : "Q"; }
+      while (!fits(at(ci), phase, e)) { ci++; phase = ampLater(ci, i) ? "P" : "Q"; }
+      at(ci)[phase].push(e);
+      at(ci).pooled += e.pooled;
+    });
     return copies;
+  }
+
+  /* A copy's scenes: which are kept, and the one that plays (SNAPS). */
+  async function scenesOf(c) {
+    const l = (await ask(c, "SNAPS", "SNAPS", 2000)).find(x => x.startsWith("SNAPS")) || "", m = /^SNAPS ([01]+) (?:current|actual)=(-?\d+)/.exec(l);
+    return m ? { list: [...m[1]].map((x, k) => (x === "1" ? k : -1)).filter(k => k >= 0), cur: +m[2] } : { list: [], cur: -1 };
+  }
+  /* A copy's working state as it stands (its blocks' rows and on), by the copy's ids. */
+  const working = c => { const w = new Map(); for (const b of PQ) for (const it of CC.parts[c].chain[b]) w.set(it.id, { p: it.p.slice(), on: it.on }); return w; };
+  /* A copy put back as it was after its scenes were gone through: the scene that played, then whatever differs from WAS. */
+  async function putBack(c, was, cur) {
+    if (cur >= 0) await ask(c, `SNAP ${cur}`, "SNAP", 3000);
+    const now = parse(await ask(c, "FXS", FXS_END, 3000));
+    for (const b of PQ) for (const it of now.chain[b]) {
+      const w = was.get(it.id);
+      if (!w) continue;
+      for (let k = 0; k < w.p.length; k++) if (w.p[k] !== it.p[k]) await ask(c, `FXP ${it.id} ${k} ${w.p[k]}`, "FXP", 2000);
+      if (w.on !== it.on) await ask(c, `FXE ${it.id} ${w.on ? 1 : 0}`, "FXE", 2000);
+    }
   }
 
   /* An AMP block's state, to be made again in another copy: on, its capture's slot, its EQ. */
@@ -215,7 +259,8 @@
   }
 
   /* What the copies are to hold, made so: the copies that are needed, the AMP blocks where they are to be, the blocks that change
-   * copy taken out and made again where they go, then each copy's order and splits as the page's own plan makes them. */
+   * copy taken out (their values in each scene read first) and made again where they go (with their settings, then their scenes),
+   * then each copy's order and splits as the page's own plan makes them. */
   async function apply(plan) {
     let err = "", made = null, madeAmp = -1;
     {                                                   /* what is added fits the time the copies share */
@@ -237,20 +282,33 @@
       if (a && !a.fresh && a.vid != null && copyOf(a.vid) !== c) states.set(a.vid, await ampState(copyOf(a.vid)));
     }
     for (let c = 0; c < CC.n; c++) {
-      const a = want[c].amp, had = CC.amps[c];
+      const a = want[c].amp;
       if (a && (a.fresh || a.vid == null || copyOf(a.vid) !== c)) await ampMake(c, a.fresh ? null : states.get(a.vid) || null);
       if (a && a.fresh) madeAmp = c;
-      else if (!a && had) await ask(c, "AMPX 0", "AMPX", 3000);
+      if (!a && CC.amps[c]) await ask(c, "AMPX 0", "AMPX", 3000);
     }
-    /* blocks out of the copies they leave */
-    const target = new Map(), fresh = [];
+    /* the blocks that leave their copy, and their values in each scene, read before they go */
+    const target = new Map(), fresh = [], moving = [], leaving = [], sceneVals = new Map();
     want.forEach((x, c) => { for (const b of PQ) for (const e of x[b]) for (const it of e.items) { if (it.vid == null) fresh.push({ c, b, it }); else target.set(it.vid, { c, b }); } });
-    const moving = [];
-    for (const [vid, v] of CC.vids) {
-      const t = target.get(vid);
-      if (!t || t.c !== v.c) { const r = await ask(v.c, `FXR ${v.id}`, "FXR", 3000); if (/^ERR/.test(r[0] || "")) err = err || r[0]; if (t) moving.push({ vid, from: v, to: t }); }
+    for (const [vid, v] of CC.vids) { const t = target.get(vid); if (!t || t.c !== v.c) { leaving.push(v); if (t) moving.push({ vid, from: v, to: t }); } }
+    let cur = -1;
+    for (const s of new Set(moving.map(m => m.from.c))) {
+      const sc = await scenesOf(s);
+      if (!sc.list.length) continue;
+      const was = working(s);
+      cur = sc.cur;
+      for (const k of sc.list) {
+        await ask(s, `SNAP ${k}`, "SNAP", 3000);
+        const fx = parse(await ask(s, "FXS", FXS_END, 3000)), all = [...fx.chain.P, ...fx.chain.Q];
+        for (const m of moving) if (m.from.c === s) {
+          const it = all.find(x => x.id === m.from.id);
+          if (it) { if (!sceneVals.has(m.vid)) sceneVals.set(m.vid, new Map()); sceneVals.get(m.vid).set(k, { p: it.p.slice(), on: it.on }); }
+        }
+      }
+      await putBack(s, was, sc.cur);
     }
-    /* and into the copies they go, with their settings */
+    for (const v of leaving) { const r = await ask(v.c, `FXR ${v.id}`, "FXR", 3000); if (/^ERR/.test(r[0] || "")) err = err || r[0]; }
+    /* into the copies they go, with their settings */
     const newId = new Map();
     for (const m of [...moving, ...fresh.map(f => ({ vid: null, from: null, to: f, type: f.it.type }))]) {
       const type = m.from ? m.from.it.type : m.type, lines = await ask(m.to.c, `FXA ${m.to.b} 99 ${type}`, l => l.startsWith("FX cpu") || l.startsWith("ERR"), 4000);
@@ -258,22 +316,43 @@
       if (!got) { err = err || lines.find(l => l.startsWith("ERR")) || "ERR FXA"; continue; }
       const id = +got[1];
       if (m.from) {
-        newId.set(m.vid, VID(m.to.c, id));
+        newId.set(m.vid, { c: m.to.c, id });
         const it = m.from.it;
         for (let k = 0; k < it.p.length; k++) await ask(m.to.c, `FXP ${id} ${k} ${it.p[k]}`, "FXP", 2000);
         if (!it.on) await ask(m.to.c, `FXE ${id} 0`, "FXE", 2000);
       } else { made = VID(m.to.c, id); m.to.it.made = id; }
     }
+    /* their scenes, in the copies they went to: each scene recalled there (a copy that has it not yet keeps what plays), the
+     * blocks set to their values in it, and saved; then the copy as it was */
+    if (sceneVals.size) {
+      await read();
+      for (const t of new Set(moving.filter(m => sceneVals.has(m.vid) && newId.has(m.vid)).map(m => m.to.c))) {
+        const was = working(t), mine = moving.filter(m => m.to.c === t && sceneVals.has(m.vid) && newId.has(m.vid));
+        const ks = [...new Set(mine.flatMap(m => [...sceneVals.get(m.vid).keys()]))].sort((a, b) => a - b);
+        for (const k of ks) {                         /* every scene: the copy they went to may not have it yet */
+          const need = mine.filter(m => sceneVals.get(m.vid).has(k));
+          await ask(t, `SNAP ${k}`, "SNAP", 3000);
+          for (const m of need) {
+            const v = sceneVals.get(m.vid).get(k), id = newId.get(m.vid).id;
+            for (let j = 0; j < v.p.length; j++) await ask(t, `FXP ${id} ${j} ${v.p[j]}`, "FXP", 2000);
+            await ask(t, `FXE ${id} ${v.on ? 1 : 0}`, "FXE", 2000);
+          }
+          await ask(t, `SNAPSAVE ${k}`, "SNAPSAVE", 3000);
+        }
+        await putBack(t, was, cur);
+      }
+    }
     /* each copy's order, splits and their mixes, as the page plans them */
     await read();
     for (let c = 0; c < CC.n; c++) {
-      const x = want[c], cur = flatCurrent(CC.parts[c].chain), tgt = { P: [], Q: [] };
+      const x = want[c], now = flatCurrent(CC.parts[c].chain), tgt = { P: [], Q: [] };
       for (const b of PQ) for (const e of x[b]) for (const it of e.items) {
-        const vid = it.vid == null ? (it.made != null ? VID(c, it.made) : null) : newId.get(it.vid) || it.vid, v = vid == null ? null : local(vid);
-        if (v && v.c === c) tgt[b].push({ id: v.id, lane: it.lane });
+        const moved = it.vid != null ? newId.get(it.vid) : null;
+        const id = it.vid == null ? (it.made != null ? it.made : null) : moved ? moved.id : local(it.vid) ? local(it.vid).id : null;
+        if (id != null && (moved ? moved.c : it.vid == null ? c : local(it.vid).c) === c) tgt[b].push({ id, lane: it.lane });
       }
-      for (const cmd of planCommands(cur, tgt)) { const w = cmd.split(" ")[0], r = await ask(c, cmd, w + " ", 3000); if (/^ERR/.test(r[0] || "")) err = err || r[0]; }
-      let ord = { P: 0, Q: 0 };
+      for (const cmd of planCommands(now, tgt)) { const w = cmd.split(" ")[0], r = await ask(c, cmd, w + " ", 3000); if (/^ERR/.test(r[0] || "")) err = err || r[0]; }
+      const ord = { P: 0, Q: 0 };
       for (const b of PQ) for (const e of x[b]) if (e.k === "grp") {
         const k = ord[b]++;
         if (e.mix) await ask(c, `FXMIX ${b} ${k} ${e.mix[0]} ${e.mix[1]}`, l => FXMIX_DONE(l), 2000);
@@ -298,12 +377,21 @@
   const EVERY = /^(?:PLOAD|PSAVE|PNEW|PDEL|PNAME|PCOLOR|SNAP|SNAPSAVE|SNAPDEL|SNAPNAME|GAIN|STW|BPM|SPILL|GLIDE|GEQ|LIM|HPF|SPUR|GTR|HRSET|GSAVE|MIDI)(?: |$)/;
   const BY_ID = /^(FXP|FXE|FXOS|FXIR|FXL|FXC|FXR) \{?(\d+)\}?( .*)?$/;
   let pageCmd = null;
+  const routed = new Set();                             /* the page's lines answered here, not by pageCmd */
   const stopOf = until => (typeof until === "string" ? (l => l.startsWith(until) || l.startsWith("ERR")) : until || (() => true));
   const renamed = (c, lines) => lines.map(l => l.replace(/\bid=(\d+)/g, (_, id) => "id=" + VID(c, +id)));
 
   async function route(line, until, timeout) {
+    const lines = await routeOf(line, until, timeout);
+    if (lines !== passed) return lines;
+    return pageCmd(line, until, timeout);
+  }
+  const passed = [];                                    /* what routeOf gives for a line that goes to the first copy as it is */
+  const pass = line => { routed.delete(line); return passed; };
+  async function routeOf(line, until, timeout) {
+    routed.add(line);
     const stop = stopOf(until), w = line.split(" ")[0];
-    if (line === "FXS") { if (!(await read())) return pageCmd(line, until, timeout); return merged(); }
+    if (line === "FXS") { if (!(await read())) return pass(line); return merged(); }
     if (line === "FXMIX" || line === "FXXO") { await read(); return [...merged().filter(l => l.startsWith(w + " ")), w + " end"]; }
     let m = BY_ID.exec(line);
     if (m) {
@@ -345,7 +433,7 @@
       return lines.map(l => l.replace(/^(FXMIX|FXXO) [PQ] \d+/, `$1 ${m[2]} ${m[3]}`));
     }
     if (AMP_LINES.test(line)) {
-      if (CC.n === 1) return pageCmd(line, until, timeout);
+      if (CC.n === 1) return pass(line);
       return ask(ampAt(), line, l => stop(l), timeout || 8000);
     }
     if (EVERY.test(line) && CC.n > 1) {
@@ -355,6 +443,12 @@
       if (w === "PNEW")                                 /* a new preset is the first copy's AMP block alone */
         for (let c = 1; c < CC.n; c++) await ask(c, "AMPX 0", "AMPX", 3000);
       return all[0];
+    }
+    if (w === "LVLSUB") {                               /* the live meter: the first copy's, its output the last copy's */
+      CC.sub = line.split(" ")[1] || "0";
+      CC.lastL = null;
+      if (CC.n > 1) await ask(CC.n - 1, line, "LVLSUB", 800).catch(() => {});
+      return pass(line);
     }
     if (w === "LVL" && CC.n > 1) {
       const all = await askAll(line, l => stop(l), timeout || 1500), first = all[0].find(l => l.startsWith("LVL")), last = all[CC.n - 1].find(l => l.startsWith("LVL"));
@@ -368,7 +462,7 @@
       out = out.replace(/ fx=\d+\/\d+/, ` fx=${used}/${budget}`);
       return [out];
     }
-    return pageCmd(line, until, timeout);
+    return pass(line);
   }
 
   /* The page's commit of a chain, on a Pi: laid over the copies. */
@@ -429,10 +523,25 @@
     pageCmd = Pedal.cmd.bind(Pedal);
     Pedal.cmd = function (line, until, timeout) {
       if (!onPi() || typeof line !== "string") return pageCmd(line, until, timeout);
-      return route(line, until, timeout);
+      return route(line, until, timeout).then(lines => {
+        /* the page's list of lines follows the pedal by its answers: these, which it did not see go by, too */
+        if (!routed.has(line)) return lines;
+        routed.delete(line);
+        try { HyperRigMini.observeReply(line, lines, false, Pedal.tr === SerialTransport ? "usb-cdc" : "ble-nus"); } catch (e) { /* it keeps what it had */ }
+        return lines;
+      });
     };
     const pageOnLine = Pedal.onLine;
     Pedal.onLine = function (ln) {
+      if (/^@\d+ @L /.test(ln)) {                    /* the last copy's live meter: its output and limiter, for the first copy's */
+        const m = /^@(\d+) @L (-?\d+) (-?\d+) \d+\/\d+ \d+\/\d+ (-?\d+) /.exec(ln);
+        if (m && +m[1] === CC.n - 1) CC.lastL = { o: m[3], lr: m[4], t: Date.now() };
+        return;
+      }
+      if (/^@L /.test(ln) && onPi() && CC.n > 1 && CC.lastL && Date.now() - CC.lastL.t < 1000) {
+        const [used, budget] = load(), m = /^@L (-?\d+) -?\d+ \d+\/\d+ (\d+\/\d+) -?\d+ (.*)$/.exec(ln);
+        if (m) ln = `@L ${m[1]} ${CC.lastL.o} ${used}/${budget} ${m[2]} ${CC.lastL.lr} ${m[3]}`;
+      }
       if (/^@\d+ /.test(ln)) {
         const c = this.cur;
         if (c && c.raw) { S.misses = 0; c.lines.push(ln); if (c.until(ln)) { clearTimeout(c.t); this.cur = null; c.resolve(c.lines); } }
@@ -458,7 +567,7 @@
         return r;
       };
     }
-    if (typeof connUi === "function") { const first = connUi; connUi = function (on) { if (!on) { CC.ready = false; CC.ampCopy = -1; CC.n = 1; } return first.apply(this, arguments); }; }
+    if (typeof connUi === "function") { const first = connUi; connUi = function (on) { if (!on) { CC.ready = false; CC.ampCopy = -1; CC.n = 1; CC.sub = "0"; CC.lastL = null; } return first.apply(this, arguments); }; }
   };
   /* for product-ui.js: no limits of a pedal on a Pi */
   globalThis.hrPiCopies = () => onPi();
