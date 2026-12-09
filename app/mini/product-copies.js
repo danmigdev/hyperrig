@@ -17,9 +17,18 @@
 (() => {
   /* eslint-disable no-undef */
   const onPi = () => typeof hrPiPlace === "function" && !!hrPiPlace();
-  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, sub: "0", lastL: null, parts: [], vids: new Map(), A: 0, amps: [], models: [], ampCopy: -1, groups: { P: [], Q: [] }, ready: false };
+  const CC = { n: 1, most: 1, ticks: 0, ampTicks: 0, sub: "0", lastL: null, parts: [], vids: new Map(), A: 0, amps: [], models: [], rows: [], ampCopy: -1, groups: { P: [], Q: [] }, ready: false };
   const BANK = 10, ALL = 16, SPLITS = 3, POOLS = 4, POOLED = new Set([27, 31, 32, 33, 34, 35]);
   const VID = (c, id) => (c ? 100 * c + id : id);
+  /* An AMP block that stands as a block has rows, so that a preset file and a backup keep it as any block: its capture's
+   * slot (-1: the one it has, which is in no slot), then its EQ as the AMP's panel sets it (AMPEQ, tenths of dB). The number 98 is
+   * the service's too (hr_service.c, AMP_BLOCK: MIDI's map). */
+  const AMP_TYPE = { id: 98, name: "amp", cost: 0, cat: "amp", mem: 0, params: [
+    { idx: 0, name: "capture", min: -1, max: 14, def: -1 }, { idx: 1, name: "volume", min: -240, max: 120, def: 0 },
+    { idx: 2, name: "bass", min: -120, max: 120, def: 0 }, { idx: 3, name: "mid", min: -120, max: 120, def: 0 },
+    { idx: 4, name: "treble", min: -120, max: 120, def: 0 }, { idx: 5, name: "presence", min: -120, max: 120, def: 0 },
+    { idx: 6, name: "gain", min: -120, max: 120, def: 0 }] };
+  const EQ_WORDS = ["volume", "bass", "mid", "treble", "presence", "(?:gain|drive)"];
   const AMP_VID = c => 100 * c + 99;
   const isAmpVid = v => typeof v === "number" && v % 100 === 99;
   const copyOf = v => Math.floor(v / 100);
@@ -104,7 +113,11 @@
     CC.vids.clear();
     CC.parts.forEach((p, c) => { for (const b of PQ) for (const it of p.chain[b]) CC.vids.set(VID(c, it.id), { c, id: it.id, bank: b, it }); });
     for (let c = 0; c < CC.n; c++)                      /* the capture each AMP block plays, for its look */
-      if (CC.amps[c] && c !== CC.A) { const m = (await ask(c, "MODEL", "MODEL", 2000)).map(l => /^MODEL '([^']*)'/.exec(l)).find(Boolean); CC.models[c] = m ? m[1] : ""; }
+      if (CC.amps[c] && c !== CC.A) {
+        const m = (await ask(c, "MODEL", "MODEL", 2000)).map(l => /^MODEL '([^']*)'/.exec(l)).find(Boolean);
+        CC.models[c] = m ? m[1] : "";
+        CC.rows[c] = await ampRows(c);
+      }
     return true;
   }
   const ampAt = () => (CC.ampCopy >= 0 ? CC.ampCopy : CC.A);
@@ -136,7 +149,7 @@
       else if (c === CC.A) { for (const l of p.raws.P) put("P", c, p, "P", l); for (const l of p.raws.Q) put("Q", c, p, "Q", l); }
       else {
         for (const l of p.raws.P) put("Q", c, p, "P", l);
-        if (p.amp.present) out.push(`FX Q${n.Q++} id=${AMP_VID(c)} amp on=${p.amp.on === 0 ? 0 : 1} p=0,0,0,0,0,0,0 ticks=0 l=0 g=-1 fu=0 mem=0`);
+        if (p.amp.present) out.push(`FX Q${n.Q++} id=${AMP_VID(c)} amp on=${p.amp.on === 0 ? 0 : 1} p=${(CC.rows[c] || [-1, 0, 0, 0, 0, 0, 0]).join(",")} ticks=0 l=0 g=-1 fu=0 mem=0`);
         for (const l of p.raws.Q) put("Q", c, p, "Q", l);
       }
       mem += p.mem || 0;
@@ -155,6 +168,13 @@
     return out;
   }
   const local = v => CC.vids.get(+v);
+  /* The chain as the copies hold it now, in the page's segments: for a line that changes it by itself (FXA, FXM), which the page
+   * may send one behind the other without reading the chain between them (a preset file's import). */
+  async function segsNow() {
+    await read();
+    const r = parseFxs(merged());
+    return buildSegs(r.chain, r.mix || { P: [], Q: [] }, r.xo || { P: [], Q: [] }, r.xeq || { P: [], Q: [] });
+  }
 
   /* --- laying a chain over the copies --- */
   const typeId = name => (S.types[name] ? S.types[name].id : -1);
@@ -170,7 +190,7 @@
     const out = [];
     const block = vid => { const v = local(vid); return v ? { vid, type: v.it.type, it: v.it } : null; };
     for (const s of segs) {
-      if (s.k === "amp") { out.push({ k: "amp", vid: CC.amps[CC.A] ? AMP_VID(CC.A) : null, absent: !S.ampPresent }); continue; }
+      if (s.k === "amp") { out.push({ k: "amp", vid: CC.amps[CC.A] ? AMP_VID(CC.A) : null, absent: !CC.amps[CC.A] }); continue; }
       if (s.k === "fx") {
         if (isAmpVid(s.id) || s.id === "new-amp") { out.push({ k: "amp", vid: s.id === "new-amp" ? null : s.id, fresh: s.id === "new-amp" }); continue; }
         const b = s.fresh ? { vid: null, type: s.fresh, it: null } : block(s.id);
@@ -238,6 +258,12 @@
     }
   }
 
+  /* The rows of copy C's AMP block: its capture's slot, its EQ. */
+  async function ampRows(c) {
+    const list = await ask(c, "CLIST", doneBy("CLIST end", "CLIST fin"), 4000), m = list.map(l => /(?:end|fin) (?:current|actual)=(-?\d+)/.exec(l)).find(Boolean);
+    const eq = (await ask(c, "AMPEQ", l => AEQ_PRE.some(x => l.startsWith(x)) || l.startsWith("ERR"), 2000)).find(l => AEQ_PRE.some(x => l.startsWith(x))) || "";
+    return [m ? +m[1] : -1, ...EQ_WORDS.map(w => { const v = new RegExp(` ${w}=(-?\\d+)`).exec(eq); return v ? +v[1] : 0; })];
+  }
   /* An AMP block's state, to be made again in another copy: on, its capture's slot, its EQ. */
   async function ampState(c) {
     const s = { on: CC.parts[c] && CC.parts[c].amp.on !== 0, slot: -1, eq: null };
@@ -401,6 +427,17 @@
         const c = copyOf(vid);
         if (m[1] === "FXR") { const r = await ask(c, "AMPX 0", "AMPX", 3000); if (CC.ampCopy === c) CC.ampCopy = -1; return r.length && !r[0].startsWith("ERR") ? [`FXR ok ${vid}`] : r; }
         if (m[1] === "FXE") { const r = await ask(c, `AMP${rest}`, "AMP ", 2000); return r.length && !r[0].startsWith("ERR") ? [`FXE ok ${vid}${rest}`] : r; }
+        const x = /^ (\d) (-?\d+)$/.exec(rest), q = x && AMP_TYPE.params[+x[1]];
+        if (m[1] === "FXP" && q) {
+          const v = Math.max(q.min, Math.min(q.max, +x[2])), rows = (CC.rows[c] || [-1, 0, 0, 0, 0, 0, 0]).slice();
+          let r;
+          if (q.idx === 0) r = v >= 0 ? await ask(c, `CLOAD ${v}`, "CLOAD", 8000) : ["CLOAD ok"];
+          else { rows[q.idx] = v; r = await ask(c, "AMPEQ " + rows.slice(1).join(" "), l => AEQ_PRE.some(y => l.startsWith(y)) || l.startsWith("ERR"), 2000); }
+          if (/^ERR/.test(r[0] || "")) return [`ERR FXP ${r[0]}`];
+          rows[q.idx] = v;
+          CC.rows[c] = rows;
+          return [`FXP ok ${v}`];
+        }
         return [`ERR ${m[1]} the AMP block has no such row here`];
       }
       const v = local(vid);
@@ -411,7 +448,7 @@
     m = /^FXA ([PQ]) (\d+) (\S+)$/.exec(line);
     if (m) {
       const seg = m[3] === "amp" ? { k: "fx", id: "new-amp" } : { k: "fx", id: "new", fresh: m[3] };
-      const r = await apply(lay(entries(withBlock(cloneSegs(curSegs()), m[1], +m[2], seg))));
+      const r = await apply(lay(entries(withBlock(await segsNow(), m[1], +m[2], seg))));
       if (r.err && r.made == null && m[3] !== "amp") return [r.err];
       const a = merged().find(l => l.startsWith("FXS cpu="));
       if (m[3] === "amp" && !(r.madeAmp >= 0)) return [r.err || "ERR FXA no room for the AMP block"];
@@ -420,7 +457,7 @@
     }
     m = /^FXM (\d+) ([PQ]) (\d+)$/.exec(line);
     if (m) {
-      const segs = cloneSegs(curSegs()), vid = +m[1], at = segs.findIndex(s => (s.k === "fx" && s.id === vid) || (s.k === "grp" && hrIds(s).includes(vid)));
+      const segs = await segsNow(), vid = +m[1], at = segs.findIndex(s => (s.k === "fx" && s.id === vid) || (s.k === "grp" && hrIds(s).includes(vid)));
       if (at < 0) return ["ERR FXM no such block"];
       const seg = segs[at].k === "fx" ? segs.splice(at, 1)[0] : (segs[at].A = segs[at].A.filter(x => x !== vid), segs[at].B = segs[at].B.filter(x => x !== vid), { k: "fx", id: vid });
       const r = await apply(lay(entries(withBlock(normalize(segs), m[2], +m[3], seg))));
@@ -575,12 +612,51 @@
       if (/^HRPI /.test(ln) && this.cur && this.cur.raw) { const c = this.cur; c.lines.push(ln); if (c.until(ln)) { clearTimeout(c.t); this.cur = null; c.resolve(c.lines); } return; }
       return pageOnLine.call(this, ln);
     };
+    /* Preset files and backups: an AMP block that stands as a block keeps its capture by the capture's name and size, as an IR
+     * block keeps its IR, and a file's chain is not cut to a pedal's limits on a Pi. */
+    if (typeof PIO_MAX === "object" && PIO_MAX) {
+      const own = { ...PIO_MAX };
+      for (const k of ["perBank", "total", "groups"]) Object.defineProperty(PIO_MAX, k, { configurable: true, enumerable: true, get: () => (onPi() ? 999 : own[k]) });
+    }
+    const ampBlocks = (list, fn) => { for (const b of list || []) { if (b && b.split) { ampBlocks(b.split.a, fn); ampBlocks(b.split.b, fn); } else if (b && b.type === "amp") fn(b); } };
+    if (typeof pioPresetOut === "function") {
+      const first = pioPresetOut;
+      pioPresetOut = function (st, types, o = {}) {   // eslint-disable-line no-global-assign
+        const out = first.apply(this, arguments);
+        if (!onPi() || !out || !out.sound) return out;
+        const att = (o && o.att) || {}, needs = [];
+        ampBlocks(out.sound.chain, b => {
+          const r = b.params && b.params.capture >= 0 ? pioRef(st && st.caps, b.params.capture, att.cap) : null;
+          if (r) { b.capture = r; needs.push(r); }
+        });
+        if (needs.length && out.compat && out.compat.needs) {
+          const have = (out.compat.needs.captures || []).slice();
+          for (const r of needs) if (!have.some(x => x && x.name === r.name && x.bytes === r.bytes)) have.push(r);
+          out.compat.needs.captures = have;
+        }
+        return out;
+      };
+    }
+    if (typeof pioPlan === "function") {
+      const first = pioPlan;
+      pioPlan = function (pre, ctx) {                   // eslint-disable-line no-global-assign
+        if (onPi() && pre && pre.sound && Array.isArray(pre.sound.chain)) {
+          pre = JSON.parse(JSON.stringify(pre));
+          ampBlocks(pre.sound.chain, b => {
+            if (!b.capture || typeof b.capture !== "object") return;
+            const a = b.capture.attachment, m = typeof a === "string" && ctx && ctx.att && Object.prototype.hasOwnProperty.call(ctx.att, a) ? { slot: ctx.att[a] } : pioMatch(b.capture, ctx && ctx.caps);
+            b.params = { ...(b.params || {}), capture: m ? m.slot : -1 };
+          });
+        }
+        return first.apply(this, [pre, ...[...arguments].slice(1)]);
+      };
+    }
     if (typeof commitSegs === "function") { const first = commitSegs; commitSegs = function (segs, o) { return onPi() ? commit(segs, o) : first.apply(this, arguments); }; }
     if (typeof loadTypes === "function") {
       const first = loadTypes;
       loadTypes = async function () {
         await first.apply(this, arguments);
-        if (onPi() && S.types && !S.types.amp) S.types.amp = { id: 98, name: "amp", cost: 0, cat: "amp", mem: 0, params: [] };
+        if (onPi() && S.types && !S.types.amp) S.types.amp = AMP_TYPE;
       };
     }
     if (typeof render === "function") {
@@ -592,6 +668,19 @@
         return r;
       };
     }
+    /* The page's own AMP block chosen again (a click, a key, its menu) after another one: its panel's lines go to its copy. */
+    const mainAmp = e => {
+      if (!onPi() || !(CC.ampCopy >= 0 && CC.ampCopy !== CC.A)) return;
+      const t = e.target && e.target.closest ? e.target.closest("[data-id]") : null;
+      if (!t || t.dataset.id !== "amp" || !t.closest("#chain")) return;
+      CC.ampCopy = -1;
+      void (async () => {
+        if (typeof loadModel === "function") await loadModel().catch(() => {});
+        if (S.aeqOk && typeof loadAmpEq === "function") await loadAmpEq().catch(() => {});
+        render(true);
+      })();
+    };
+    for (const k of ["pointerdown", "keydown", "contextmenu"]) document.addEventListener(k, mainAmp, true);
     if (typeof connUi === "function") { const first = connUi; connUi = function (on) { if (!on) { CC.ready = false; CC.ampCopy = -1; CC.n = 1; CC.sub = "0"; CC.lastL = null; } return first.apply(this, arguments); }; }
   };
   /* for product-ui.js: no limits of a pedal on a Pi */

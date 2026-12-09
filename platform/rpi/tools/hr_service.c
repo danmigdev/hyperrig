@@ -138,7 +138,8 @@ static char copies_says[200];                           /* why a copy that was a
  * copies"): known when they were read or written; the preset they were last given to the copies for; where each copy's places
  * begin in the whole chain, and how many it has. */
 enum { MIDI_BYTES = 30, MAP_ENTRIES = 24, MAP_BYTES = 8, MIDI_OFF = 255, MIDI_KNOBS = 4, M_BLOCKS = 9, M_KNOB = 10,
-       A_SWITCH_BLOCK = 8, A_HELD_BLOCK = 20, A_KNOB_OF = 21, BY_PLACE = 255, TYPES_MOST = 128, CHAIN_MOST = 32 };
+       A_SWITCH_BLOCK = 8, A_HELD_BLOCK = 20, A_KNOB_OF = 21, A_AMP = 10, M_AMP = 7, BY_PLACE = 255, TYPES_MOST = 128, CHAIN_MOST = 32,
+       AMP_BLOCK = 98 };                                  /* the number the editor gives an AMP block that stands as a block (product-copies.js) */
 static struct line_midi {
     int known, preset, place[COPIES_MOST], count[COPIES_MOST];
     uint8_t set[MIDI_BYTES], map[MAP_ENTRIES][MAP_BYTES];
@@ -1334,14 +1335,17 @@ static void midi_remap(int k)
     struct line_midi *m = &lmidi[k];
     static int types[COPIES_MOST][CHAIN_MOST];
     struct heard h;
-    int c, e, offset = 0;
+    int c, e, offset = 0, amps[COPIES_MOST], first = -1;
     midi_known(k);
     if (!m->known)
         return;
-    for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks' types, in the order of its places */
+    for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks' types, in the order of its places, and its AMP block */
         const char *p;
         m->count[c] = 0;
         copy_ask(k, c, "FXS", &h);
+        amps[c] = strstr(h.text, "FXS amp=1") != 0;
+        if (amps[c] && first < 0)
+            first = c;
         for (p = h.text; (p = strstr(p, "FX ")) != 0 && m->count[c] < CHAIN_MOST; p += 3) {
             const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0;
             if (!name || (p[3] != 'P' && p[3] != 'Q'))
@@ -1355,6 +1359,8 @@ static void midi_remap(int k)
         int i;
         m->place[c] = offset;
         memcpy(set, m->set, sizeof set);
+        if (c != first)                                 /* the amp's controller: the first AMP block's, as a pedal's one */
+            set[M_AMP] = MIDI_OFF;
         if (set[M_BLOCKS] != MIDI_OFF)
             set[M_BLOCKS] = set[M_BLOCKS] + offset <= 127 ? (uint8_t)(set[M_BLOCKS] + offset) : MIDI_OFF;
         for (i = 0; i < MIDI_KNOBS; ++i) {
@@ -1373,7 +1379,16 @@ static void midi_remap(int k)
             uint8_t x[MAP_BYTES], *a = x + 4;
             char put[24 + 2 * MAP_BYTES];
             memcpy(x, m->map[e], sizeof x);
-            if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] == BY_PLACE) {
+            if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] != BY_PLACE && a[1] == AMP_BLOCK) {
+                int d, n = -1;                          /* an AMP block behind the first: "amp on and off" in its copy */
+                for (d = first + 1; first >= 0 && d <= c; ++d)
+                    n += amps[d];
+                if (first >= 0 && c > first && amps[c] && n == a[2]) {
+                    a[0] = A_AMP;
+                    a[1] = a[2] = a[3] = 0;
+                } else
+                    memset(a, 0, 4);
+            } else if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] == BY_PLACE) {
                 if (a[1] >= offset && a[1] < offset + m->count[c])
                     a[1] = (uint8_t)(a[1] - offset);
                 else
