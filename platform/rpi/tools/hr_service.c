@@ -106,17 +106,31 @@
 
 enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48, TURN_NS = 10000000 };
 
-/* The lines: a pedal each. Lane k is line k + 1. */
-enum { LANES = 2 };
+/* The lines. Lane k is line k + 1. A line's chain is one or more copies of the pedal's application one behind the other (core/
+ * hrpedal.h, copies in series): copy 0 is the line's own pedal (k), the others are pedals of their own, made when they are
+ * first needed and kept in memory. Copy 0's console is the line's; another copy's lines are asked with "@N " in front, and
+ * every copy's with "@* "; what a copy other than 0 says comes back with "@N " in front of each of its lines. */
+enum { LANES = 2, COPIES_MOST = (HR_PEDAL_PEDALS - LANES) / LANES + 1 };
 struct visitor;
+struct lane;
+struct copy_voice {                                     /* what a copy says, on its way to the line's editor */
+    struct lane *lane;
+    int copy, fresh;                                    /* fresh: the next byte begins a line */
+};
 struct lane {
     int started;                                        /* its pedal was switched on: it stays in memory when the lane is not run */
     int listener, web_listener, port, web_port;         /* its console's ports */
     struct visitor *editor;                             /* the one that has its console */
     uint8_t *waiting;                                   /* what its pedal answered and its editor's connection did not take yet */
     size_t waiting_from, waiting_count;
+    int copies, made;                                   /* the copies that run, and the copies that were made */
+    int pedal[COPIES_MOST];                             /* the pedal of each copy */
+    struct copy_voice voice[COPIES_MOST];
 };
 static struct lane lanes[LANES];
+static int next_pedal = LANES;                          /* the pedal the next copy that is made takes */
+static int copies_apply(int k, int wanted);
+static char copies_says[200];                           /* why a copy that was asked for is not there */
 static int lanes_on = 1, split;                         /* the lanes that run; their outputs added (0), or one to each side (1) */
 static char lanes_says[200];                            /* why line 2 is not there when it was asked for */
 
@@ -159,16 +173,39 @@ static unsigned long blocks, late, again;               /* blocks made; blocks t
 static unsigned long again_at[8];                       /* after how many blocks the card began again, the first eight times */
 static double longest_us;
 
+/* A block of a line: its copies one behind the other, each fed by the one before it inside (what it held behind its second
+ * bank, or its output where it did not get there), the last one's output the line's. */
+static void lane_block(int k, const int32_t *in, int32_t *left, int32_t *right)
+{
+    const struct lane *l = &lanes[k];
+    int32_t held_left[FRAMES], held_right[FRAMES], card[FRAMES];
+    int c, i, held;
+    hr_pedal_use(l->pedal[0]);
+    hr_pedal_block(in, left, right);
+    held = hr_pedal_held(held_left, held_right);
+    for (c = 1; c < l->copies; ++c) {
+        if (held)
+            for (i = 0; i < FRAMES; ++i) {
+                held_left[i] = left[i] * 8;             /* 24 bits up to the application's scale */
+                held_right[i] = right[i] * 8;
+            }
+        memcpy(card, left, sizeof card);               /* what its own input sees (its meters): the copy before's output */
+        hr_pedal_use(l->pedal[c]);
+        hr_pedal_feed(HR_PEDAL_FED_LINE, held_left, held_right);
+        hr_pedal_block(card, left, right);
+        held = hr_pedal_held(held_left, held_right);
+    }
+}
+
 static void one_block(const int32_t *first, const int32_t *second, int32_t *left, int32_t *right)
 {
     long long from = now_ns();
     double took;
     int was = hr_pedal_use(0), i;
-    hr_pedal_block(first, left, right);
+    lane_block(0, first, left, right);
     if (lanes_on > 1) {
         int32_t left2[FRAMES], right2[FRAMES];
-        hr_pedal_use(1);
-        hr_pedal_block(second, left2, right2);
+        lane_block(1, second, left2, right2);
         for (i = 0; i < FRAMES; ++i)
             if (split)
                 right[i] = left2[i];
@@ -537,10 +574,13 @@ static void midi_turn(void)
         return;
     midi_bytes += (at - 6) / 2;
     doing = text;
-    for (i = 0; i < lanes_on; ++i) {                    /* each line's pedal: its own MIDI channel says what it does with it */
-        int was = hr_pedal_use((int)i);
-        hr_pedal_line(text, 0, 0);
-        hr_pedal_use(was);
+    for (i = 0; i < lanes_on; ++i) {                    /* each line's copies: its own MIDI channel says what it does with it */
+        int c;
+        for (c = 0; c < lanes[i].copies; ++c) {
+            int was = hr_pedal_use(lanes[i].pedal[c]);
+            hr_pedal_line(text, 0, 0);
+            hr_pedal_use(was);
+        }
     }
     doing = "";
 #endif
@@ -800,6 +840,7 @@ static void upload_line(int lane, const char *word, char *answer, size_t room)
 
 /* --- what is kept of the service's own settings --- */
 static const char *settings_file;
+static int copies_kept[LANES] = { 1, 1 };               /* the copies each line had (copies=, copies2=): made again at the start */
 
 static void settings_read(void)
 {
@@ -825,6 +866,8 @@ static void settings_read(void)
             split = !strcmp(value, "split");
         else if (!strcmp(row, "links"))
             links_read(value);
+        else if (!strcmp(row, "copies") || !strcmp(row, "copies2"))
+            copies_kept[row[6] == '2'] = atoi(value) >= 1 && atoi(value) <= COPIES_MOST ? atoi(value) : 1;
     }
     if (f)
         fclose(f);
@@ -835,8 +878,9 @@ static void settings_text(char *to, size_t room)
 {
     char kept[1200];
     links_text(kept, sizeof kept);
-    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left",
-             midi_name, lanes_on, split ? "split" : "mix", kept);
+    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", SOUND_WORD[sound], card_name,
+             input_channel ? "right" : "left", midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
+             lanes[1].started ? lanes[1].copies : copies_kept[1]);
 }
 
 /* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
@@ -926,7 +970,7 @@ static void let_go(struct visitor *v)
 /* --- the lanes' start and their ports --- */
 static const char *image;                               /* what each pedal is switched on from */
 static int start_mode = -1;                             /* -1: switched on as a pedal is; else the mode it is put into */
-static char flash_2[512];                               /* line 2's flash, beside line 1's; "" for one that forgets */
+static char flash_1[512], flash_2[512];                 /* line 1's flash; line 2's beside it; "" for one that forgets */
 static struct sockaddr_in bound;                        /* the address the ports are on */
 
 /* A port listened on, or -1. */
@@ -985,6 +1029,8 @@ static void lanes_apply(int wanted)
         else
             lanes[1].started = 1;
         hr_pedal_use(was);
+        if (lanes[1].started && copies_kept[1] > 1 && copies_apply(1, copies_kept[1]))
+            snprintf(lanes_says, sizeof lanes_says, "line 2: %.180s", copies_says);
         if (playing())
             sound_apply();
     }
@@ -1001,17 +1047,18 @@ static void lanes_apply(int wanted)
     }
 }
 
-/* Why a running line's pedal stopped, or 0. */
+/* Why a running line's pedal (one of its copies) stopped, or 0. */
 static const char *lanes_fault(void)
 {
-    int k;
-    for (k = 0; k < lanes_on; ++k) {
-        int was = hr_pedal_use(k);
-        const char *why = hr_pedal_fault();
-        hr_pedal_use(was);
-        if (why)
-            return why;
-    }
+    int k, c;
+    for (k = 0; k < lanes_on; ++k)
+        for (c = 0; c < lanes[k].copies; ++c) {
+            int was = hr_pedal_use(lanes[k].pedal[c]);
+            const char *why = hr_pedal_fault();
+            hr_pedal_use(was);
+            if (why)
+                return why;
+        }
     return 0;
 }
 
@@ -1078,6 +1125,96 @@ static void to_editor(const uint8_t *bytes, unsigned count, void *to)
         editor_bytes(l, head, (unsigned)hr_ws_head(head, count, HR_WS_BINARY));
     }
     editor_bytes(l, bytes, count);
+}
+
+/* What a copy other than 0 says, to the line's editor with "@N " in front of each of its lines. */
+static void copy_said(const uint8_t *bytes, unsigned count, void *to)
+{
+    struct copy_voice *v = to;
+    char head[16];
+    unsigned from = 0, k;
+    for (k = 0; k < count; ++k) {
+        if (v->fresh) {
+            if (k > from)
+                to_editor(bytes + from, k - from, v->lane);
+            from = k;
+            snprintf(head, sizeof head, "@%d ", v->copy);
+            to_editor((const uint8_t *)head, (unsigned)strlen(head), v->lane);
+            v->fresh = 0;
+        }
+        if (bytes[k] == '\n')
+            v->fresh = 1;
+    }
+    if (count > from)
+        to_editor(bytes + from, count - from, v->lane);
+}
+
+/* --- the copies of a line ---
+ * A copy that is needed is made as line 2's pedal is: switched on from the image (or started in the mode asked for), with a
+ * flash of its own beside the line's ("-c1" and on before ".bin": its presets and settings), the line's library, and its place
+ * in the chain (all but the last leave the global EQ to the last). Copies stay made; fewer copies run when fewer are asked. */
+
+static void copy_places(struct lane *l)
+{
+    int c;
+    for (c = 0; c < l->copies; ++c) {
+        int was = hr_pedal_use(l->pedal[c]);
+        hr_pedal_inner(c < l->copies - 1);
+        hr_pedal_use(was);
+    }
+}
+
+static int copies_apply(int k, int wanted)
+{
+    struct lane *l = &lanes[k];
+    copies_says[0] = 0;
+    if (wanted < 1)
+        wanted = 1;
+    if (wanted > COPIES_MOST)
+        wanted = COPIES_MOST;
+    while (l->made < wanted) {
+        const int c = l->made;
+        char file[sizeof flash_2 + 16];
+        int was, failed = 0;
+        if (next_pedal >= HR_PEDAL_PEDALS) {
+            snprintf(copies_says, sizeof copies_says, "no more copies in this program");
+            break;
+        }
+        int fresh = 1;                                  /* a copy that had no flash yet: its AMP is off, as a block of the chain asks */
+        was = hr_pedal_use(next_pedal);
+        if (flash_1[0]) {
+            const char *base = k ? flash_2 : flash_1;
+            size_t length = strlen(base), stem = length > 4 && !strcmp(base + length - 4, ".bin") ? length - 4 : length;
+            snprintf(file, sizeof file, "%.*s-c%d%s", (int)stem, base, c, base + stem);
+            fresh = access(file, F_OK) != 0;
+            if (hr_pedal_flash(file)) {
+                snprintf(copies_says, sizeof copies_says, "copy %d's flash cannot be had: %s", c, strerror(errno));
+                failed = 1;
+            }
+        }
+        if (!failed && (start_mode < 0 ? hr_pedal_switch_on(image) : hr_pedal_start(image, start_mode))) {
+            snprintf(copies_says, sizeof copies_says, "copy %d does not start: %s", c, hr_pedal_fault() ? hr_pedal_fault() : "-");
+            failed = 1;
+        }
+        if (!failed) {
+            hr_pedal_library(l->pedal[0]);
+            if (fresh)
+                hr_pedal_line("AMP 0", 0, 0);
+        }
+        hr_pedal_use(was);
+        if (failed)
+            break;
+        l->pedal[c] = next_pedal++;
+        l->voice[c].lane = l;
+        l->voice[c].copy = c;
+        l->voice[c].fresh = 1;
+        l->made = c + 1;
+        if (playing())
+            sound_apply();                              /* a copy's start held the card up: it is begun again behind it */
+    }
+    l->copies = wanted <= l->made ? wanted : l->made;
+    copy_places(l);
+    return copies_says[0] ? -1 : 0;
 }
 
 /* The cards with an input and an output of sound (or, for MIDI, with a MIDI input) behind `to`: " DEVICE|NAME;DEVICE|NAME". */
@@ -1354,6 +1491,18 @@ static void service_line(struct visitor *v, char *text)
             voices_text(list, sizeof list);
             snprintf(answer, sizeof answer, "HRPI voices %s\n", list);
         }
+    } else if (!strcmp(word, "copies")) {
+        char *a = strtok(0, " ");
+        int want = lanes[v->at].copies;
+        if (strtok(0, " ") || (a && number_of(a, 1, COPIES_MOST, &want)))
+            snprintf(answer, sizeof answer, "HRPI ERR copies [1..%d]\n", COPIES_MOST);
+        else {
+            if (want != lanes[v->at].copies) {
+                copies_apply(v->at, want);
+                keep_wanted = 1;
+            }
+            snprintf(answer, sizeof answer, "HRPI copies %d most=%d%s%s\n", lanes[v->at].copies, COPIES_MOST, copies_says[0] ? " why=" : "", copies_says);
+        }
     } else if (!strcmp(word, "cbegin") || !strcmp(word, "cb") || !strcmp(word, "cend"))
         upload_line(v->at, word, answer, sizeof answer);
     else if (!strcmp(word, "about"))
@@ -1362,6 +1511,8 @@ static void service_line(struct visitor *v, char *text)
         snprintf(answer, sizeof answer, "HRPI ERR no such line\n");
     say(v, answer);
 }
+
+static void copy_line(struct visitor *v, int copy, const char *text);
 
 static void a_line(struct visitor *v)
 {
@@ -1431,6 +1582,37 @@ static void a_line(struct visitor *v)
         say(v, "HRPI ERR not a line for the service\n");
         return;
     }
+    {                                                   /* "@N " a copy of the line's chain, "@* " each of them */
+        struct lane *l = &lanes[v->at];
+        int first = 0, last = 0, c;
+        if (text[0] == '@') {
+            char *end = text + 1;
+            long n = 0;
+            if (text[1] == '*' && text[2] == ' ') {
+                last = l->copies - 1;
+                end = text + 2;
+            } else {
+                n = strtol(text + 1, &end, 10);
+                if (end == text + 1 || *end != ' ' || n < 0 || n >= l->copies) {
+                    say(v, "ERR @ no such copy\n");
+                    return;
+                }
+                first = last = (int)n;
+            }
+            text = end + 1;
+            for (c = first; c <= last; ++c)
+                copy_line(v, c, text);
+            return;
+        }
+    }
+    copy_line(v, -1, text);
+}
+
+/* A line of the console to a copy of the visitor's line: COPY -1 is copy 0 with its answers as they are, another its answers
+ * with "@N " in front. */
+static void copy_line(struct visitor *v, int copy, const char *text)
+{
+    struct lane *l = &lanes[v->at];
     if (!hr_pedal_has_transform() && !strncmp(text, "FX", 2)) {
         /* Two effects of the pedal's application do their work with a transform of the pedal's chip, which a build without
          * hrfft.c's stand-in does not have: what they would give is not their sound. A line that asks for one is answered as
@@ -1440,8 +1622,10 @@ static void a_line(struct visitor *v)
         for (k = 0; k < sizeof chips / sizeof *chips; ++k) {
             const char *at = strstr(text + word, chips[k]);
             if (at && at[-1] == ' ' && (!at[strlen(chips[k])] || at[strlen(chips[k])] == ' ')) {
-                char answer[160];
-                snprintf(answer, sizeof answer, "ERR %.*s %s needs the pedal's own chip: it is not on a Raspberry Pi\n", (int)word, text, chips[k]);
+                char answer[160], head[16] = "";
+                if (copy >= 0)
+                    snprintf(head, sizeof head, "@%d ", copy);
+                snprintf(answer, sizeof answer, "%sERR %.*s %s needs the pedal's own chip: it is not on a Raspberry Pi\n", head, (int)word, text, chips[k]);
                 say(v, answer);
                 return;
             }
@@ -1451,10 +1635,15 @@ static void a_line(struct visitor *v)
         long long from = now_ns();
         unsigned long began = again;
         double took;
-        int was = hr_pedal_use(v->at);
+        int was = hr_pedal_use(l->pedal[copy < 0 ? 0 : copy]);
         between_us = 0;
         doing = text;
-        hr_pedal_line(text, to_editor, &lanes[v->at]);
+        if (copy < 0)
+            hr_pedal_line(text, to_editor, l);
+        else {
+            l->voice[copy].fresh = 1;
+            hr_pedal_line(text, copy_said, &l->voice[copy]);
+        }
         doing = "";
         hr_pedal_use(was);
         took = (double)(now_ns() - from) / 1e3 - between_us;
@@ -1731,6 +1920,8 @@ int main(int argc, char **argv)
     start_mode = mode;
     if (flash) {                                        /* line 2's flash beside line 1's: "-2" before ".bin", or behind the name */
         size_t length = strlen(flash), stem = length > 4 && !strcmp(flash + length - 4, ".bin") ? length - 4 : length;
+        if (snprintf(flash_1, sizeof flash_1, "%s", flash) >= (int)sizeof flash_1)
+            flash_1[0] = 0;
         if (snprintf(flash_2, sizeof flash_2, "%.*s-2%s", (int)stem, flash, flash + stem) >= (int)sizeof flash_2)
             flash_2[0] = 0;
     }
@@ -1749,6 +1940,10 @@ int main(int argc, char **argv)
         lanes[k].listener = lanes[k].web_listener = -1;
         lanes[k].port = port + 2 * k;
         lanes[k].web_port = web_port > 0 ? web_port + 2 * k : 0;
+        lanes[k].pedal[0] = k;                          /* copy 0 is the line's own pedal */
+        lanes[k].copies = lanes[k].made = 1;
+        lanes[k].voice[0].lane = &lanes[k];
+        lanes[k].voice[0].fresh = 1;
     }
     lanes[0].started = 1;
     if (lane_listen(0))
@@ -1782,6 +1977,8 @@ int main(int argc, char **argv)
         if (lanes_says[0])
             fprintf(stderr, "hr_service: %s\n", lanes_says);
     }
+    if (copies_kept[0] > 1 && copies_apply(0, copies_kept[0]))   /* line 1's chain as long as it was kept */
+        fprintf(stderr, "hr_service: %s\n", copies_says);
 #ifdef HR_ALSA
     {                                                   /* a place before other programs, and the memory held: asked for once, for any card that comes */
         struct sched_param real_time = { .sched_priority = 70 };
@@ -1828,9 +2025,15 @@ int main(int argc, char **argv)
             turn_due = now_ns() + TURN_NS;
             doing = "the control's turn";
             for (k = 0; k < lanes_on; ++k) {
-                int was = hr_pedal_use(k);
-                hr_pedal_turn(lanes[k].editor ? to_editor : 0, &lanes[k]);
-                hr_pedal_use(was);
+                int c;
+                for (c = 0; c < lanes[k].copies; ++c) {
+                    int was = hr_pedal_use(lanes[k].pedal[c]);
+                    if (c)
+                        hr_pedal_turn(lanes[k].editor ? copy_said : 0, &lanes[k].voice[c]);
+                    else
+                        hr_pedal_turn(lanes[k].editor ? to_editor : 0, &lanes[k]);
+                    hr_pedal_use(was);
+                }
             }
             doing = "";
         }
