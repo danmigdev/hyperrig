@@ -26,7 +26,9 @@
  *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
  *     HRPI lines [1|2] [out=mix|split]   one line or two, and how two come out: "HRPI lines N out=mix|split line=K [why=TEXT]",
  *                      K the line whose console asks (1 or 2)
- *     HRPI pair        a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
+ *     HRPI links, HRPI link PRESET SCENE|-1 VOICE|-1, HRPI voices   the preset of line 2 that a preset or scene of line 1 calls
+ *                      up, and line 2's presets (below, "line 2's preset that a preset or a scene of line 1 calls up")
+ *     HRPI pair      a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
  *                      own addresses (a comma between two, "-" for none). A device that answers
  *                      the greeting with "HRPC CODE" in that minute is told "HRPC KEY", the key in 64 digits, and the minute
  *                      ends; three wrong codes end it too. The key then goes over the network once, as the pedal gives its
@@ -547,12 +549,181 @@ static void midi_answer(char *to, size_t room)
              midi_says[0] ? " why=" : "", midi_says);
 }
 
+/* --- line 2's preset that a preset or a scene of line 1 calls up ---
+ *
+ * With two lines (a guitar on line 1, a voice on line 2, say) each has its own presets, and one preset of line 2 can serve many of
+ * line 1. A preset of line 1, or one of its scenes, can name a preset of line 2: when that preset or scene is engaged on line 1,
+ * by an editor, a switch or MIDI, line 2 loads the one it names (unless it is playing it already). The service looks at line 1
+ * every VOICE_NS between two lines: its LVL says the preset (p=) and the scene (s=, -1 for none). When the preset changes, its own
+ * link is followed (a preset that is loaded keeps the scene number of the one before, so that number says nothing then); when
+ * the scene changes within a preset, that scene's. Kept in the settings (links=PRESET.SCENE>PRESET,...; SCENE -1 for the preset
+ * itself).
+ *     HRPI links                          "HRPI links P.S>V,..." or "HRPI links -"
+ *     HRPI link PRESET SCENE|-1 VOICE|-1  sets one (VOICE -1 takes it away), and answers as "HRPI links"
+ *     HRPI voices                         line 2's presets: "HRPI voices N:NAME;..." or "HRPI voices -" */
+enum { PRESETS = 30, SCENES = 4, LINKS_MOST = 64 };
+static const long long VOICE_NS = 100000000;
+static signed char links[PRESETS][SCENES + 1];         /* [preset][scene + 1]: line 2's preset, or -1 */
+static int seen_preset = -2, seen_scene = -2;
+static long long voice_due;
+
+struct heard {
+    char text[4096];
+    size_t n;
+};
+
+static void heard_into(const uint8_t *bytes, unsigned count, void *to)
+{
+    struct heard *h = to;
+    size_t room = sizeof h->text - 1 - h->n;
+    if (count > room)
+        count = (unsigned)room;
+    memcpy(h->text + h->n, bytes, count);
+    h->n += count;
+    h->text[h->n] = 0;
+}
+
+/* A line of one lane's pedal, its answer into H. */
+static void lane_ask(int lane, const char *line, struct heard *h)
+{
+    int was = hr_pedal_use(lane);
+    h->n = 0;
+    h->text[0] = 0;
+    hr_pedal_line(line, heard_into, h);
+    hr_pedal_use(was);
+}
+
+static void links_clear(void)
+{
+    memset(links, -1, sizeof links);
+}
+
+static int links_count(void)
+{
+    int p, s, n = 0;
+    for (p = 0; p < PRESETS; ++p)
+        for (s = 0; s <= SCENES; ++s)
+            n += links[p][s] >= 0;
+    return n;
+}
+
+/* "P.S>V,..." or "-" */
+static void links_text(char *to, size_t room)
+{
+    int p, s;
+    size_t at = 0;
+    to[0] = 0;
+    for (p = 0; p < PRESETS; ++p)
+        for (s = 0; s <= SCENES; ++s)
+            if (links[p][s] >= 0 && at + 16 < room)
+                at += (size_t)snprintf(to + at, room - at, "%s%d.%d>%d", at ? "," : "", p, s - 1, links[p][s]);
+    if (!at)
+        snprintf(to, room, "-");
+}
+
+static int link_set(int preset, int scene, int voice)
+{
+    if (preset < 0 || preset >= PRESETS || scene < -1 || scene >= SCENES || voice < -1 || voice >= PRESETS)
+        return -1;
+    if (voice >= 0 && links[preset][scene + 1] < 0 && links_count() >= LINKS_MOST)
+        return -1;
+    links[preset][scene + 1] = (signed char)voice;
+    return 0;
+}
+
+static void links_read(const char *value)
+{
+    links_clear();
+    while (*value) {
+        int p, s, v, used = 0;
+        if (sscanf(value, "%d.%d>%d%n", &p, &s, &v, &used) == 3)
+            link_set(p, s, v);
+        value += used ? used : 1;
+        while (*value == ',')
+            ++value;
+    }
+}
+
+static int number_of(const char *text, long low, long high, int *out)
+{
+    char *end;
+    long n;
+    if (!text || !*text)
+        return -1;
+    n = strtol(text, &end, 10);
+    if (*end || n < low || n > high)
+        return -1;
+    *out = (int)n;
+    return 0;
+}
+
+/* Between two lines: line 1's preset and scene, and line 2's preset when a link calls for another. */
+static void voice_turn(void)
+{
+    struct heard h;
+    const char *p, *s;
+    int preset, scene, want = -1;
+    if (lanes_on < 2 || now_ns() < voice_due || !links_count())
+        return;
+    voice_due = now_ns() + VOICE_NS;
+    doing = "the link of line 2's presets";
+    lane_ask(0, "LVL", &h);
+    p = strstr(h.text, " p=");
+    s = strstr(h.text, " s=");
+    if (p && s) {
+        preset = atoi(p + 3);
+        scene = atoi(s + 3);
+        if (preset >= 0 && preset < PRESETS) {
+            if (preset != seen_preset)                  /* a preset that comes keeps the scene number of before: its own link */
+                want = links[preset][0];
+            else if (scene != seen_scene && scene >= 0 && scene < SCENES)
+                want = links[preset][scene + 1];
+        }
+        seen_preset = preset;
+        seen_scene = scene;
+        if (want >= 0) {
+            lane_ask(1, "LVL", &h);
+            p = strstr(h.text, " p=");
+            if (!p || atoi(p + 3) != want) {
+                char line[16];
+                snprintf(line, sizeof line, "PLOAD %d", want);
+                lane_ask(1, line, &h);
+            }
+        }
+    }
+    doing = "";
+}
+
+/* Line 2's presets, from its PLIST: "N:NAME;..." (a ';' of a name is said as ','), or "-". */
+static void voices_text(char *to, size_t room)
+{
+    struct heard h;
+    char *line, *rest;
+    size_t at = 0;
+    lane_ask(1, "PLIST", &h);
+    to[0] = 0;
+    for (line = strtok_r(h.text, "\r\n", &rest); line; line = strtok_r(0, "\r\n", &rest)) {
+        int slot;
+        char *first = strchr(line, '\''), *last = strrchr(line, '\''), *c;
+        if (sscanf(line, "PRE %d ", &slot) != 1 || slot < 0 || slot >= PRESETS || !first || last <= first)
+            continue;
+        *last = 0;
+        for (c = first + 1; *c; ++c)
+            if (*c == ';')
+                *c = ',';
+        if (at + strlen(first + 1) + 8 < room)
+            at += (size_t)snprintf(to + at, room - at, "%s%d:%s", at ? ";" : "", slot, first + 1);
+    }
+    if (!at)
+        snprintf(to, room, "-");
+}
+
 /* --- what is kept of the service's own settings --- */
 static const char *settings_file;
 
 static void settings_read(void)
 {
-    char row[160];
+    char row[2048];
     FILE *f = settings_file ? fopen(settings_file, "r") : 0;
     while (f && fgets(row, sizeof row, f)) {
         char *value = strchr(row, '=');
@@ -572,6 +743,8 @@ static void settings_read(void)
             lanes_on = !strcmp(value, "2") ? 2 : 1;
         else if (!strcmp(row, "out"))
             split = !strcmp(value, "split");
+        else if (!strcmp(row, "links"))
+            links_read(value);
     }
     if (f)
         fclose(f);
@@ -580,8 +753,10 @@ static void settings_read(void)
 /* The settings as the file has them. */
 static void settings_text(char *to, size_t room)
 {
-    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", midi_name,
-             lanes_on, split ? "split" : "mix");
+    char kept[1200];
+    links_text(kept, sizeof kept);
+    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left",
+             midi_name, lanes_on, split ? "split" : "mix", kept);
 }
 
 /* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
@@ -887,7 +1062,7 @@ static struct {
     int kind;
     struct visitor *who;
     unsigned long visit;
-    char word[NAME], text[200], answer[900], says[160];
+    char word[NAME], text[1600], answer[900], says[160];
 #ifdef HR_ALSA
     snd_rawmidi_t *opened, *opened_out;
 #endif
@@ -1074,6 +1249,30 @@ static void service_line(struct visitor *v, char *text)
                 keep_wanted = 1;
             }
             snprintf(answer, sizeof answer, "HRPI lines %d out=%s line=%d%s%s\n", lanes_on, split ? "split" : "mix", v->at + 1, lanes_says[0] ? " why=" : "", lanes_says);
+        }
+    } else if (!strcmp(word, "links") && !strtok(0, " ")) {
+        char kept[800];
+        links_text(kept, sizeof kept);
+        snprintf(answer, sizeof answer, "HRPI links %s\n", kept);
+    } else if (!strcmp(word, "link")) {
+        char *a = strtok(0, " "), *b = strtok(0, " "), *c = strtok(0, " "), kept[800];
+        int preset, scene, voice;
+        if (strtok(0, " ") || number_of(a, 0, PRESETS - 1, &preset) || number_of(b, -1, SCENES - 1, &scene) || number_of(c, -1, PRESETS - 1, &voice))
+            snprintf(answer, sizeof answer, "HRPI ERR link PRESET SCENE|-1 VOICE|-1\n");
+        else if (link_set(preset, scene, voice))
+            snprintf(answer, sizeof answer, "HRPI ERR no more than %d links\n", LINKS_MOST);
+        else {
+            keep_wanted = 1;
+            links_text(kept, sizeof kept);
+            snprintf(answer, sizeof answer, "HRPI links %s\n", kept);
+        }
+    } else if (!strcmp(word, "voices") && !strtok(0, " ")) {
+        char list[860];
+        if (lanes_on < 2)
+            snprintf(answer, sizeof answer, "HRPI ERR one line: line 2 has no presets\n");
+        else {
+            voices_text(list, sizeof list);
+            snprintf(answer, sizeof answer, "HRPI voices %s\n", list);
         }
     } else if (!strcmp(word, "about"))
         snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
@@ -1485,6 +1684,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
+    links_clear();
     settings_read();                                    /* what was kept, then what this run is told */
     if (card) {
         strcpy(card_name, card);
@@ -1552,6 +1752,7 @@ int main(int argc, char **argv)
             }
             doing = "";
         }
+        voice_turn();
         errands();
     }
     if (lanes_fault())

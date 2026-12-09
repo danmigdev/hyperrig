@@ -123,7 +123,7 @@
       });
     }
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
-    const ASKS = [/^HRPI (?:about|cards|midis|midi|pair)$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+    const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
       /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/];
     async function ask(k, line) {
       const { ws, rest } = await visit(placeOf(k.place), k.key, "HRPS");
@@ -641,6 +641,7 @@
   const piName = place => "Raspberry Pi " + place.replace(/:5157$/, " (line 2)");
   function named(on) {
     if (!on || !is.place) return;
+    void voiceRead();
     const b = document.getElementById("connBtn"), lbl = document.getElementById("connLbl"), stat = document.getElementById("stat");
     if (!b || !lbl) return;
     const fw = (typeof S !== "undefined" && S.fwName) || "HyperRig", ico = b.querySelector(".cico");
@@ -668,8 +669,72 @@
     if (is.place && look.pedal) add("Use the TANK-MINI on USB", () => switchTo(""));
     add(look.at ? "Look for other devices again" : "Look for other devices", lookAgain);
   }
+  /* A guitar preset, or one of its scenes, can call up a preset of line 2 (the service follows line 1 and loads it: hr_service.c,
+   * links). The choice is in the preset's menu and in the scene's, while the Pi runs two lines and this editor edits line 1. */
+  const voice = { two: false, list: [], links: new Map() };
+  const slotName = n => Math.floor(n / 3) + 1 + "ABC"[n % 3];
+  function linksParse(answer) {
+    const m = /^HRPI links (.*)$/.exec(answer), map = new Map();
+    if (m && m[1] !== "-") for (const one of m[1].split(",")) { const x = /^(\d+)\.(-?\d+)>(\d+)$/.exec(one); if (x) map.set(x[1] + "." + x[2], +x[3]); }
+    return m ? map : null;
+  }
+  async function voiceRead() {
+    if (web || !is.place) { voice.two = false; return; }
+    try {
+      const lines = linesParse(await service("HRPI lines"));
+      voice.two = !!(lines && lines.count === 2 && lines.line === 1);
+      if (!voice.two) return;
+      const list = /^HRPI voices (.*)$/.exec(await service("HRPI voices"));
+      voice.list = list && list[1] !== "-" ? list[1].split(";").map(x => { const at = x.indexOf(":"); return [+x.slice(0, at), x.slice(at + 1)]; }).filter(x => x[0] >= 0) : [];
+      voice.links = linksParse(await service("HRPI links")) || new Map();
+    } catch (e) { voice.two = false; }
+  }
+  const voiceOf = (preset, scene) => (voice.links.has(preset + "." + scene) ? voice.links.get(preset + "." + scene) : -1);
+  const voiceLabel = v => { const p = voice.list.find(x => x[0] === v); return v < 0 ? "none" : slotName(v) + (p ? " " + p[1] : ""); };
+  async function voiceChoose(preset, scene, x, y, title) {
+    await voiceRead();
+    if (!voice.two || typeof newMenu !== "function") return;
+    const m = newMenu(), now = voiceOf(preset, scene);
+    mHead(m, title, "", true);
+    const pick = async v => {
+      try {
+        const map = linksParse(await service("HRPI link " + preset + " " + scene + " " + v));
+        if (!map) throw new Error("The Raspberry Pi did not take it.");
+        voice.links = map;
+        if (typeof toast === "function") toast(v < 0 ? title + ": none." : title + ": " + voiceLabel(v) + ", loaded on line 2 when it is engaged.", "ok");
+      } catch (e) { if (typeof toast === "function") toast(e.message, "err"); }
+    };
+    mItem(m, (now < 0 ? "✓ " : "") + "None", () => pick(-1));
+    for (const [n, name] of voice.list) mItem(m, (now === n ? "✓ " : "") + slotName(n) + " " + name, () => pick(n));
+    if (!voice.list.length) mItem(m, "Line 2 has no presets yet", () => {}, { disabled: true });
+    showMenu(m, x, y);
+  }
+  /* The items, put into the menus as they are shown: a preset's (its header "9A NAME", with Rename and Delete) and a scene's. */
+  let sceneAsked = null;
+  function voiceItems(m) {
+    if (!voice.two || !m || m.classList.contains("connmenu") || typeof mItem !== "function") return;
+    const buttons = [...m.querySelectorAll("button")], del = buttons.find(b => b.textContent.trim() === "Delete");
+    if (!del || !buttons.some(b => b.textContent.trim() === "Rename…")) return;
+    if (sceneAsked) {
+      const { k, x, y } = sceneAsked, preset = typeof curPreset === "number" ? curPreset : -1;   // eslint-disable-line no-undef
+      sceneAsked = null;
+      if (preset < 0 || preset >= 30) return;
+      const name = typeof snapLabel === "function" ? snapLabel(k) : "Scene " + (k + 1);         // eslint-disable-line no-undef
+      m.insertBefore(mItem(m, "Vocal preset: " + voiceLabel(voiceOf(preset, k)) + "…", () => voiceChoose(preset, k, x, y, "Vocal preset for " + name + " of " + slotName(preset))), del);
+      return;
+    }
+    const head = m.querySelector(".mhd"), h = head && /^(\d+)([ABC]) (.+)$/.exec(head.textContent.trim());
+    if (!h) return;
+    const preset = (+h[1] - 1) * 3 + "ABC".indexOf(h[2]);
+    if (preset < 0 || preset >= 30) return;
+    m.insertBefore(mItem(m, "Vocal preset: " + voiceLabel(voiceOf(preset, -1)) + "…", () => {
+      const row = document.querySelector('#pList [data-preset="' + preset + '"]'), r = row ? row.getBoundingClientRect() : { left: 40, bottom: 120 };
+      voiceChoose(preset, -1, r.left, r.bottom + 4, "Vocal preset for " + h[1] + h[2] + " " + h[3]);
+    }), del);
+  }
+
   /* The tour's first step speaks of the pedal: with a Pi as the port, of the Pi. */
-  const TOUR_WORDS = [["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
+  const TOUR_WORDS =[["Connect your pedal", "Your Raspberry Pi"], ["Your pedal is connected here.", "Your Raspberry Pi is connected here."]];
   function tourWords() {
     const coach = is.place && document.querySelector(".coach");
     if (!coach) return;
@@ -684,6 +749,8 @@
     if (typeof setLock === "function") { const first = setLock; setLock = function () { first.apply(this, arguments); words(); }; }   // eslint-disable-line no-global-assign
     if (typeof connUi === "function") { const first = connUi; connUi = function (on) { first.apply(this, arguments); named(on); }; }   // eslint-disable-line no-global-assign
     if (typeof connMenu === "function") { const first = connMenu; connMenu = function () { first.apply(this, arguments); devices(); }; }   // eslint-disable-line no-global-assign
+    if (typeof snapMenu === "function") { const first = snapMenu; snapMenu = function (e, k) { sceneAsked = { k, x: e ? e.clientX : 40, y: e ? e.clientY : 120 }; try { return first.apply(this, arguments); } finally { sceneAsked = null; } }; }   // eslint-disable-line no-global-assign
+    if (typeof showMenu === "function") { const first = showMenu; showMenu = function (m) { voiceItems(m); return first.apply(this, arguments); }; }   // eslint-disable-line no-global-assign
     new MutationObserver(tourWords).observe(document.body, { childList: true, subtree: true });
     /* While the editor wants its device and has none (it was connected last time, and nothing is plugged in), a Pi that comes onto
      * the network is taken, as a pedal plugged in then is. Not after the person disconnected. */
