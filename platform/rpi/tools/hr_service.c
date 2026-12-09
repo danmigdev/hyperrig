@@ -134,6 +134,21 @@ static struct lane lanes[LANES];
 static int next_pedal = LANES;                          /* the pedal the next copy that is made takes */
 static int copies_apply(int k, int wanted);
 static char copies_says[200];                           /* why a copy that was asked for is not there */
+/* MIDI's settings and map as the editor wrote them, for a line whose chain is copies (below, "MIDI of a line whose chain is
+ * copies"): known when they were read or written; the preset they were last given to the copies for; where each copy's places
+ * begin in the whole chain, and how many it has. */
+enum { MIDI_BYTES = 30, MAP_ENTRIES = 24, MAP_BYTES = 8, MIDI_OFF = 255, MIDI_KNOBS = 4, M_BLOCKS = 9, M_KNOB = 10,
+       A_SWITCH_BLOCK = 8, A_HELD_BLOCK = 20, A_KNOB_OF = 21, BY_PLACE = 255, TYPES_MOST = 128, CHAIN_MOST = 32 };
+static struct line_midi {
+    int known, preset, place[COPIES_MOST], count[COPIES_MOST];
+    uint8_t set[MIDI_BYTES], map[MAP_ENTRIES][MAP_BYTES];
+    long long due;
+} lmidi[LANES];
+static void midi_remap(int k);
+static int hex_bytes(const char *text, uint8_t *to, size_t count);
+#ifdef HR_ALSA
+static unsigned midi_kept(const uint8_t *bytes, unsigned count, uint8_t *out);
+#endif
 static int lanes_on = 1, split;                         /* the lanes that run; their outputs added (0), or one to each side (1) */
 static char lanes_says[200];                            /* why line 2 is not there when it was asked for */
 
@@ -470,10 +485,14 @@ static snd_rawmidi_t *midi_in, *midi_out;
 static void midi_write(const uint8_t *bytes, unsigned count, void *to)
 {
     ssize_t n;
+    uint8_t kept[512];
     (void)to;
-    if (!midi_out)
+    if (!midi_out || count > sizeof kept)
         return;
-    n = snd_rawmidi_write(midi_out, bytes, count);
+    count = midi_kept(bytes, count, kept);              /* a copy behind the first: its blocks' states alone */
+    if (!count)
+        return;
+    n = snd_rawmidi_write(midi_out, kept, count);
     if (n > 0)
         midi_sent += (unsigned long)n;
     else if (n < 0 && n != -EAGAIN && n != -EINTR) {
@@ -614,7 +633,7 @@ static int seen_preset = -2, seen_scene = -2;
 static long long voice_due;
 
 struct heard {
-    char text[4096];
+    char text[16384];
     size_t n;
 };
 
@@ -871,6 +890,10 @@ static void settings_read(void)
             links_read(value);
         else if (!strcmp(row, "copies") || !strcmp(row, "copies2"))
             copies_kept[row[6] == '2'] = atoi(value) >= 1 && atoi(value) <= COPIES_MOST ? atoi(value) : 1;
+        else if (!strcmp(row, "cmidi") || !strcmp(row, "cmidi2"))
+            lmidi[row[5] == '2'].known = !hex_bytes(value, lmidi[row[5] == '2'].set, MIDI_BYTES);
+        else if ((!strcmp(row, "cmap") || !strcmp(row, "cmap2")) && strlen(value) >= 2 * MAP_ENTRIES * MAP_BYTES)
+            hex_bytes(value, &lmidi[row[4] == '2'].map[0][0], MAP_ENTRIES * MAP_BYTES);
     }
     if (f)
         fclose(f);
@@ -881,9 +904,20 @@ static void settings_text(char *to, size_t room)
 {
     char kept[1200];
     links_text(kept, sizeof kept);
+    int k;
+    size_t at;
     snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", SOUND_WORD[sound], card_name,
              input_channel ? "right" : "left", midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
              lanes[1].started ? lanes[1].copies : copies_kept[1]);
+    for (k = 0; k < LANES; ++k)                         /* MIDI's own forms of a line, as the editor wrote them */
+        if (lmidi[k].known && (at = strlen(to)) + 2 * (MIDI_BYTES + MAP_ENTRIES * MAP_BYTES) + 20 < room) {
+            snprintf(to + at, room - at, "cmidi%s=", k ? "2" : "");
+            hr_key_hex(lmidi[k].set, MIDI_BYTES, to + strlen(to));
+            at = strlen(to);
+            snprintf(to + at, room - at, "\ncmap%s=", k ? "2" : "");
+            hr_key_hex(&lmidi[k].map[0][0], MAP_ENTRIES * MAP_BYTES, to + strlen(to));
+            strcat(to, "\n");
+        }
 }
 
 /* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
@@ -1220,6 +1254,200 @@ static int copies_apply(int k, int wanted)
     return copies_says[0] ? -1 : 0;
 }
 
+/* --- MIDI of a line whose chain is copies ---
+ * MIDI's settings (MIDI =, 30 bytes: the channels, the controllers of the scene, bypass, tuner, tap, amp, volume, the first of the
+ * blocks' sixteen, and four knobs with the place of their block) and its map (MAP, 24 entries of 8 bytes) name blocks by their
+ * place in the chain, or by their type and which of that type they are. A copy knows only its own blocks. So the line's own
+ * forms are kept here as the editor writes them (HRPI cmidi, HRPI cmap; kept in the settings), and each copy is given its share
+ * for the preset that plays: the blocks' controllers begin at the copy's first place in the whole chain, a knob and a map's block
+ * go to the copy that has that block, to no other. Made again when a preset is loaded (looked at between lines), when the editor
+ * says that the chain changed (HRPI remap), and when the forms change. What a copy other than the first sends of MIDI is its
+ * blocks' states alone: the rest the first copy says.
+ *     HRPI cmidi [=HEX]        the settings: "HRPI cmidi HEX" (60 digits)
+ *     HRPI cmap [K =HEX]       the map: "HRPI cmap HEX" (24 entries of 16 digits)
+ *     HRPI remap               each copy's share made again: "HRPI remap ok" */
+static const long long MIDI_NS = 200000000;
+static char type_name[TYPES_MOST][24];                  /* the application's numbers of its effects (FXT), for the map's blocks */
+
+static int hex_bytes(const char *text, uint8_t *to, size_t count)
+{
+    return strlen(text) >= 2 * count && !hr_key_unhex(text, to, count) ? 0 : -1;
+}
+
+/* A line of copy C of lane K, its answer into H. */
+static void copy_ask(int k, int c, const char *line, struct heard *h)
+{
+    int was = hr_pedal_use(lanes[k].pedal[c]);
+    h->n = 0;
+    h->text[0] = 0;
+    hr_pedal_line(line, heard_into, h);
+    hr_pedal_use(was);
+}
+
+static int type_number(const char *name, size_t length)
+{
+    int t;
+    if (!type_name[1][0]) {                             /* asked once: FXT of the first line */
+        struct heard h;
+        const char *p;
+        lane_ask(0, "FXT", &h);
+        for (p = h.text; (p = strstr(p, "FXT ")) != 0; p += 4) {     /* "FXT N NAME cost=...": an effect; its rows have a space more */
+            int n;
+            char word[24];
+            if (p[4] != ' ' && sscanf(p + 4, "%d %23s", &n, word) == 2 && n > 0 && n < TYPES_MOST && word[0] >= 'a')
+                strcpy(type_name[n], word);
+        }
+    }
+    for (t = 1; t < TYPES_MOST; ++t)
+        if (strlen(type_name[t]) == length && !strncmp(type_name[t], name, length))
+            return t;
+    return 0;
+}
+
+/* The line's own forms, as the first copy has them: when the line had one copy, they are its. */
+static void midi_known(int k)
+{
+    struct line_midi *m = &lmidi[k];
+    struct heard h;
+    const char *p;
+    if (m->known)
+        return;
+    lane_ask(k, "MIDI", &h);
+    p = strstr(h.text, "MIDI ");
+    if (!p || strlen(p) < 9 || hex_bytes(p + 9, m->set, MIDI_BYTES))
+        return;
+    lane_ask(k, "MAP", &h);
+    memset(m->map, 0, sizeof m->map);
+    for (p = h.text; (p = strstr(p, "MAP ")) != 0; p += 4) {
+        int e;
+        char hex[2 * MAP_BYTES + 1];
+        if (sscanf(p + 4, "%d %16[0-9a-f]", &e, hex) == 2 && e >= 0 && e < MAP_ENTRIES)
+            hex_bytes(hex, m->map[e], MAP_BYTES);
+    }
+    m->known = 1;
+}
+
+/* Each copy's share, for the chain as the copies hold it now. */
+static void midi_remap(int k)
+{
+    struct lane *l = &lanes[k];
+    struct line_midi *m = &lmidi[k];
+    static int types[COPIES_MOST][CHAIN_MOST];
+    struct heard h;
+    int c, e, offset = 0;
+    midi_known(k);
+    if (!m->known)
+        return;
+    for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks' types, in the order of its places */
+        const char *p;
+        m->count[c] = 0;
+        copy_ask(k, c, "FXS", &h);
+        for (p = h.text; (p = strstr(p, "FX ")) != 0 && m->count[c] < CHAIN_MOST; p += 3) {
+            const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0;
+            if (!name || (p[3] != 'P' && p[3] != 'Q'))
+                continue;
+            types[c][m->count[c]++] = type_number(name + 1, strcspn(name + 1, " "));
+        }
+    }
+    for (c = 0; c < l->copies; ++c) {
+        uint8_t set[MIDI_BYTES];
+        char line[16 + 2 * MIDI_BYTES];
+        int i;
+        m->place[c] = offset;
+        memcpy(set, m->set, sizeof set);
+        if (set[M_BLOCKS] != MIDI_OFF)
+            set[M_BLOCKS] = set[M_BLOCKS] + offset <= 127 ? (uint8_t)(set[M_BLOCKS] + offset) : MIDI_OFF;
+        for (i = 0; i < MIDI_KNOBS; ++i) {
+            uint8_t *knob = set + M_KNOB + 5 * i;
+            if (knob[0] == MIDI_OFF)
+                continue;
+            if (knob[1] >= offset && knob[1] < offset + m->count[c])
+                knob[1] = (uint8_t)(knob[1] - offset);
+            else
+                knob[0] = MIDI_OFF;
+        }
+        memcpy(line, "MIDI =", 6);
+        hr_key_hex(set, MIDI_BYTES, line + 6);
+        copy_ask(k, c, line, &h);
+        for (e = 0; e < MAP_ENTRIES; ++e) {
+            uint8_t x[MAP_BYTES], *a = x + 4;
+            char put[24 + 2 * MAP_BYTES];
+            memcpy(x, m->map[e], sizeof x);
+            if ((a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK) && a[2] == BY_PLACE) {
+                if (a[1] >= offset && a[1] < offset + m->count[c])
+                    a[1] = (uint8_t)(a[1] - offset);
+                else
+                    memset(a, 0, 4);
+            } else if (a[0] == A_SWITCH_BLOCK || a[0] == A_HELD_BLOCK || a[0] == A_KNOB_OF) {
+                int before = 0, here = 0, d, j, n = a[0] == A_KNOB_OF ? 0 : a[2];
+                for (d = 0; d < c; ++d)
+                    for (j = 0; j < m->count[d]; ++j)
+                        before += types[d][j] == a[1];
+                for (j = 0; j < m->count[c]; ++j)
+                    here += types[c][j] == a[1];
+                if (n >= before && n < before + here) {
+                    if (a[0] != A_KNOB_OF)
+                        a[2] = (uint8_t)(n - before);
+                } else
+                    memset(a, 0, 4);
+            }
+            snprintf(put, sizeof put, "MAP %d =", e);
+            hr_key_hex(x, MAP_BYTES, put + strlen(put));
+            copy_ask(k, c, put, &h);
+        }
+        offset += m->count[c];
+    }
+}
+
+/* Between lines: a line with copies whose preset changed has its MIDI made again. */
+static void midi_turn_copies(void)
+{
+    int k;
+    for (k = 0; k < lanes_on; ++k) {
+        struct line_midi *m = &lmidi[k];
+        struct heard h;
+        const char *p;
+        if (lanes[k].copies < 2 || now_ns() < m->due)
+            continue;
+        m->due = now_ns() + MIDI_NS;
+        lane_ask(k, "LVL", &h);
+        p = strstr(h.text, " p=");
+        if (p && atoi(p + 3) != m->preset) {
+            m->preset = atoi(p + 3);
+            doing = "MIDI for the copies";
+            midi_remap(k);
+            doing = "";
+        }
+    }
+}
+
+#ifdef HR_ALSA
+/* What a copy other than the first sends of MIDI: the controllers of its own blocks' places, nothing else. */
+static unsigned midi_kept(const uint8_t *bytes, unsigned count, uint8_t *out)
+{
+    int pedal = hr_pedal_in_use(), k, c;
+    unsigned i = 0, n = 0;
+    for (k = 0; k < LANES; ++k)
+        for (c = 1; c < lanes[k].copies; ++c)
+            if (lanes[k].pedal[c] == pedal) {
+                const struct line_midi *m = &lmidi[k];
+                const int first = m->set[M_BLOCKS] == MIDI_OFF ? -1 : m->set[M_BLOCKS] + m->place[c];
+                while (i < count) {
+                    const uint8_t s = bytes[i];
+                    const unsigned length = s < 0x80 ? 1 : (s & 0xF0) == 0xC0 || (s & 0xF0) == 0xD0 ? 2 : s >= 0xF0 ? 1 : 3;
+                    if ((s & 0xF0) == 0xB0 && i + 2 < count && first >= 0 && bytes[i + 1] >= first && bytes[i + 1] < first + m->count[c]) {
+                        memcpy(out + n, bytes + i, 3);
+                        n += 3;
+                    }
+                    i += length;
+                }
+                return n;
+            }
+    memcpy(out, bytes, count);
+    return count;
+}
+#endif
+
 /* The cards with an input and an output of sound (or, for MIDI, with a MIDI input) behind `to`: " DEVICE|NAME;DEVICE|NAME". */
 static void devices(char *to, size_t room, int midi)
 {
@@ -1282,7 +1510,7 @@ static struct {
     int kind;
     struct visitor *who;
     unsigned long visit;
-    char word[NAME], text[1600], answer[900], says[160];
+    char word[NAME], text[4096], answer[900], says[160];
 #ifdef HR_ALSA
     snd_rawmidi_t *opened, *opened_out;
 #endif
@@ -1506,6 +1734,35 @@ static void service_line(struct visitor *v, char *text)
             }
             snprintf(answer, sizeof answer, "HRPI copies %d most=%d ticks=%u amp=%u%s%s\n", lanes[v->at].copies, COPIES_MOST, HR_PEDAL_LINE_TICKS, HR_PEDAL_AMP_TICKS,
                      copies_says[0] ? " why=" : "", copies_says);
+        }
+    } else if (!strcmp(word, "cmidi") || !strcmp(word, "cmap") || !strcmp(word, "remap")) {
+        struct line_midi *m = &lmidi[v->at];
+        char *a = strtok(0, " "), *b = strtok(0, " ");
+        int bad = 0, e = -1;
+        midi_known(v->at);
+        if (!strcmp(word, "cmidi") && a)
+            bad = b || a[0] != '=' || strlen(a + 1) != 2 * MIDI_BYTES || hex_bytes(a + 1, m->set, MIDI_BYTES);
+        else if (!strcmp(word, "cmap") && a)
+            bad = !b || b[0] != '=' || strlen(b + 1) != 2 * MAP_BYTES || number_of(a, 0, MAP_ENTRIES - 1, &e) || hex_bytes(b + 1, m->map[e], MAP_BYTES);
+        else
+            bad = !!a;
+        if (bad || !m->known)
+            snprintf(answer, sizeof answer, "HRPI ERR %s\n", m->known ? "cmidi [=HEX], cmap [K =HEX], remap" : "MIDI's settings are not known");
+        else {
+            if (a || !strcmp(word, "remap")) {         /* the forms changed, or the chain: each copy's share again */
+                midi_remap(v->at);
+                if (a)
+                    keep_wanted = 1;
+            }
+            if (!strcmp(word, "cmidi")) {
+                strcpy(answer, "HRPI cmidi ");
+                hr_key_hex(m->set, MIDI_BYTES, answer + strlen(answer));
+            } else if (!strcmp(word, "cmap")) {
+                strcpy(answer, "HRPI cmap ");
+                hr_key_hex(&m->map[0][0], MAP_ENTRIES * MAP_BYTES, answer + strlen(answer));
+            } else
+                strcpy(answer, "HRPI remap ok");
+            strcat(answer, "\n");
         }
     } else if (!strcmp(word, "cbegin") || !strcmp(word, "cb") || !strcmp(word, "cend"))
         upload_line(v->at, word, answer, sizeof answer);
@@ -1983,6 +2240,9 @@ int main(int argc, char **argv)
     }
     if (copies_kept[0] > 1 && copies_apply(0, copies_kept[0]))   /* line 1's chain as long as it was kept */
         fprintf(stderr, "hr_service: %s\n", copies_says);
+    for (k = 0; k < LANES; ++k)                         /* MIDI's settings given to the copies of a line that has more than one */
+        if (lanes[k].copies > 1 && (k == 0 || lanes_on > 1))
+            midi_remap(k);
 #ifdef HR_ALSA
     {                                                   /* a place before other programs, and the memory held: asked for once, for any card that comes */
         struct sched_param real_time = { .sched_priority = 70 };
@@ -2042,6 +2302,7 @@ int main(int argc, char **argv)
             doing = "";
         }
         voice_turn();
+        midi_turn_copies();
         errands();
     }
     if (lanes_fault())

@@ -843,6 +843,11 @@ void f_biquad_chain_process(struct hr_cpu *c)
 }
 #endif
 
+int hr_pedal_in_use(void)
+{
+    return in_use;
+}
+
 void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
     int k;

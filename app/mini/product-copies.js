@@ -360,6 +360,7 @@
       }
     }
     await read();
+    if (CC.n > 1) await serviceLine("HRPI remap");      /* MIDI's blocks: each copy's share for the chain as it is now */
     return { err, made, madeAmp };
   }
 
@@ -432,6 +433,20 @@
       const lines = await ask(g.c, `${m[1]} ${g.b} ${g.g}${m[4] || ""}`, l => stop(l.replace(/^(FXMIX|FXXO) [PQ] \d+/, `$1 ${m[2]} ${m[3]}`)), timeout || 3000);
       return lines.map(l => l.replace(/^(FXMIX|FXXO) [PQ] \d+/, `$1 ${m[2]} ${m[3]}`));
     }
+    /* MIDI's settings and map: the service keeps them as they are written and gives each copy its share of the chain's blocks
+     * (hr_service.c, "MIDI of a line whose chain is copies"); read, they are the service's, with the first copy's own words */
+    if (line === "MIDI" || /^MIDI =[0-9a-f]{60}$/.test(line)) {
+      if (line !== "MIDI" && !/^HRPI cmidi /.test(await serviceLine("HRPI cmidi " + line.slice(5)))) return ["ERR MIDI the Raspberry Pi did not take it"];
+      const own = /^HRPI cmidi ([0-9a-f]{60})/.exec(await serviceLine("HRPI cmidi")), lines = await pageCmd("MIDI", until, timeout);
+      return own ? lines.map(l => l.replace(/^(MIDI [0-3] [01] )[0-9a-f]{60}/, `$1${own[1]}`)) : lines;
+    }
+    if (line === "MAP") {
+      const own = /^HRPI cmap ([0-9a-f]{384})/.exec(await serviceLine("HRPI cmap"));
+      if (!own) return pass(line);
+      return [...own[1].match(/.{16}/g).map((x, k) => (/^0{16}$/.test(x) ? "" : `MAP ${k} ${x}`)).filter(Boolean), "MAP end"];
+    }
+    m = /^MAP (\d+) =([0-9a-f]{16})$/.exec(line);
+    if (m) return /^HRPI cmap /.test(await serviceLine(`HRPI cmap ${m[1]} =${m[2]}`)) ? [`MAP ${m[1]} ${m[2]}`] : ["ERR MAP the Raspberry Pi did not take it"];
     if (AMP_LINES.test(line)) {
       if (CC.n === 1) return pass(line);
       return ask(ampAt(), line, l => stop(l), timeout || 8000);

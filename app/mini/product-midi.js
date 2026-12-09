@@ -82,8 +82,12 @@ async function hrMidiBack() {
   } else if (is.port === "refused") toast("The computer did not take it, or the editor did not come back in time. The pedal goes on without.", "err", { title: "MIDI is off again" });
 }
 
-const hrBlockName = k => { const it = [...S.chain.P, ...S.chain.Q][k]; return it ? lookOf(it.type).name : ""; };
-const hrMidiKnobName = (place, k) => { const it = [...S.chain.P, ...S.chain.Q][place], p = it && ((S.types[it.type] || {}).params || []).find(x => x.idx === k); return p ? plabel(p.name).lab : ""; };
+/* The places of the chain, as MIDI counts them: sixteen on a pedal; on a Raspberry Pi as many as its chain has (the AMP blocks
+ * that stand as blocks there are not places: product-copies.js). */
+const hrMidiPlaces = () => [...S.chain.P, ...S.chain.Q].filter(it => it.type !== "amp");
+const hrMidiPlaceCount = () => (typeof hrPiCopies === "function" && hrPiCopies() ? Math.max(16, hrMidiPlaces().length) : 16);
+const hrBlockName = k => { const it = hrMidiPlaces()[k]; return it ? lookOf(it.type).name : ""; };
+const hrMidiKnobName = (place, k) => { const it = hrMidiPlaces()[place], p = it && ((S.types[it.type] || {}).params || []).find(x => x.idx === k); return p ? plabel(p.name).lab : ""; };
 
 async function hrMidiMap() {
   const is = hrMidi.is;
@@ -110,7 +114,7 @@ async function hrMidiMap() {
       const table = mk("div", "hrmknobs");
       for (const x of ["Controller", "Block", "Knob", "From %", "To %"]) table.append(mk("b", "", x));
       is.knobs.forEach((k, i) => {
-        const at = `Knob ${i + 1}: `, e = { cc: number(k.cc, 119, at + "controller"), place: pick(16, k.place, at + "block", n => hrBlockName(n - 1) ? `${n} · ${hrBlockName(n - 1)}` : String(n)),
+        const at = `Knob ${i + 1}: `, e = { cc: number(k.cc, 119, at + "controller"), place: pick(hrMidiPlaceCount(), k.place, at + "block", n => hrBlockName(n - 1) ? `${n} · ${hrBlockName(n - 1)}` : String(n)),
           knob: null, from: number(String(k.from), 100, at + "from"), to: number(String(k.to), 100, at + "to") };
         const names = () => { const was = e.knob ? e.knob.value : String(k.knob); const next = pick(7, was, at + "knob", n => hrMidiKnobName(+e.place.value - 1, n - 1) || String(n)); if (e.knob) e.knob.replaceWith(next); e.knob = next; };
         names(); e.place.onchange = names;
