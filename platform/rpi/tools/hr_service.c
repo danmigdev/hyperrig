@@ -33,6 +33,8 @@
  *                      their effects in the application's ticks, A what an AMP that plays takes of it
  *     HRPI cbegin SLOT BYTES NAME, HRPI cb AT HEX, HRPI cend CRC   a capture put into the line's library without its amp (below,
  *                      "a capture put into a line's library")
+ *     HRPI look K, HRPI names, HRPI name K NAME|-   a line's chain at a glance, and the lines' names (below, "a line's chain at
+ *                      a glance")
  *     HRPI pair      a minute for letting another device in: "HRPI pair CODE SECONDS ADDRESSES", six digits and the Pi's
  *                      own addresses (a comma between two, "-" for none). A device that answers
  *                      the greeting with "HRPC CODE" in that minute is told "HRPC KEY", the key in 64 digits, and the minute
@@ -152,6 +154,20 @@ static unsigned midi_kept(const uint8_t *bytes, unsigned count, uint8_t *out);
 #endif
 static int lanes_on = 1, split;                         /* the lanes that run; their outputs added (0), or one to each side (1) */
 static char lanes_says[200];                            /* why line 2 is not there when it was asked for */
+enum { LINE_NAME = 17 };
+static char line_names[LANES][LINE_NAME];               /* the names the lines were given ("HRPI name"; name1=, name2=), "" none */
+
+/* A line's name: 1 to 16 letters, digits, spaces, '.', '_' and '-', not beginning or ending with a space. */
+static int line_name_ok(const char *name)
+{
+    size_t n = strlen(name), i;
+    if (n < 1 || n >= LINE_NAME || name[0] == ' ' || name[n - 1] == ' ')
+        return 0;
+    for (i = 0; i < n; ++i)
+        if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= 'A' && name[i] <= 'Z') || (name[i] >= '0' && name[i] <= '9') || strchr(" ._-", name[i])))
+            return 0;
+    return 1;
+}
 
 /* Two samples of 24 bits added, kept in 24 bits. */
 static int32_t added(int32_t a, int32_t b)
@@ -903,6 +919,8 @@ static void settings_read(void)
             lmidi[row[5] == '2'].known = !hex_bytes(value, lmidi[row[5] == '2'].set, MIDI_BYTES);
         else if ((!strcmp(row, "cmap") || !strcmp(row, "cmap2")) && strlen(value) >= 2 * MAP_ENTRIES * MAP_BYTES)
             hex_bytes(value, &lmidi[row[4] == '2'].map[0][0], MAP_ENTRIES * MAP_BYTES);
+        else if ((!strcmp(row, "name1") || !strcmp(row, "name2")) && line_name_ok(value))
+            strcpy(line_names[row[4] == '2'], value);
     }
     if (f)
         fclose(f);
@@ -918,6 +936,9 @@ static void settings_text(char *to, size_t room)
     snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", SOUND_WORD[sound], card_name,
              input_channel ? "right" : "left", midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
              lanes[1].started ? lanes[1].copies : copies_kept[1]);
+    for (k = 0; k < LANES; ++k)                         /* the lines' names */
+        if (line_names[k][0] && (at = strlen(to)) + LINE_NAME + 8 < room)
+            snprintf(to + at, room - at, "name%d=%s\n", k + 1, line_names[k]);
     for (k = 0; k < LANES; ++k)                         /* MIDI's own forms of a line, as the editor wrote them */
         if (lmidi[k].known && (at = strlen(to)) + 2 * (MIDI_BYTES + MAP_ENTRIES * MAP_BYTES) + 20 < room) {
             snprintf(to + at, room - at, "cmidi%s=", k ? "2" : "");
@@ -1342,87 +1363,144 @@ static void midi_known(int k)
  * no place itself; AMP blocks have none either (the page's AMP is the settings' amp, the others type 98 and their order). The
  * blocks' controllers go on one a place in each copy whose places follow one another; a copy that has a split played by nested
  * copies has none (its knobs and the map still reach its blocks). */
-enum { STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23 };
-static void midi_remap(int k)
+enum { STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23, ORDER_MOST = COPIES_MOST * (CHAIN_MOST + 1) };
+/* A line's chain as the page has it (app/mini/product-copies.js, merged): each copy's blocks as its FXS says them, the EQ blocks
+ * that stand for a branch played by nested copies, and the page's order: a series copy's first bank, its AMP block, its second
+ * bank; in the place of a block that stands for a branch, the branch's nested copies (each its first bank, its AMP block, its
+ * second bank), the block itself having none. In the order, j -1 is copy c's AMP block. */
+struct walk {
+    int count[COPIES_MOST], amps[COPIES_MOST], amp_on[COPIES_MOST], nested[COPIES_MOST], stand_j[COPIES_MOST], first, n;
+    char name[COPIES_MOST][CHAIN_MOST][24], bank[COPIES_MOST][CHAIN_MOST];
+    int id[COPIES_MOST][CHAIN_MOST], on[COPIES_MOST][CHAIN_MOST], lane[COPIES_MOST][CHAIN_MOST], group[COPIES_MOST][CHAIN_MOST];
+    int first_of[COPIES_MOST][CHAIN_MOST], count_of[COPIES_MOST][CHAIN_MOST];
+    struct { int c, j; } at[ORDER_MOST];
+};
+
+static void walk_put(struct walk *w, int c, int j)
+{
+    if (w->n < ORDER_MOST) {
+        w->at[w->n].c = c;
+        w->at[w->n++].j = j;
+    }
+}
+
+static void chain_walk(int k, struct walk *w)
 {
     struct lane *l = &lanes[k];
-    struct line_midi *m = &lmidi[k];
-    static int types[COPIES_MOST][CHAIN_MOST], first_of[COPIES_MOST][CHAIN_MOST], count_of[COPIES_MOST][CHAIN_MOST];
-    static int global[COPIES_MOST][CHAIN_MOST], at_c[COPIES_MOST * CHAIN_MOST], at_j[COPIES_MOST * CHAIN_MOST];
-    static char bank[COPIES_MOST][CHAIN_MOST];
     struct heard h;
-    int c, e, j, x, pass, amps[COPIES_MOST], nested[COPIES_MOST], amp_order[COPIES_MOST], n_amps = 0, places = 0, first = -1;
-    midi_known(k);
-    if (!m->known)
-        return;
+    int c, j, x, pass;
+    w->first = -1;
+    w->n = 0;
     for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks: their types, banks, and the ones that stand for branches */
         const char *p;
-        nested[c] = -1;
-        m->count[c] = 0;
+        w->nested[c] = w->stand_j[c] = -1;
+        w->count[c] = 0;
         copy_ask(k, c, "FXS", &h);
-        amps[c] = strstr(h.text, "FXS amp=1") != 0;
-        for (p = h.text; (p = strstr(p, "FX ")) != 0 && m->count[c] < CHAIN_MOST; p += 3) {
-            const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0, *rows = strstr(p, " p="), *end = strchr(p, '\n');
+        w->amps[c] = strstr(h.text, "FXS amp=1") != 0;
+        w->amp_on[c] = !strstr(h.text, "FXS amp=1 on=0");
+        for (p = h.text; (p = strstr(p, "FX ")) != 0 && w->count[c] < CHAIN_MOST; p += 3) {
+            const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0, *rows = strstr(p, " p="), *end = strchr(p, '\n'), *at;
+            size_t length;
             int r[4];
-            j = m->count[c];
+            j = w->count[c];
             if (!name || (p[3] != 'P' && p[3] != 'Q'))
                 continue;
-            types[c][j] = type_number(name + 1, strcspn(name + 1, " "));
-            bank[c][j] = p[3];
-            first_of[c][j] = count_of[c][j] = 0;
-            global[c][j] = -1;
-            if (rows && (!end || rows < end) && !strncmp(name + 1, "eq ", 3) && sscanf(rows + 3, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4
+            if (!end)
+                end = p + strlen(p);
+            length = strcspn(name + 1, " \r\n");
+            if (length >= sizeof w->name[c][j])
+                length = sizeof w->name[c][j] - 1;
+            memcpy(w->name[c][j], name + 1, length);
+            w->name[c][j][length] = 0;
+            w->bank[c][j] = p[3];
+            w->id[c][j] = atoi(id + 4);
+            w->on[c][j] = !((at = strstr(name, " on=")) && at < end && at[4] == '0');
+            w->lane[c][j] = (at = strstr(name, " l=")) && at < end ? atoi(at + 3) : 0;
+            w->group[c][j] = (at = strstr(name, " g=")) && at < end ? atoi(at + 3) : -1;
+            w->first_of[c][j] = w->count_of[c][j] = 0;
+            if (rows && rows < end && !strcmp(w->name[c][j], "eq") && sscanf(rows + 3, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4
                 && r[0] == STAND_LOW && r[3] == STAND_LOW && r[2] > STAND_HZ && r[2] <= STAND_HZ + STAND_MOST && r[1] + 16 >= 1
                 && c + r[1] + 16 + r[2] - STAND_HZ <= l->copies) {
-                first_of[c][j] = c + r[1] + 16;
-                count_of[c][j] = r[2] - STAND_HZ;
+                w->first_of[c][j] = c + r[1] + 16;
+                w->count_of[c][j] = r[2] - STAND_HZ;
             }
-            m->count[c]++;
+            w->count[c]++;
         }
     }
     for (c = 0; c < l->copies; ++c)
-        for (j = 0; j < m->count[c]; ++j)
-            for (x = first_of[c][j]; x < first_of[c][j] + count_of[c][j]; ++x)
-                nested[x] = c;
-    for (c = 0; c < l->copies && first < 0; ++c)        /* the page's AMP block: the first of the series' */
-        if (amps[c] && nested[c] < 0)
-            first = c;
+        for (j = 0; j < w->count[c]; ++j)
+            for (x = w->first_of[c][j]; x < w->first_of[c][j] + w->count_of[c][j]; ++x) {
+                w->nested[x] = c;
+                w->stand_j[x] = j;
+            }
+    for (c = 0; c < l->copies && w->first < 0; ++c)     /* the page's AMP block: the first of the series' */
+        if (w->amps[c] && w->nested[c] < 0)
+            w->first = c;
     for (c = 0; c < l->copies; ++c) {                   /* the page's order: a copy's first bank, its AMP, its second bank */
-        if (nested[c] >= 0)
+        if (w->nested[c] >= 0)
             continue;
         for (pass = 0; pass < 3; ++pass) {
             if (pass == 1) {
-                if (amps[c] && c != first)
-                    amp_order[n_amps++] = c;
+                if (w->amps[c])
+                    walk_put(w, c, -1);
                 continue;
             }
-            for (j = 0; j < m->count[c]; ++j) {
-                if (bank[c][j] != (pass ? 'Q' : 'P'))
+            for (j = 0; j < w->count[c]; ++j) {
+                if (w->bank[c][j] != (pass ? 'Q' : 'P'))
                     continue;
-                if (!count_of[c][j]) {
-                    global[c][j] = places;
-                    at_c[places] = c;
-                    at_j[places++] = j;
+                if (!w->count_of[c][j]) {
+                    walk_put(w, c, j);
                     continue;
                 }
-                for (x = first_of[c][j]; x < first_of[c][j] + count_of[c][j]; ++x) {     /* the branch, in its place */
+                for (x = w->first_of[c][j]; x < w->first_of[c][j] + w->count_of[c][j]; ++x) {     /* the branch, in its place */
                     int pass2, i;
                     for (pass2 = 0; pass2 < 3; ++pass2) {
                         if (pass2 == 1) {
-                            if (amps[x])
-                                amp_order[n_amps++] = x;
+                            if (w->amps[x])
+                                walk_put(w, x, -1);
                             continue;
                         }
-                        for (i = 0; i < m->count[x]; ++i)
-                            if (bank[x][i] == (pass2 ? 'Q' : 'P') && !count_of[x][i]) {
-                                global[x][i] = places;
-                                at_c[places] = x;
-                                at_j[places++] = i;
-                            }
+                        for (i = 0; i < w->count[x]; ++i)
+                            if (w->bank[x][i] == (pass2 ? 'Q' : 'P') && !w->count_of[x][i])
+                                walk_put(w, x, i);
                     }
                 }
             }
         }
+    }
+}
+
+static void midi_remap(int k)
+{
+    struct lane *l = &lanes[k];
+    struct line_midi *m = &lmidi[k];
+    static struct walk w;
+    static int types[COPIES_MOST][CHAIN_MOST], global[COPIES_MOST][CHAIN_MOST], at_c[ORDER_MOST], at_j[ORDER_MOST];
+    struct heard h;
+    int c, e, j, o, amp_order[COPIES_MOST], n_amps = 0, places = 0, first;
+    midi_known(k);
+    if (!m->known)
+        return;
+    chain_walk(k, &w);
+    first = w.first;
+    for (c = 0; c < l->copies; ++c) {
+        m->count[c] = w.count[c];
+        for (j = 0; j < w.count[c]; ++j) {
+            types[c][j] = type_number(w.name[c][j], strlen(w.name[c][j]));
+            global[c][j] = -1;
+        }
+    }
+    for (o = 0; o < w.n; ++o) {                         /* the places: the blocks in the page's order; the AMP blocks behind the page's */
+        c = w.at[o].c;
+        j = w.at[o].j;
+        if (j < 0) {
+            if (c != first && n_amps < COPIES_MOST)
+                amp_order[n_amps++] = c;
+            continue;
+        }
+        global[c][j] = places;
+        at_c[places] = c;
+        at_j[places++] = j;
     }
     for (c = 0; c < l->copies; ++c) {
         uint8_t set[MIDI_BYTES];
@@ -1690,6 +1768,129 @@ static void errands(void)
         keep_wanted = 0;
 }
 
+/* --- a line's chain at a glance, for the editor of the other line (app/mini/product-lines.js) ---
+ *     HRPI look K      line K's chain in the page's order (struct walk), its preset and that preset's name:
+ *                      "HRPI look K on=1 p=PRESET b=ITEMS pn='NAME'", or "HRPI look K on=0" for a line that does not run. An item
+ *                      is a block, TYPE@ID (TYPE- when it is off; ID the page's: 100 more for each copy behind the first, the
+ *                      page's AMP block "amp", another AMP block 99 behind its copy's hundred), or a split, (BRANCH|BRANCH...), a
+ *                      branch its blocks joined by "+"; the items joined by ",", and ",~" behind them when not all fit.
+ *     HRPI names       the lines' names: "HRPI names 'NAME1' 'NAME2'" ('' for none)
+ *     HRPI name K NAME|-   line K's name, or none: kept in the settings (name1=, name2=); answered as "HRPI names".
+ * Read with the copies' own lines, as MIDI's walk is: the line's console stays with its editor. */
+enum { LOOK_ROOM = 720 };
+
+/* The split an entry of the order is in, as a number (the copy, bank and split of its own block, or of the block that stands for
+ * its branch), and its branch; -1 for none. */
+static int look_split(const struct walk *w, int c, int j, int *lane)
+{
+    int sc = c, sj = j;
+    if (w->nested[c] >= 0) {
+        sc = w->nested[c];
+        sj = w->stand_j[c];
+    } else if (j < 0)
+        return -1;
+    if (w->group[sc][sj] < 0)
+        return -1;
+    *lane = w->lane[sc][sj];
+    return (sc * 2 + (w->bank[sc][sj] == 'Q')) * 1000 + w->group[sc][sj];
+}
+
+static void look_put(char *to, size_t room, size_t *at, const char *text)
+{
+    size_t n = strlen(text);
+    if (*at + n >= room)
+        n = *at + 1 < room ? room - 1 - *at : 0;
+    memcpy(to + *at, text, n);
+    *at += n;
+    to[*at] = 0;
+}
+
+static void look_block(const struct walk *w, int c, int j, char *to, size_t room, size_t *at)
+{
+    char one[48];
+    if (j < 0 && c == w->first)
+        snprintf(one, sizeof one, "amp%s@amp", w->amp_on[c] ? "" : "-");
+    else if (j < 0)
+        snprintf(one, sizeof one, "amp%s@%d", w->amp_on[c] ? "" : "-", 100 * c + 99);
+    else
+        snprintf(one, sizeof one, "%s%s@%d", w->name[c][j], w->on[c][j] ? "" : "-", 100 * c + w->id[c][j]);
+    look_put(to, room, at, one);
+}
+
+static void look_text(int k, char *to, size_t room)
+{
+    static struct walk w;
+    struct heard h;
+    char items[4096], name[32] = "";
+    const char *p;
+    size_t at = 0, fits = 0;
+    int o = 0, i, preset = -1, more = 0;
+    if (k >= lanes_on || !lanes[k].started) {
+        snprintf(to, room, "HRPI look %d on=0\n", k + 1);
+        return;
+    }
+    chain_walk(k, &w);
+    items[0] = 0;
+    while (o < w.n) {
+        int lane, key = look_split(&w, w.at[o].c, w.at[o].j, &lane), end = o + 1;
+        if (o)
+            look_put(items, sizeof items, &at, ",");
+        if (key < 0)
+            look_block(&w, w.at[o].c, w.at[o].j, items, sizeof items, &at);
+        else {                                          /* a split: its branches in their order, each its blocks */
+            int low = lane, high = lane, b, l2, branches = 0;
+            while (end < w.n && look_split(&w, w.at[end].c, w.at[end].j, &l2) == key)
+                ++end;
+            for (i = o; i < end; ++i) {
+                look_split(&w, w.at[i].c, w.at[i].j, &l2);
+                low = l2 < low ? l2 : low;
+                high = l2 > high ? l2 : high;
+            }
+            look_put(items, sizeof items, &at, "(");
+            for (b = low; b <= high; ++b) {
+                int any = 0;
+                for (i = o; i < end; ++i)
+                    if (look_split(&w, w.at[i].c, w.at[i].j, &l2) >= 0 && l2 == b) {
+                        look_put(items, sizeof items, &at, any ? "+" : branches ? "|" : "");
+                        look_block(&w, w.at[i].c, w.at[i].j, items, sizeof items, &at);
+                        any = 1;
+                    }
+                branches += any;
+            }
+            look_put(items, sizeof items, &at, ")");
+        }
+        if (at > LOOK_ROOM) {
+            more = 1;
+            break;
+        }
+        fits = at;
+        o = end;
+    }
+    if (more) {
+        items[fits] = 0;
+        at = fits;
+        look_put(items, sizeof items, &at, fits ? ",~" : "~");
+    }
+    copy_ask(k, 0, "PLIST", &h);                        /* the preset that plays, and its name */
+    if ((p = strstr(h.text, "current=")) != 0 || (p = strstr(h.text, "actual=")) != 0)
+        preset = atoi(strchr(p, '=') + 1);
+    for (p = h.text; preset >= 0 && (p = strstr(p, "PRE ")) != 0; p += 4) {
+        int slot;
+        const char *first = strchr(p, '\''), *end = strchr(p, '\n'), *last;
+        if (sscanf(p, "PRE %d ", &slot) != 1 || slot != preset || !first || (end && first > end))
+            continue;
+        if (!end)
+            end = p + strlen(p);
+        for (last = end; last > first && *last != '\''; --last)
+            ;
+        for (i = 0; first + 1 + i < last && i < (int)sizeof name - 1; ++i)     /* what the answer can carry */
+            name[i] = first[1 + i] >= 0x20 && first[1 + i] < 0x7f ? first[1 + i] : '?';
+        name[i] = 0;
+        break;
+    }
+    snprintf(to, room, "HRPI look %d on=1 p=%d b=%s pn='%s'\n", k + 1, preset, items, name);
+}
+
 /* A line of the service's own: "HRPI " and what is asked. One line answers: at once, or when its errand is done. */
 static void service_line(struct visitor *v, char *text)
 {
@@ -1812,6 +2013,30 @@ static void service_line(struct visitor *v, char *text)
             voices_text(list, sizeof list);
             snprintf(answer, sizeof answer, "HRPI voices %s\n", list);
         }
+    } else if (!strcmp(word, "look")) {
+        char *a = strtok(0, " ");
+        int line;
+        if (strtok(0, " ") || number_of(a, 1, LANES, &line))
+            snprintf(answer, sizeof answer, "HRPI ERR look 1|2\n");
+        else
+            look_text(line - 1, answer, sizeof answer);
+    } else if (!strcmp(word, "names") || !strcmp(word, "name")) {
+        int line = 0, bad = 0;
+        if (word[4] == 's')
+            bad = strtok(0, " ") != 0;
+        else {
+            char *a = strtok(0, " "), *name = strtok(0, "");
+            if (number_of(a, 1, LANES, &line) || !name || (strcmp(name, "-") && !line_name_ok(name)))
+                bad = 1;
+            else if (strcmp(line_names[line - 1], strcmp(name, "-") ? name : "")) {
+                strcpy(line_names[line - 1], strcmp(name, "-") ? name : "");
+                keep_wanted = 1;
+            }
+        }
+        if (bad)
+            snprintf(answer, sizeof answer, "HRPI ERR names, name 1|2 NAME|-: a name of 1 to %d letters, digits, spaces and . _ -\n", LINE_NAME - 1);
+        else
+            snprintf(answer, sizeof answer, "HRPI names '%s' '%s'\n", line_names[0], line_names[1]);
     } else if (!strcmp(word, "copies")) {
         char *a = strtok(0, " ");
         int want = lanes[v->at].copies;
