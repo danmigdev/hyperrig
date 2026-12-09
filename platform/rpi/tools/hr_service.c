@@ -107,7 +107,7 @@
 enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48, TURN_NS = 10000000 };
 
 /* The lines: a pedal each. Lane k is line k + 1. */
-enum { LANES = HR_PEDAL_PEDALS };
+enum { LANES = 2 };
 struct visitor;
 struct lane {
     int started;                                        /* its pedal was switched on: it stays in memory when the lane is not run */

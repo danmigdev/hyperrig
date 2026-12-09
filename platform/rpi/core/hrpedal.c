@@ -143,10 +143,45 @@ enum { FLASH = 0x100000u, FLASH_SAYS = 0xEB6014u };
 static uint8_t *flash;
 static int flash_file = -1;
 
+/* The library's stretches of the flash: the capture slots 8 to 14, then the capture slots 0 to 7 and the eight IR slots (between
+ * them two sectors of the presets). The copies of one line share one library, the first copy's (hr_pedal_library): for them
+ * these stretches are that copy's flash and its file. library_of is the pedal whose library this one has, -1 for its own. */
+enum { LIBRARY_A = 0xCF000u, LIBRARY_A_END = 0xDD000u, LIBRARY_B = 0xDF000u, LIBRARY_B_END = 0xFF000u };
+static int library_of = -1;
+static struct { uint8_t *flash; int file; } owners[HR_PEDAL_PEDALS];
+static int in_use;
+
+static int library_at(uint32_t at)
+{
+    return (at >= LIBRARY_A && at < LIBRARY_A_END) || (at >= LIBRARY_B && at < LIBRARY_B_END);
+}
+
+static int shared(uint32_t at)
+{
+    return library_of >= 0 && library_of != in_use && owners[library_of].flash && library_at(at);
+}
+
+/* The byte of the flash at AT (below FLASH), the library's from its owner. */
+static uint8_t *chip(uint32_t at)
+{
+    return (shared(at) ? owners[library_of].flash : flash) + at;
+}
+
 static void flash_kept(uint32_t from, uint32_t count)
 {
-    if (flash_file >= 0 && pwrite(flash_file, flash + from, count, (off_t)from) != (ssize_t)count)
-        hr_fault(0, "the flash's file cannot be written");
+    static const uint32_t edges[] = { LIBRARY_A, LIBRARY_A_END, LIBRARY_B, LIBRARY_B_END, FLASH };
+    while (count) {                                     /* in stretches that are all the library's or all not */
+        uint32_t piece = count, k;
+        int file;
+        for (k = 0; k < sizeof edges / sizeof *edges; ++k)
+            if (edges[k] > from && edges[k] - from < piece)
+                piece = edges[k] - from;
+        file = shared(from) ? owners[library_of].file : flash_file;
+        if (file >= 0 && pwrite(file, chip(from), piece, (off_t)from) != (ssize_t)piece)
+            hr_fault(0, "the flash's file cannot be written");
+        from += piece;
+        count -= piece;
+    }
 }
 
 static int flash_does(struct hr_cpu *c, uint32_t address)
@@ -159,12 +194,12 @@ static int flash_does(struct hr_cpu *c, uint32_t address)
         c->r[0] = 0;
     } else if (address == HR_PEDAL_FLASH_READ) {        /* r0: where to, r1: the place in the chip, r2: how many */
         for (k = 0; k < c->r[2]; ++k)
-            ST8(c->r[0] + k, c->r[1] + k < FLASH ? flash[c->r[1] + k] : 0xFFu);
+            ST8(c->r[0] + k, c->r[1] + k < FLASH ? *chip(c->r[1] + k) : 0xFFu);
         c->r[0] = c->r[2];
     } else if (address == HR_PEDAL_FLASH_PROGRAM) {     /* r0: the bytes, r1: the place, r2: how many */
         uint32_t place = c->r[1], count = place < FLASH ? (c->r[2] < FLASH - place ? c->r[2] : FLASH - place) : 0u;
         for (k = 0; k < count; ++k)
-            flash[place + k] &= (uint8_t)LD8U(c->r[0] + k);
+            *chip(place + k) &= (uint8_t)LD8U(c->r[0] + k);
         if (count)
             flash_kept(place, count);
         c->r[0] = 0;
@@ -176,7 +211,8 @@ static int flash_does(struct hr_cpu *c, uint32_t address)
         c->r[0] = control && (kind < 200u || kind > 204u) ? 0u : 0xFFFFFFFFu;
         if (size && from != (LD32(HR_PEDAL_FLASH_STATE + 24u) & ~(size - 1u))) {
             if (from < FLASH) {
-                memset(flash + from, 0xFF, size);
+                for (k = 0; k < size; ++k)
+                    *chip(from + k) = 0xFFu;
                 flash_kept(from, size);
             }
             c->r[0] = 0;
@@ -665,9 +701,10 @@ void f_hyperrig_ble_midi_send(struct hr_cpu *c)
 }
 #endif
 
-/* --- two pedals in one program ---
+/* --- pedals in one program ---
  *
- * A program may run two pedals, each with its own memory, flash and chain: a line each. The translated code keeps all of a
+ * A program may run several pedals, each with its own memory, flash and chain: a line each, or the copies of a line that are
+ * one chain (below, "copies in series"). The translated code keeps all of a
  * pedal's state in the pedal's memory, which is one pointer (hr_memory); this file keeps the rest in the variables below.
  * Each pedal has a copy of them, and the one in use has them in place: hr_pedal_use puts them away and takes the other's.
  * A pedal's contexts are put away with the rest, and are always taken up again at the addresses they were saved at. What
@@ -675,11 +712,12 @@ void f_hyperrig_ble_midi_send(struct hr_cpu *c)
  * counts of where lines gave way. */
 #define PEDAL_STATE(x) x(hr_memory) x(cpu) x(task_cpu) x(side) x(let_by) x(waits) x(idles) x(running) x(line_done) x(fault) \
     x(type_at) x(said) x(said_to) x(out) x(flash) x(flash_file) x(in_line) x(free_room) x(taken) x(frees) x(takens) \
-    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh) x(tune) x(main_cpu) x(main_on) x(main_resting) x(main_until) x(tick_frames)
+    x(budget_set) x(frames_gone) x(line_work) x(midi_fresh) x(tune) x(main_cpu) x(main_on) x(main_resting) x(main_until) x(tick_frames) \
+    x(library_of)
 #define KEPT(name) __typeof__(name) name;
 static struct { PEDAL_STATE(KEPT) } kept[HR_PEDAL_PEDALS];
 #undef KEPT
-static int in_use, kept_ready;
+static int kept_ready;                                 /* in_use: with the flash, above */
 
 int hr_pedal_use(int pedal)
 {
@@ -707,24 +745,32 @@ int hr_pedal_use(int pedal)
  *
  * One chain longer than a pedal's is made of copies of the application one behind the other (tools/lift_base_pedal.py, CHAIN):
  * each copy is fed by the one before it as the application holds the sound inside, at its scale and with its headroom (no 24-bit
- * step), and gives what it holds behind its second bank and the global EQ. A copy fed mono has it where its first bank begins
- * (before that bank and its AMP); a copy fed in stereo has the left side there (its first bank is empty and its AMP off: the
- * left goes through to the second bank as it is) and the right side as the second bank's right, put where its first block
- * begins, once the stage has said that no right side is there yet. What a copy's own input stages make of its card's input is
- * then not heard: they are as neutral as the service sets them, the first copy's are the chain's. */
+ * step), and gives what it holds behind its second bank (hr_pedal_held). A copy fed so has the sound where its first bank
+ * begins, in place of what its input stages made of its card's input: the first copy's input stages are the chain's. Fed in
+ * stereo (HR_PEDAL_FED_STEREO, or HR_PEDAL_FED_LINE while its first bank did nothing in the block before and its AMP is off)
+ * it has the left side there, which goes through to its second bank as it is, and the right side as the second bank's right,
+ * put where that bank's first block begins, once the stage has said that no right side is there yet; fed mono (or by
+ * HR_PEDAL_FED_LINE otherwise) the mean of the two sides, as a pedal's mono path takes one sound. A copy that is not the last
+ * of its chain (hr_pedal_inner) leaves the global EQ to the last: what it holds is taken in front of it; its output stages are
+ * not heard either. */
 static struct chain {
-    int how, right_due, held;
+    int how, inner, right_due, held, stage, first_ran, first_ran_now;
     int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES], held_left[HR_PEDAL_FRAMES], held_right[HR_PEDAL_FRAMES];
 } chains[HR_PEDAL_PEDALS];
 
 void hr_pedal_feed(int how, const int32_t *left, const int32_t *right)
 {
     struct chain *k = &chains[in_use];
-    k->how = how == HR_PEDAL_FED_MONO || how == HR_PEDAL_FED_STEREO ? how : HR_PEDAL_FED_NONE;
-    if (k->how != HR_PEDAL_FED_NONE)
+    k->how = how == HR_PEDAL_FED_MONO || how == HR_PEDAL_FED_STEREO || how == HR_PEDAL_FED_LINE ? how : HR_PEDAL_FED_NONE;
+    if (k->how != HR_PEDAL_FED_NONE) {
         memcpy(k->left, left, sizeof k->left);
-    if (k->how == HR_PEDAL_FED_STEREO)
-        memcpy(k->right, right, sizeof k->right);
+        memcpy(k->right, k->how == HR_PEDAL_FED_MONO ? left : right, sizeof k->right);
+    }
+}
+
+void hr_pedal_inner(int inner)
+{
+    chains[in_use].inner = !!inner;
 }
 
 int hr_pedal_held(int32_t *left, int32_t *right)
@@ -738,16 +784,34 @@ int hr_pedal_held(int32_t *left, int32_t *right)
 }
 
 #ifdef HR_PEDAL_CHAIN_RIGHT
+/* Whether the copy in use is fed in stereo in this block. */
+static int fed_stereo(const struct chain *k)
+{
+    int amp = 0;
+    if (k->how != HR_PEDAL_FED_LINE)
+        return k->how == HR_PEDAL_FED_STEREO;
+#ifdef HR_PEDAL_SETTINGS
+    amp = LD8U(HR_PEDAL_SETTINGS + 2u) && LD8U(HR_PEDAL_SETTINGS + 3u);
+#endif
+    return !amp && !k->first_ran;
+}
+
 void f_dsp_stage_stage(struct hr_cpu *c)
 {
     struct chain *k = &chains[in_use];
     const uint32_t stage = c->r[0], samples = c->r[1], count = c->r[2];
+    const int stereo = fed_stereo(k);
     uint32_t i;
     if (stage == 0 && k->how != HR_PEDAL_FED_NONE && count == HR_PEDAL_FRAMES)
         for (i = 0; i < HR_PEDAL_FRAMES; ++i)
-            ST32(samples + 4u * i, (uint32_t)k->left[i]);
-    k->right_due = stage == 1 && k->how == HR_PEDAL_FED_STEREO;
+            ST32(samples + 4u * i, (uint32_t)(stereo ? k->left[i] : (int32_t)(((int64_t)k->left[i] + k->right[i]) >> 1)));
+    k->right_due = stage == 1 && k->how != HR_PEDAL_FED_NONE && stereo;
+    k->stage = (int)stage;
+    k->first_ran_now = 0;
     f_dsp_stage_stage_translated(c);
+    if (stage == 0)
+        k->first_ran = k->first_ran_now;
+    k->stage = -1;
     k->right_due = 0;
 }
 
@@ -755,6 +819,8 @@ void f_effect_processing_individual(struct hr_cpu *c)
 {
     struct chain *k = &chains[in_use];
     uint32_t i;
+    if (k->stage == 0)
+        k->first_ran_now = 1;
     if (k->right_due) {                                 /* the second bank's first block: its right side is the one fed */
         k->right_due = 0;
         for (i = 0; i < HR_PEDAL_FRAMES; ++i)
@@ -770,7 +836,8 @@ void f_biquad_chain_process(struct hr_cpu *c)
     const uint32_t samples = c->r[0];
     uint32_t i;
     int stereo;
-    f_biquad_chain_process_translated(c);
+    if (!k->inner)
+        f_biquad_chain_process_translated(c);
     stereo = LD8U(HR_PEDAL_CHAIN_STEREO) && LD8U(HR_PEDAL_CHAIN_RIGHT_VALID);
     for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
         k->held_left[i] = (int32_t)LD32(samples + 4u * i);
@@ -882,22 +949,33 @@ int hr_pedal_flash(const char *path)
         flash_file = -1;
         return -1;
     }
+    owners[in_use].flash = flash;
+    owners[in_use].file = flash_file;
     return 0;
+}
+
+void hr_pedal_library(int owner)
+{
+    library_of = owner >= 0 && owner < HR_PEDAL_PEDALS && owner != in_use ? owner : -1;
 }
 
 int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count)
 {
+    uint32_t k;
     if (!flash || at > FLASH || count > FLASH - at)
         return -1;
-    memcpy(to, flash + at, count);
+    for (k = 0; k < count; ++k)
+        ((uint8_t *)to)[k] = *chip(at + k);
     return 0;
 }
 
 int hr_pedal_flash_put(uint32_t at, const void *from, uint32_t count)
 {
+    uint32_t k;
     if (!flash || at > FLASH || count > FLASH - at)
         return -1;
-    memcpy(flash + at, from, count);
+    for (k = 0; k < count; ++k)
+        *chip(at + k) = ((const uint8_t *)from)[k];
     flash_kept(at, count);
     return 0;
 }
@@ -929,8 +1007,11 @@ static int begin(const char *image, int mode, int switched_on)
     if (hr_memory)
         return -1;
     hr_memory = calloc(HR_PEDAL_END, 1);
-    if (!flash && (flash = malloc(FLASH)))
+    if (!flash && (flash = malloc(FLASH))) {
         memset(flash, 0xFF, FLASH);                     /* no file was named: a chip that forgets when the program ends */
+        owners[in_use].flash = flash;
+        owners[in_use].file = -1;
+    }
     if (!f || !hr_memory || !flash) {
         fault = "the pedal's memory is not there (the image, or room for it)";
         return -1;
@@ -1045,6 +1126,7 @@ void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
 {
     int i;
     chains[in_use].held = 0;
+    chains[in_use].stage = -1;
     if (fault || !hr_memory) {
         memset(left, 0, HR_PEDAL_FRAMES * sizeof *left);
         memset(right, 0, HR_PEDAL_FRAMES * sizeof *right);

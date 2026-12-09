@@ -11,7 +11,7 @@
 #define HYPERRIG_RPI_HRPEDAL_H
 #include <stdint.h>
 
-enum { HR_PEDAL_FRAMES = 128, HR_PEDAL_PEDALS = 2 };    /* a block of the pedal; how many pedals a program may run */
+enum { HR_PEDAL_FRAMES = 128, HR_PEDAL_PEDALS = 24 };   /* a block of the pedal; how many pedals a program may run */
 
 /* The pedal that the calls below are about, from 0, until another is named: each has its own memory, flash, chain and
  * console. Named from the program, never from inside a call of this file (a block between lines may name another, and
@@ -31,9 +31,15 @@ int hr_pedal_flash_put(uint32_t at, const void *from, uint32_t count);
  * and with what (128 samples a side, the application's own scale: what hr_pedal_held gave of that copy). HR_PEDAL_FED_MONO: LEFT
  * in place of the sound where the first bank begins (for a copy whose first bank or AMP plays; the caller makes the mean of two
  * sides). HR_PEDAL_FED_STEREO: LEFT there (the first bank empty, the AMP off) and RIGHT as the second bank's right side.
- * HR_PEDAL_FED_NONE: the card's input, as a pedal. Kept until it is given again. */
-enum { HR_PEDAL_FED_NONE, HR_PEDAL_FED_MONO, HR_PEDAL_FED_STEREO };
+ * HR_PEDAL_FED_LINE: one or the other as the copy is: in stereo while its first bank does nothing and its AMP is off, else
+ * mono. HR_PEDAL_FED_NONE: the card's input, as a pedal. Kept until it is given again. */
+enum { HR_PEDAL_FED_NONE, HR_PEDAL_FED_MONO, HR_PEDAL_FED_STEREO, HR_PEDAL_FED_LINE };
 void hr_pedal_feed(int how, const int32_t *left, const int32_t *right);
+/* 1: the copy in use is not the last of its chain: the global EQ is the last copy's, and is not run here. */
+void hr_pedal_inner(int inner);
+/* The copy in use has the library (the capture and IR slots of the flash) of pedal OWNER, the first copy of its line; -1, or
+ * itself: its own. */
+void hr_pedal_library(int owner);
 /* What the copy in use held behind its second bank and the global EQ in its last block, both sides (the left twice where the
  * sound was mono there), at the application's scale. 0, or -1 when the block did not get there (its banks paused, a tuner's
  * mute): then its output is what goes on. */
