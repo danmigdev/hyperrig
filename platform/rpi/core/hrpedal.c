@@ -943,6 +943,7 @@ static int nested_play(const int *pedals, int count, uint32_t object, uint32_t s
         for (i = 0; i < HR_PEDAL_FRAMES; ++i)
             card[i] = left[i] / 8;                      /* what its own input sees (its meters): 24 bits */
         swap_pedals(pedals[p]);
+        chains[in_use].inner = 1;                       /* the global EQ is the line's last copy's */
         hr_pedal_feed(stereo_ok ? HR_PEDAL_FED_LINE : HR_PEDAL_FED_MONO, left, right);
         hr_pedal_block(card, out_left, out_right);
         if (hr_pedal_held(left, right)) {               /* its banks did not play: its output goes on */
