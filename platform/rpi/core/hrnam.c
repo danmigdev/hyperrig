@@ -33,7 +33,7 @@
 
 enum {
     NAM = HR_NAM_TYPE, LIKE = 21,                       /* the type, and the application's effect whose group it has: the clean amp */
-    TICKS = 80000,                                      /* of the 648,792 a block has on the Pi: a capture is some 8 % of a core */
+    TICKS = HR_NAM_TICKS,
     PARAMETERS = 70, MEMORY = 84, STATE = 288,          /* in the application's object of an effect */
     SLOTS = 15, BLOB_MOST = 8152, TURN = 64, LIMIT = (1 << 27) - 1,
     MAGIC = 0x314D414Eu                                 /* "NAM1" */

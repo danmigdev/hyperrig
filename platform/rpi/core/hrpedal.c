@@ -221,8 +221,12 @@ static int in_line;
  *
  * Time. The application admits an effect when the estimate of the chain's cost fits the ticks of a block (the word
  * HR_PEDAL_BUDGET). Its estimates are the pedal's; on the Pi a block of the whole pedal costs a seventh of the time it lasts.
- * The budget is BUDGET_TIMES the pedal's. */
-enum { EXTENTS = 512, BUDGET_TIMES = 4 };
+ * The budget is BUDGET_TIMES the pedal's. The application gives it as what is left of a block beside its capture engine (the
+ * amp), by the time it measured the engine take; off the pedal its clock goes on only between blocks, so that measure says
+ * nothing here, and the engine takes on the Pi what a capture block takes (hrnam.c). So in a build with capture blocks the
+ * budget is that of the pedal without the amp (SHARE, at its 396 MHz), BUDGET_TIMES over, less one capture (HR_NAM_TICKS) while
+ * the amp plays: the Pi's own capacity, whatever the pedal's clock. */
+enum { EXTENTS = 512, BUDGET_TIMES = 4, SHARE = 150698 };
 static struct extent { uint32_t at, size; } free_room[EXTENTS], taken[EXTENTS];
 static unsigned frees, takens;
 static uint32_t budget_set;                             /* the budget as this program last wrote it */
@@ -316,10 +320,21 @@ void f_pool_callbacks_pool_give(struct hr_cpu *c)
         f_pool_callbacks_pool_give_translated(c);
 }
 
+static uint32_t budget_of(uint32_t pedal)
+{
+#ifdef HR_PEDAL_EFFECT_END
+    const int amp = LD8U(HR_PEDAL_SETTINGS + 2u) && LD8U(HR_PEDAL_SETTINGS + 3u);   /* the settings' 2: the amp on, 3: there */
+    (void)pedal;
+    return (uint32_t)SHARE * BUDGET_TIMES - (amp ? HR_NAM_TICKS : 0u);
+#else
+    uint64_t times = (uint64_t)pedal * BUDGET_TIMES;
+    return times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
+#endif
+}
+
 void f_audio_task_set_input(struct hr_cpu *c)
 {
-    uint64_t times = (uint64_t)c->r[0] * BUDGET_TIMES;
-    budget_set = times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
+    budget_set = budget_of(c->r[0]);
     ST32(HR_PEDAL_BUDGET, budget_set);
 }
 
@@ -328,8 +343,7 @@ static void budget_kept(void)
 {
     uint32_t now = LD32(HR_PEDAL_BUDGET);
     if (now != budget_set) {
-        uint64_t times = (uint64_t)now * BUDGET_TIMES;
-        budget_set = times > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)times;
+        budget_set = budget_of(now);
         ST32(HR_PEDAL_BUDGET, budget_set);
     }
 }
