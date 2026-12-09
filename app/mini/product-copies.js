@@ -86,6 +86,10 @@
     if (m) {
       const was = CC.n;
       CC.n = +m[1]; CC.most = +m[2]; CC.ticks = +(m[3] || 0); CC.ampTicks = +(m[4] || 0); CC.ready = true;
+      if (want && CC.n > was) {                         /* new copies get the cab IR the first one has: IR blocks need it */
+        const cur = (await ask(0, "ILIST", doneBy("ILIST end", "ILIST fin"), 3000).catch(() => [])).map(l => /(?:end|fin) (?:current|actual)=(-?\d+)/.exec(l)).find(Boolean);
+        if (cur && +cur[1] >= 0) for (let c = Math.max(was, 1); c < CC.n; c++) await ask(c, `ILOAD ${cur[1]}`, "ILOAD", 3000).catch(() => {});
+      }
       if (was !== CC.n && CC.sub !== "0") {             /* the live meter's output follows the last copy */
         if (was > 1) await ask(was - 1, "LVLSUB 0", "LVLSUB", 800).catch(() => {});
         if (CC.n > 1) await ask(CC.n - 1, "LVLSUB " + CC.sub, "LVLSUB", 800).catch(() => {});
@@ -244,6 +248,12 @@
     const l = (await ask(c, "SNAPS", "SNAPS", 2000)).find(x => x.startsWith("SNAPS")) || "", m = /^SNAPS ([01]+) (?:current|actual)=(-?\d+)/.exec(l);
     return m ? { list: [...m[1]].map((x, k) => (x === "1" ? k : -1)).filter(k => k >= 0), cur: +m[2] } : { list: [], cur: -1 };
   }
+  /* A row of block ID of TYPE set in copy C: an IR block's IR by FXIR (the row is the slot plus one; 0, the cab IR), the rest by FXP. */
+  async function setRow(c, type, id, k, v) {
+    const q = S.types && S.types[type] && (S.types[type].params || []).find(x => x.name === "ir_slot");
+    if (q && q.idx === k) return ask(c, `FXIR ${id} ${v > 0 ? v - 1 : -1}`, "FXIR", 3000);
+    return ask(c, `FXP ${id} ${k} ${v}`, "FXP", 2000);
+  }
   /* A copy's working state as it stands (its blocks' rows and on), by the copy's ids. */
   const working = c => { const w = new Map(); for (const b of PQ) for (const it of CC.parts[c].chain[b]) w.set(it.id, { p: it.p.slice(), on: it.on }); return w; };
   /* A copy put back as it was after its scenes were gone through: the scene that played, then whatever differs from WAS. */
@@ -253,7 +263,7 @@
     for (const b of PQ) for (const it of now.chain[b]) {
       const w = was.get(it.id);
       if (!w) continue;
-      for (let k = 0; k < w.p.length; k++) if (w.p[k] !== it.p[k]) await ask(c, `FXP ${it.id} ${k} ${w.p[k]}`, "FXP", 2000);
+      for (let k = 0; k < w.p.length; k++) if (w.p[k] !== it.p[k]) await setRow(c, it.type, it.id, k, w.p[k]);
       if (w.on !== it.on) await ask(c, `FXE ${it.id} ${w.on ? 1 : 0}`, "FXE", 2000);
     }
   }
@@ -344,7 +354,7 @@
       if (m.from) {
         newId.set(m.vid, { c: m.to.c, id });
         const it = m.from.it;
-        for (let k = 0; k < it.p.length; k++) await ask(m.to.c, `FXP ${id} ${k} ${it.p[k]}`, "FXP", 2000);
+        for (let k = 0; k < it.p.length; k++) await setRow(m.to.c, it.type, id, k, it.p[k]);
         if (!it.on) await ask(m.to.c, `FXE ${id} 0`, "FXE", 2000);
       } else { made = VID(m.to.c, id); m.to.it.made = id; }
     }
@@ -360,7 +370,7 @@
           await ask(t, `SNAP ${k}`, "SNAP", 3000);
           for (const m of need) {
             const v = sceneVals.get(m.vid).get(k), id = newId.get(m.vid).id;
-            for (let j = 0; j < v.p.length; j++) await ask(t, `FXP ${id} ${j} ${v.p[j]}`, "FXP", 2000);
+            for (let j = 0; j < v.p.length; j++) await setRow(t, m.from.it.type, id, j, v.p[j]);
             await ask(t, `FXE ${id} ${v.on ? 1 : 0}`, "FXE", 2000);
           }
           await ask(t, `SNAPSAVE ${k}`, "SNAPSAVE", 3000);
@@ -401,7 +411,8 @@
 
   /* --- the page's lines, routed --- */
   const AMP_LINES = /^(?:AMP|AMPX|AMPEQ|CTRIM|CLOAD|MODEL|CALIB|LDBEGIN|LDB|LDEND|CSAVE|CLIST|SNAPCAP)(?: |$)/;
-  const EVERY = /^(?:PLOAD|PSAVE|PNEW|PDEL|PNAME|PCOLOR|SNAP|SNAPSAVE|SNAPDEL|SNAPNAME|GAIN|STW|BPM|SPILL|GLIDE|GEQ|LIM|HPF|SPUR|GTR|HRSET|GSAVE|MIDI)(?: |$)/;
+  /* to every copy: an IR sent or loaded is the cab IR of every copy, which an IR block needs to be added there */
+  const EVERY = /^(?:PLOAD|PSAVE|PNEW|PDEL|PNAME|PCOLOR|SNAP|SNAPSAVE|SNAPDEL|SNAPNAME|GAIN|STW|BPM|SPILL|GLIDE|GEQ|LIM|HPF|SPUR|GTR|HRSET|GSAVE|MIDI|IRBEGIN|IRB|IREND|ILOAD)(?: |$)/;
   const BY_ID = /^(FXP|FXE|FXOS|FXIR|FXL|FXC|FXR) \{?(\d+)\}?( .*)?$/;
   let pageCmd = null;
   const routed = new Set();                             /* the page's lines answered here, not by pageCmd */

@@ -289,6 +289,12 @@ PRODUCT_PAGE += [
      '  Log.act("preset_new", { slot }); edClear();\n  await Pedal.cmd("PNEW", "PNEW");\n  await Pedal.cmd("AMPX 0", "AMPX");\n'),
     ('S.ampPresent = 1; S.sel = null;', 'S.ampPresent = 0; S.sel = null;'),
 ]
+# The splits on a side of the AMP block: three on a pedal; on a Raspberry Pi as many as it plays (the editor lays a chain with more
+# over several pedals' worth of the application, app/mini/product-copies.js).
+PRODUCT_PAGE += [
+    ('const FX_MAXGRP = 3;',
+     'Object.defineProperty(globalThis, "FX_MAXGRP", { configurable: true, get: () => (typeof hrPiPlace === "function" && hrPiPlace() ? 999 : 3) });'),
+]
 # An imported preset clears the chain first: what the pedal has then is read, so that the policy can judge the next commands by it.
 PRODUCT_PAGE += [
     ('    if (pioPairErr(r) || (line === "PNEW" && !/^PNEW ok/.test(r)))',
