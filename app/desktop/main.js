@@ -1,4 +1,4 @@
-/* The desktop editor of HyperRig for the TANK-MINI: a window with the editor's page, which is in this folder and was checked
+/* The desktop editor of HyperRig, for a TANK-MINI and a Raspberry Pi: a window with the editor's page, which is in this folder and was checked
  * by its builder. The page runs in a sandbox, without Node and without the network; it reaches the pedal through the serial
  * interface it uses in a browser, and the pedal's port is the only one it is given; over Bluetooth, which the page also uses as
  * in a browser, the only device it is given is one that says the pedal's name. Nothing is sent anywhere, unless the person
@@ -53,7 +53,7 @@ function load() {
     if (crypto.createHash("sha256").update(raw).digest("hex") !== hash) throw new Error(name);
     files.set(name, raw);
   }
-  if (!files.has("web/tank-mini.html")) throw new Error("web/tank-mini.html");
+  if (!files.has("web/index.html")) throw new Error("web/index.html");
   for (const [name, hash] of Object.entries(manifest.installer || {})) {
     const raw = fs.readFileSync(path.join(__dirname, "installer", ...name.split("/")));
     if (crypto.createHash("sha256").update(raw).digest("hex") !== hash) throw new Error("installer/" + name);

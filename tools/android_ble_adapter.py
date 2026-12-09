@@ -33,7 +33,7 @@ def _once(source: str, old: str, new: str) -> str:
 
 def adapt(name: str, source: bytes) -> bytes:
     """Adapt relative web names; never touch the immutable source bundle in place."""
-    if name not in {"tank-mini.html", "product-ui.js"}:
+    if name not in {"index.html", "product-ui.js"}:      # index.html: the editor's page
         return source
     try:
         text = source.decode("utf-8")

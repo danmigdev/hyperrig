@@ -42,7 +42,9 @@ sys.path.insert(0, str(ROOT))
 
 BASE = ROOT / 'build/hyperrig-mini-installer-v4-fast-01/editor'
 KIND, REVISION, PRODUCT_REVISION = 'hyperrig-mini-development-editor', 'mini-dev-05', 'mini-product-51'
-PAGE_FILE = 'tank-mini.html'      # of the v4 package: tankmini.html, a pinned input
+# The page, of the v4 package's tankmini.html (a pinned input), is the editor's index: its address names no device, as the editor
+# edits a TANK-MINI and a Raspberry Pi.
+PAGE_FILE = 'index.html'
 FS_ARGS_PAD = 169                  # spaces behind the condition of the block picker in fsArgs of that page
 FAMILIES = ['GAIN', 'PLOAD', 'PSAVE', 'SNAPSAVE', 'FXA', 'FXP', 'FXE', 'FXR', 'SNAP']    # of mini-v4-usb-01
 ADDED = ['BPM', 'TUNER', 'AMP', 'AMPX', 'AMPEQ', 'STW', 'FXM', 'FXL', 'FXOS', 'FXMIX', 'FXXO', 'PNEW', 'PNAME', 'PDEL', 'PCOLOR',
@@ -161,11 +163,9 @@ PAGE = [
     (': S.pendName ? `<span data-noi18n>${esc(S.pendName)}</span>` : "No preset";',
      ': S.pendName ? (hrSlot >= 0 ? `<b class="pnum">${slotTxt(hrSlot)}</b>` : "") + `<span data-noi18n>${esc(S.pendName)}</span>` : hrSlot >= 0 ? `<b class="pnum">${slotTxt(hrSlot)}</b>New preset` : "No preset";'),
 ]
-INDEX = [('location.replace("tankmini.html"+', 'location.replace("' + PAGE_FILE + '"+'),
-         ('<a href="tankmini.html">Open HyperRig MINI</a>', '<a href="' + PAGE_FILE + '">Open HyperRig for TANK-MINI</a>'),
-         ('<title>HyperRig MINI</title>', '<title>HyperRig for TANK-MINI</title>')]
 # A product build: which build it is, three switches, banks of three and its gestures.
 PRODUCT_PAGE = [
+    ('<title>HyperRig for TANK-MINI</title>', '<title>HyperRig</title>'),      # the program's name: it edits more than one device
     ('"mini-source-build"', '"mini-product"'),
     ('"source build"', '"__VERSION__"'),
     ('MINI source build', '__VERSION__'),
@@ -903,6 +903,7 @@ PRODUCT_NOTE = [
      '    "Connect the pedal by USB to begin (editor __REVISION__).";'),
 ]
 TEST = 'Test version: not everything has been tried on the pedal yet · '      # of a version that is not a release
+DEVICES = 'This editor needs HyperRig on the device: a TANK-MINI or a Raspberry Pi.'      # the first use's step of a product build
 MARKER = 'globalThis.HYPERRIG_MINI_BUILD='
 
 
@@ -1004,14 +1005,14 @@ def files_of(area, base=BASE):
     page = changed(embed(source['web/tankmini.html'].decode('utf-8'), old, profile), PAGE, 'page')
     note = [(a, b.replace(REVISION, revision_of(area))) for a, b in NOTE]
     if area.get('product'):
-        note = [(a, b.replace('HyperRig for TANK-MINI editor', 'HyperRig editor')) for a, b in note]
+        note = [(a, b.replace('"This editor requires HyperRig for TANK-MINI."', '"' + DEVICES + '"').replace('HyperRig for TANK-MINI', 'HyperRig'))
+                for a, b in note]
         version = area['product']['version']
         note += [(a.replace('__REVISION__', revision_of(area)), b.replace('__VERSION__', version).replace('__TEST__', TEST if '-' in version else '').replace('__REVISION__', revision_of(area)))
                  for a, b in PRODUCT_NOTE]
         page = changed(page, [(a, b.replace('__VERSION__', version)) for a, b in PRODUCT_PAGE], 'product page')
     del out['editor/web/tankmini.html']
-    out['editor/web/' + PAGE_FILE] = page.encode('utf-8')
-    out['editor/web/index.html'] = changed(source['web/index.html'].decode('utf-8'), INDEX, 'index').encode('utf-8')
+    out['editor/web/' + PAGE_FILE] = page.encode('utf-8')          # in the place of the v4 package's index.html, which sent to the page
     out['editor/web/mini-dev-rules.js'] = RULES.read_bytes()
     if area.get('product'):
         out.update({'editor/web/' + name.split('/')[-1]: (ROOT / 'app/mini' / name).read_bytes() for name in PRODUCT_FILES})

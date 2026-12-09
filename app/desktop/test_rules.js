@@ -26,15 +26,17 @@ for (const device of [null, undefined, "HyperRig 68F0", {}, { deviceName: "Hyper
   assert.equal(rules.isAirPedal(device), false, JSON.stringify(device));
 assert.deepEqual(rules.airPedals([{ deviceName: "Headphones", deviceId: "a" }, { deviceName: "HyperRig 68F0", deviceId: "b" }, { deviceName: "HyperRig 1234", deviceId: "c" }]).map(d => d.deviceId), ["b", "c"]);
 assert.deepEqual(rules.airPedals(undefined), []);
-for (const address of ["hyperrig://editor/tank-mini.html", "hyperrig://editor/tank-mini.html?first=1", "hyperrig://editor/"]) assert.equal(rules.isEditor(address), true, address);
-for (const address of ["hyperrig://installer/index.html", "https://example.com/tank-mini.html", "hyperrig://other/tank-mini.html", "about:blank", "", null]) assert.equal(rules.isEditor(address), false, String(address));
+for (const address of ["hyperrig://editor/index.html", "hyperrig://editor/?first=1", "hyperrig://editor/", rules.START]) assert.equal(rules.isEditor(address), true, address);
+for (const address of ["hyperrig://installer/index.html", "https://example.com/index.html", "hyperrig://other/index.html", "about:blank", "", null]) assert.equal(rules.isEditor(address), false, String(address));
 
 // Files: the editor's own, nothing outside its folder.
-assert.equal(rules.fileOf("hyperrig://editor/"), "web/tank-mini.html");
-assert.equal(rules.fileOf("hyperrig://editor/tank-mini.html?x=1#demo"), "web/tank-mini.html");
+assert.equal(rules.fileOf("hyperrig://editor/"), "web/index.html");
+assert.equal(rules.fileOf(rules.START), "web/index.html");
+assert.equal(rules.fileOf("hyperrig://editor/?x=1#demo"), "web/index.html");
+assert.equal(rules.fileOf("hyperrig://editor/index.html?x=1#demo"), "web/index.html");
 assert.equal(rules.fileOf("hyperrig://editor/nam2chip.js"), "web/nam2chip.js");
-for (const address of ["hyperrig://editor/..%2fmanifest.json", "hyperrig://editor/%2fetc/x/../..%2f..", "hyperrig://editor/a%5cb", "hyperrig://other/tank-mini.html",
-  "https://editor/tank-mini.html", "file:///C:/Windows/win.ini", "hyperrig://editor/a b", "nonsense", "hyperrig://editor/%", "hyperrig://editor/a//b"])
+for (const address of ["hyperrig://editor/..%2fmanifest.json", "hyperrig://editor/%2fetc/x/../..%2f..", "hyperrig://editor/a%5cb", "hyperrig://other/index.html",
+  "https://editor/index.html", "file:///C:/Windows/win.ini", "hyperrig://editor/a b", "nonsense", "hyperrig://editor/%", "hyperrig://editor/a//b"])
   assert.equal(rules.fileOf(address), null, address);
 // The address is normalised first, and only the files of the bundle are ever answered: these are none of them.
 assert.equal(rules.fileOf("hyperrig://editor/../manifest.json"), "web/manifest.json");
@@ -61,7 +63,7 @@ assert.equal(rules.mayVisit("http://127.0.0.1:5000/x", "http://127.0.0.1:5000"),
 assert.equal(rules.fileOf("hyperrig://installer/"), "installer/index.html");
 assert.equal(rules.fileOf("hyperrig://installer/firmware/image.bin"), "installer/firmware/image.bin");
 for (const address of ["hyperrig://installer/..%2fmanifest.json", "hyperrig://installer/a%5cb", "hyperrig://constructor/x", "hyperrig://installer.evil/x"]) assert.equal(rules.fileOf(address), null, address);
-assert.equal(rules.fileOf("hyperrig://installer/../web/tank-mini.html"), "installer/web/tank-mini.html");
+assert.equal(rules.fileOf("hyperrig://installer/../web/index.html"), "installer/web/index.html");
 assert.equal(rules.originOf("hyperrig://installer/index.html?x=1"), rules.INSTALLER); assert.equal(rules.originOf("hyperrig://editor/x"), rules.ORIGIN);
 assert.equal(rules.originOf("https://example.com/x"), "https://example.com"); assert.equal(rules.originOf("nonsense"), "");
 assert.equal(rules.isInstaller(rules.INSTALL), true); assert.equal(rules.isInstaller(rules.START), false);
@@ -124,6 +126,6 @@ for (const [name, kept] of [["Preset 1A.hyperrig.json", "Preset 1A.hyperrig.json
 assert.deepEqual(rules.logRows('[{"a":1},{"b":"\\n"}]'), ['{"a":1}', '{"b":"\\n"}']);
 for (const text of ["", "not json", "{}", "5", null, "[1,2]", "x".repeat(2 * 1024 * 1024)]) assert.deepEqual(rules.logRows(text), []);
 
-assert.equal(rules.typeOf("web/tank-mini.html"), "text/html; charset=utf-8");
+assert.equal(rules.typeOf("web/index.html"), "text/html; charset=utf-8");
 assert.equal(rules.typeOf("web/unknown.bin"), "application/octet-stream");
 console.log("rules: all tests passed");

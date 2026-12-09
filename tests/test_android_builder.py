@@ -18,7 +18,7 @@ class AndroidBuilder(unittest.TestCase):
         self.bundle = self.root / 'bundle'
         self.web = self.bundle / 'editor/web'
         self.web.mkdir(parents=True)
-        (self.web / 'index.html').write_bytes(b'editor')
+        (self.web / 'other.html').write_bytes(b'editor')      # a file of the editor; its page, index.html, is the adapters' and is tried with them
         (self.web / 'product-tone3000.js').write_bytes(
             b'if (location.protocol !== "hyperrig:") return; src: "tone3000/picture?id=" + tone.id')
         for name in android.LICENSES:
@@ -97,13 +97,13 @@ class AndroidBuilder(unittest.TestCase):
         output = self.root / 'build/android'
         self.assertEqual(android.prepare(self.bundle, output), '1.0.0')
         self.check_mock.assert_called_once_with(self.bundle)
-        self.assertEqual((output / 'www/index.html').read_bytes(), b'editor')
+        self.assertEqual((output / 'www/other.html').read_bytes(), b'editor')
         record = json.loads((output / 'www/android-build.json').read_bytes())
         self.assertEqual(record['app_version'], '1.0.0')
         self.assertEqual(record['version_code'], 1000000)
         self.assertEqual(record['firmware']['version'], '0.9.0')
         self.assertEqual(record['source_bundle_sha256'], android.sha((self.bundle / 'bundle.json').read_bytes()))
-        self.assertEqual(record['files_sha256']['index.html'], android.sha(b'editor'))
+        self.assertEqual(record['files_sha256']['other.html'], android.sha(b'editor'))
         self.assertFalse(record['tone3000_enabled'])
         self.assertTrue((output / 'www/licenses/LICENSE.md').is_file())
         with self.assertRaises(ValueError):
@@ -160,7 +160,7 @@ class AndroidBuilder(unittest.TestCase):
             self.make_apk()
             self.assertEqual(android.check(self.bundle, self.apk), 'pass')
             manifest.assert_called_once_with(self.apk, '1.0.0', False, 1000000, 'debug')
-            for changes in ({'index.html': b'other'}, {'licenses/LICENSE.md': b'other'},
+            for changes in ({'other.html': b'other'}, {'licenses/LICENSE.md': b'other'},
                             {'android-build.json': b'{}'}, {'injected.js': b'other'}):
                 self.make_apk(changes=changes)
                 with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -174,11 +174,11 @@ class AndroidBuilder(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', UserWarning)
             with zipfile.ZipFile(self.apk, 'a') as archive:
-                archive.writestr('assets/public/index.html', b'editor')
+                archive.writestr('assets/public/other.html', b'editor')
         with self.assertRaisesRegex(ValueError, 'duplicate APK'):
             android.check(self.bundle, self.apk)
         with zipfile.ZipFile(self.apk, 'w') as archive:
-            archive.writestr('assets/public/index.html', b'editor')
+            archive.writestr('assets/public/other.html', b'editor')
         with self.assertRaisesRegex(ValueError, 'missing APK'):
             android.check(self.bundle, self.apk)
         self.make_apk(mixed=False)                       # a web view that cannot reach a Raspberry Pi

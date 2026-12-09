@@ -3,7 +3,7 @@
 
 const SCHEME = "hyperrig";
 const ORIGIN = SCHEME + "://editor";
-const START = ORIGIN + "/tank-mini.html";
+const START = ORIGIN + "/";               // the editor's page, index.html: its address names no device
 const INSTALLER = SCHEME + "://installer";   // the installer's page: its own place, with MIDI and without the editor's data
 const INSTALL = INSTALLER + "/index.html";
 // The pedal while HyperRig runs on it: the vendor of the chip with HyperRig's product; before the released 0.2.0, 3654 with any. The vendor of the chip by itself is
@@ -44,7 +44,7 @@ const airPedals = list => (Array.isArray(list) ? list.filter(isAirPedal) : []);
 const isEditor = address => originOf(address) === ORIGIN && fileOf(address) !== null;
 
 /* The path of a file inside the bundle, or null: only the editor's own address and the installer's, no way out of their folders. */
-const PLACES = { editor: ["web/", "tank-mini.html"], installer: ["installer/", "index.html"] };
+const PLACES = { editor: ["web/", "index.html"], installer: ["installer/", "index.html"] };
 function fileOf(address) {
   let url;
   try { url = new URL(address); } catch (e) { return null; }

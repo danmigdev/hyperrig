@@ -264,8 +264,9 @@ def test_versions():
     size, value, text = struct.unpack_from('<HHH', raw)
     assert (size, value, text) == (len(raw), 52, 0)
     words = raw.decode('utf-16-le', 'replace')
-    for word in ('VS_VERSION_INFO', 'HyperRig for TANK-MINI', '0.2.0-dev.1', 'mini-product-04', 'StringFileInfo', 'Translation'):
+    for word in ('VS_VERSION_INFO', 'FileDescription', '0.2.0-dev.1', 'mini-product-04', 'StringFileInfo', 'Translation'):
         assert word in words, word
+    assert 'TANK' not in words, 'the program names no device: it edits more than one'
     assert struct.unpack_from('<I', raw, 40)[0] == 0xFEEF04BD
 
 

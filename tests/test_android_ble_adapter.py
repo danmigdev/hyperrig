@@ -12,13 +12,21 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ENV = "HYPERRIG_ANDROID_TEST_BUNDLE"
 BUNDLE = Path(os.environ[BUNDLE_ENV]) if BUNDLE_ENV in os.environ else ROOT.parent / "w19/build/release-parts-c1b3180"
+
+
+def page_of(web):
+    """The editor's page in a web directory: index.html, or tank-mini.html in a bundle built before it was named for no device."""
+    old = web / "tank-mini.html"
+    return old if old.is_file() else web / "index.html"
+
+
 # Release roots, editor roots and an already selected web directory are accepted.
 WEB = next((directory for directory in (
     BUNDLE / "editor/editor/web", BUNDLE / "editor/web", BUNDLE / "web", BUNDLE
-) if (directory / "tank-mini.html").is_file() and (directory / "product-ui.js").is_file()), None)
+) if page_of(directory).is_file() and (directory / "product-ui.js").is_file()), None)
 BASELINE_REASON = (
     f"Checked editor bundle unavailable at {BUNDLE}; set {BUNDLE_ENV} to a bundle "
-    "containing tank-mini.html and product-ui.js in the same web directory"
+    "containing the editor's page and product-ui.js in the same web directory"
 )
 SPEC = importlib.util.spec_from_file_location("android_ble_adapter", ROOT / "tools/android_ble_adapter.py")
 adapter = importlib.util.module_from_spec(SPEC)
@@ -36,11 +44,11 @@ def assert_javascript_parses(case, scripts):
 class AndroidBleIndependentTests(unittest.TestCase):
     def test_unrelated_names_are_byte_identical(self):
         source = b"\xffarbitrary source"
-        for name in ("mini-ui.js", "index.html", "nested/tank-mini.html", "ble-mobile.js"):
+        for name in ("mini-ui.js", "tank-mini.html", "nested/index.html", "ble-mobile.js"):
             self.assertIs(adapter.adapt(name, source), source)
 
     def test_unexpected_sources_fail_closed(self):
-        for name in ("tank-mini.html", "product-ui.js"):
+        for name in ("index.html", "product-ui.js"):
             for source in (b"unrecognized source", b"\xff"):
                 with self.subTest(name=name, source=source), self.assertRaises(ValueError):
                     adapter.adapt(name, source)
@@ -58,22 +66,22 @@ class AndroidBleIndependentTests(unittest.TestCase):
 class AndroidBleBundleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.page = (WEB / "tank-mini.html").read_bytes()
+        cls.page = page_of(WEB).read_bytes()
         cls.ui = (WEB / "product-ui.js").read_bytes()
 
     def test_checked_page_and_ui_are_derived_without_changing_inputs(self):
-        page = adapter.adapt("tank-mini.html", self.page).decode()
+        page = adapter.adapt("index.html", self.page).decode()
         ui = adapter.adapt("product-ui.js", self.ui).decode()
         self.assertIn('src="ble-mobile.js"', page)
         self.assertLess(page.index('src="ble-mobile.js"'), page.index("const BleTransport ="))
         self.assertIn("const hrAndroidBle = window.HyperRigAndroidBle.install", page)
         self.assertIn("connect: (device, options) => connect(device, options)", page)
         self.assertIn("if (hrAndroidBle && hrAndroidBle.recover(a)) return;", ui)
-        self.assertEqual(self.page, (WEB / "tank-mini.html").read_bytes())
+        self.assertEqual(self.page, page_of(WEB).read_bytes())
         self.assertEqual(self.ui, (WEB / "product-ui.js").read_bytes())
 
     def test_normal_authorization_and_pairing_are_preserved(self):
-        page = adapter.adapt("tank-mini.html", self.page).decode()
+        page = adapter.adapt("index.html", self.page).decode()
         original = self.page.decode()
         start = 'async function bleAuthTry(mac) {'
         end = 'async function bleUnlock() {'
@@ -85,16 +93,16 @@ class AndroidBleBundleTests(unittest.TestCase):
         self.assertEqual(page.count("hrAndroidBle.check(hrBleSession)"), 3)
 
     def test_changed_and_double_adapted_sources_fail_closed(self):
-        for name, source in (("tank-mini.html", self.page), ("product-ui.js", self.ui)):
+        for name, source in (("index.html", self.page), ("product-ui.js", self.ui)):
             with self.assertRaises(ValueError):
                 adapter.adapt(name, adapter.adapt(name, source))
         with self.assertRaises(ValueError):
-            adapter.adapt("tank-mini.html", self.page.replace(b"  let pong = \"\";", b"  let pong = null;"))
+            adapter.adapt("index.html", self.page.replace(b"  let pong = \"\";", b"  let pong = null;"))
         with self.assertRaises(ValueError):
             adapter.adapt("product-ui.js", self.ui.replace(b"DEMO || APP || capBle()", b"DEMO || capBle()"))
 
     def test_derived_javascript_parses_offline(self):
-        page = adapter.adapt("tank-mini.html", self.page).decode()
+        page = adapter.adapt("index.html", self.page).decode()
         scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", page, re.S | re.I)
         scripts.append(adapter.adapt("product-ui.js", self.ui).decode())
         assert_javascript_parses(self, scripts)

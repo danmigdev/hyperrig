@@ -8,9 +8,17 @@ from tools.android_patchstorage_adapter import ROOT, _SAVE_OLD, _browser_core, a
 REQUESTED_BUNDLE = os.environ.get("HYPERRIG_ANDROID_TEST_BUNDLE")
 BASELINE = (Path(REQUESTED_BUNDLE) / "editor/web" if REQUESTED_BUNDLE else
             ROOT.parent / "w19/build/release-parts-c1b3180/editor/editor/web")
-NAMES = ("tank-mini.html", "product-share.js")
+NAMES = ("index.html", "product-share.js")
+
+
+def baseline(name):
+    """A file of the bundle; the editor's page is tank-mini.html in a bundle built before it was named for no device."""
+    old = BASELINE / "tank-mini.html"
+    return old if name == "index.html" and old.is_file() else BASELINE / name
+
+
 INTEGRATION = unittest.skipUnless(
-    all((BASELINE / name).is_file() for name in NAMES),
+    all(baseline(name).is_file() for name in NAMES),
     "Checked editor bundle unavailable; set HYPERRIG_ANDROID_TEST_BUNDLE to its bundle root.",
 )
 
@@ -41,13 +49,13 @@ class AndroidPatchstorageAdapterTests(unittest.TestCase):
 
     def test_synthetic_html(self):
         source = b'<head></head><script src="product-share.js"></script>'
-        result = adapt("tank-mini.html", source)
+        result = adapt("index.html", source)
         self.assertLess(result.index(b'patchstorage-core.js'), result.index(b'patchstorage-mobile.js'))
         self.assertLess(result.index(b'patchstorage-mobile.js'), result.index(b'product-share.js'))
         with self.assertRaises(ValueError):
-            adapt("tank-mini.html", result)
+            adapt("index.html", result)
         with self.assertRaises(ValueError):
-            adapt("tank-mini.html", source + source)
+            adapt("index.html", source + source)
 
     def test_save_acknowledgment_and_guard(self):
         source = ('  if (location.protocol !== "hyperrig:") return;\n' + _SAVE_OLD).encode()
@@ -71,7 +79,7 @@ class AndroidPatchstorageAdapterTests(unittest.TestCase):
     @INTEGRATION
     def test_checked_baseline_preserved(self):
         for name in NAMES:
-            path = BASELINE / name
+            path = baseline(name)
             source = path.read_bytes()
             result = adapt(name, source)
             self.assertNotEqual(result, source)

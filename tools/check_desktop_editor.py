@@ -30,7 +30,7 @@ from tools import simulated_tone3000  # noqa: E402
 from tools import page_driver as browser  # noqa: E402
 
 require = desktop.require
-START = 'hyperrig://editor/tank-mini.html'
+START = 'hyperrig://editor/'
 
 
 def command(program, profile, *more):

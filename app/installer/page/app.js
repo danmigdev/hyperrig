@@ -3,7 +3,7 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
-  const EDITOR = "hyperrig://editor/tank-mini.html";
+  const EDITOR = "hyperrig://editor/";
   let view = null, asking = null, installer = null;
 
   /* ---- the screen ---- */

@@ -9,7 +9,9 @@ const root = path.resolve(__dirname, "../..");
 const requestedBundle = process.env.HYPERRIG_ANDROID_TEST_BUNDLE;
 const baseline = requestedBundle ? path.resolve(requestedBundle, "editor/web") :
   process.argv[2] || path.resolve(root, "../w19/build/release-parts-c1b3180/editor/editor/web");
-const hasBaseline = ["tank-mini.html", "product-backup.js", "product-loudness-ui.js"].every(name => fs.existsSync(path.join(baseline, name)));
+// The editor's page: index.html, or tank-mini.html in a bundle built before it was named for no device.
+const pageFile = fs.existsSync(path.join(baseline, "tank-mini.html")) ? "tank-mini.html" : "index.html";
+const hasBaseline = [pageFile, "product-backup.js", "product-loudness-ui.js"].every(name => fs.existsSync(path.join(baseline, name)));
 const integration = { skip: hasBaseline ? false : "Checked editor bundle unavailable; set HYPERRIG_ANDROID_TEST_BUNDLE to its bundle root." };
 const python = process.env.PYTHON || (process.platform === "win32" ?
   (fs.existsSync("C:/Python312/python.exe") ? "C:/Python312/python.exe" : "python") : "python3");
@@ -18,13 +20,13 @@ import json, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 from tools.android_files_adapter import adapt, extra_files
 base = pathlib.Path(sys.argv[2])
-names = ['tank-mini.html', 'product-backup.js', 'product-loudness-ui.js']
-result = {name: adapt(name, (base / name).read_bytes()).decode('utf-8') for name in names}
+names = ['index.html', 'product-backup.js', 'product-loudness-ui.js']
+result = {name: adapt(name, (base / (sys.argv[3] if name == 'index.html' else name)).read_bytes()).decode('utf-8') for name in names}
 result.update({name: data.decode('utf-8') for name, data in extra_files().items()})
 print(json.dumps(result))
-`, root, baseline], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })) : {};
+`, root, baseline, pageFile], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })) : {};
 const bridge = fs.readFileSync(path.join(__dirname, "files-mobile.js"), "utf8");
-const page = assets["tank-mini.html"];
+const page = assets["index.html"];
 function functionSource(name) {
   const start = page.indexOf(`async function ${name}(`);
   assert.ok(start >= 0);

@@ -92,7 +92,7 @@ function harness(options = {}) {
     }}
   };
   if (options.missingTransport) { delete plugins.ServiceHttp; plugins.CapacitorHttp = {request() { assert.fail('Unbounded transport used'); }}; }
-  const location = new URL('https://localhost/tank-mini.html');
+  const location = new URL('https://localhost/');
   const window = {Capacitor: {Plugins: plugins}, fetch: async (...args) => { forwarded.push(args); return new Response('native export'); }};
   const context = {window, location, URL, URLSearchParams, Response, Blob, TextEncoder, TextDecoder, Uint8Array, crypto: webcrypto, btoa, atob,
     setTimeout: setTimer, clearTimeout: id => timers.delete(id), HYPERRIG_TONE3000_KEY: options.key || 't3k_pub_example123'};

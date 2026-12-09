@@ -20,10 +20,10 @@ _SAVE_NEW = '''try {
 
 
 def adapt(name: str, source: bytes) -> bytes:
-    if name not in {"tank-mini.html", "product-share.js"}:
+    if name not in {"index.html", "product-share.js"}:      # index.html: the editor's page
         return source
     text = source.decode("utf-8")
-    if name == "tank-mini.html":
+    if name == "index.html":
         if "patchstorage-mobile.js" in text or "patchstorage-core.js" in text:
             raise ValueError("Android Patchstorage scripts are already installed")
         if text.count('src="product-share.js"') != 1:

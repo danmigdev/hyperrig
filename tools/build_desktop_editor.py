@@ -131,7 +131,8 @@ def version_resource(version, revision):
     a, b, c, d = version_numbers(version)
     fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, a << 16 | b, c << 16 | d, a << 16 | b, c << 16 | d, 0x3F, 0x2 if '-' in version else 0,
                         0x40004, 1, 0, 0, 0)
-    texts = {'FileDescription': 'HyperRig for TANK-MINI', 'ProductName': 'HyperRig', 'InternalName': PROGRAM, 'OriginalFilename': PROGRAM + '.exe',
+    # The program's name in Windows (the task manager shows the description): it edits a TANK-MINI and a Raspberry Pi.
+    texts = {'FileDescription': 'HyperRig', 'ProductName': 'HyperRig', 'InternalName': PROGRAM, 'OriginalFilename': PROGRAM + '.exe',
              'FileVersion': version, 'ProductVersion': version, 'Comments': revision,
              'LegalCopyright': 'See the folder licenses. Includes Electron (c) OpenJS Foundation and Electron contributors.'}
     strings = aligned([block(k, v.encode('utf-16-le') + b'\0\0', True) for k, v in texts.items()])
@@ -318,7 +319,7 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
     files[inside + 'icon.png'] = pictures[256]
     files[inside + 'manifest.json'] = editor.encoded(manifest)
     files[inside + 'package.json'] = editor.encoded({'name': 'hyperrig', 'productName': 'HyperRig', 'version': version, 'main': 'main.js', 'private': True,
-                                                     'description': 'HyperRig for TANK-MINI'})
+                                                     'description': 'HyperRig'})
     files['README.txt'] = (README_INSTALLER if firmware else README).format(version=product['version']).replace('\n', '\r\n').encode('utf-8')
     if installer_preview:
         files['README.txt'] = (f"HyperRig installer preview {version}\r\nPedal firmware {manifest['firmware']}\r\n"

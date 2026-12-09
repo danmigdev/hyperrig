@@ -119,7 +119,7 @@ def payload(bundle, key=None, build_type='debug', version_code=None):
                 source = mobile_tone(source, key)
             for adapter in ADAPTERS:
                 source = adapter.adapt(name, source)
-            if name == 'tank-mini.html':
+            if name == editor.PAGE_FILE:
                 source = mobile_identity(source, info)
             files[name] = source
     for name in LICENSES:

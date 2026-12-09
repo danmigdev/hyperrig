@@ -119,7 +119,7 @@ class Release(unittest.TestCase):
         with zipfile.ZipFile(self.out / 'one.zip') as z:
             self.assertEqual({n: z.read(n) for n in z.namelist()}, files)
 
-    PAGES = {'tank-mini.html': b'<!doctype html>', 'product-backup.js': b'// code'}
+    PAGES = {'index.html': b'<!doctype html>', 'product-backup.js': b'// code'}
 
     def editor(self, pages=None, area=b'image', version='0.2.0', more=None, changed=None):
         """An editor archive as finish makes it: the bundle under editor/, its record naming each file."""
@@ -283,11 +283,11 @@ class Release(unittest.TestCase):
                 (self.out / 'release').rmdir()
             with self.assertRaisesRegex(ValueError, message):
                 release.verify(self.made(extra, editor=editor))
-        refused('not its bundle', self.editor(changed={'editor/editor/web/tank-mini.html': b'<!doctype html> changed'}))
+        refused('not its bundle', self.editor(changed={'editor/editor/web/index.html': b'<!doctype html> changed'}))
         refused('not its bundle', self.editor(more={'editor/editor/web/more.js': b'x'}))
         refused('another firmware', self.editor(area=b'other'))
         refused('another firmware', self.editor(version='0.2.1'))
-        refused('not the editor of the program', self.editor(pages={**self.PAGES, 'tank-mini.html': b'<!doctype html> other'}))
+        refused('not the editor of the program', self.editor(pages={**self.PAGES, 'index.html': b'<!doctype html> other'}))
         refused('not the editor of the program', extra={'HyperRig/resources/app/editor/web/more.js': b'x'})
         refused('must not be shipped', self.editor(more={'editor/pedal-backup.json': b'x'}))
         notices = self.editor()

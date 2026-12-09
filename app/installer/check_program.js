@@ -157,7 +157,7 @@ const LOCKS = `(async () => {
   out.node = [typeof require, typeof process, typeof module].join();
   out.secure = isSecureContext; out.origin = origin;
   await no("https", () => fetch("https://github.com/"));
-  await no("the editor's files", () => fetch("hyperrig://editor/tank-mini.html"));
+  await no("the editor's files", () => fetch("hyperrig://editor/index.html"));
   await no("eval", () => (0, eval)("1"));
   await no("inline script", () => new Promise((ok, bad) => { const s = document.createElement("script"); s.textContent = "window.__x = 1"; document.head.append(s); setTimeout(() => window.__x ? ok() : bad(), 60); }));
   await no("midi", () => navigator.requestMIDIAccess({ sysex: true }));
@@ -331,7 +331,7 @@ function stockFlash(unit) {
       await run.picture(`8-${w}`);
     }
     await run.press("editor-first");      // finished from the loader: the editor is asked for the presets to start with
-    await run.until("location.href.startsWith('hyperrig://editor/tank-mini.html?first=1')", "the editor, after a first install");
+    await run.until("location.href.startsWith('hyperrig://editor/?first=1')", "the editor, after a first install");
     await run.until("!!document.getElementById('hrFirmware') && !!document.querySelector('#miniPortStatus .hrinst')", "the ways back to the installer");
     /* the way in the settings; the bar has no button for it */
     await run.until("!!document.getElementById('hrFirmware') && !document.getElementById('hrFwBtn')", "the Firmware part of the settings");

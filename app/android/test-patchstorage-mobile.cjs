@@ -24,7 +24,7 @@ function setup(responder = () => ok([]), enabled = true, coreEnabled = true) {
   const window = {Capacitor: {Plugins: enabled ? {ServiceHttp: {request: async options => {
     calls.push(options); return responder(options, calls.length);
   }}} : {}}, fetch: async (...args) => { passthrough.push(args); return new Response('untouched'); }};
-  const context = vm.createContext({window, location: new URL('https://localhost/tank-mini.html'),
+  const context = vm.createContext({window, location: new URL('https://localhost/'),
     URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, Response, Request, Headers, DOMException, atob});
   if (coreEnabled) vm.runInContext(assets['patchstorage-core.js'], context);
   vm.runInContext(assets['patchstorage-mobile.js'], context);

@@ -192,19 +192,19 @@ process.stdout.write([...tested].sort().join(' '));
         ui = self.files['editor/web/mini-ui.js'].decode('utf-8')
         self.assertIn('not qualified', ui)
         self.assertEqual(ui.count(editor.REVISION), 2, 'the tab title and the bar name the revision')
-        page = self.files['editor/web/tank-mini.html'].decode('utf-8')
+        page = self.files['editor/web/' + editor.PAGE_FILE].decode('utf-8')
         self.assertNotIn('v4 preview', page)
         self.assertIn('MINI source build', page)
 
     def test_the_page_holds_the_same_profile(self):
-        page = self.files['editor/web/tank-mini.html'].decode('utf-8')
+        page = self.files['editor/web/' + editor.PAGE_FILE].decode('utf-8')
         embedded, _ = json.JSONDecoder().raw_decode(page.split(editor.MARKER, 1)[1])
         self.assertEqual(embedded, self.profile)
 
     def test_the_protocol_code_of_the_page_is_the_v4_one(self):
         # Only the profile, three version labels and the changes for a new preset differ.
         old = (editor.BASE / 'web/tankmini.html').read_bytes().decode('utf-8')
-        new = self.files['editor/web/tank-mini.html'].decode('utf-8')
+        new = self.files['editor/web/' + editor.PAGE_FILE].decode('utf-8')
         for before, after in editor.PAGE:
             new = new.replace(after, before)
         strip = lambda h: (h.split(editor.MARKER, 1)[0],
@@ -264,7 +264,7 @@ class ProductEditor(unittest.TestCase):
         cls.area = {**AREA, 'product': cls.PRODUCT}
         cls.files = editor.files_of(cls.area)
         cls.profile = json.loads(cls.files['editor/profile.json'])
-        cls.page = cls.files['editor/web/tank-mini.html'].decode('utf-8')
+        cls.page = cls.files['editor/web/' + editor.PAGE_FILE].decode('utf-8')
 
     def payload(self, **more):
         return {'profile': self.profile, 'source': self.files['editor/web/mini-profile.js'].decode('utf-8'), 'pong': PONG,
@@ -848,6 +848,17 @@ for(const c of ['IRBEGIN 4 0 48','ISAVE 0 x','ILOAD 0','IDEL 0','IREAD 0','LDBEG
         self.assertNotIn('MINI source build', self.page)
         self.assertNotIn('TANK MINI', self.page)
         self.assertIn('0123456789abcdef', self.files['editor/DERIVATION.txt'].decode('utf-8'))
+
+    def test_the_page_names_no_device(self):
+        # The page is the editor's index, the v4 package's page that sent to it gone: the editor edits a TANK-MINI and a Pi.
+        self.assertEqual(editor.PAGE_FILE, 'index.html')
+        self.assertEqual([n for n in self.files if 'tank' in n.lower()], [])
+        self.assertIn(editor.MARKER, self.page)
+        self.assertIn('<title>HyperRig</title>', self.page)
+        ui = self.files['editor/web/mini-ui.js'].decode('utf-8')
+        self.assertIn(editor.DEVICES, ui)
+        for text in (self.page, ui):
+            self.assertNotIn('HyperRig for TANK-MINI', text)
 
     def test_the_bundle_of_a_product_checks(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as temp:

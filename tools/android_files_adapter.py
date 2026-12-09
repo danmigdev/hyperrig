@@ -73,10 +73,10 @@ _USB_ONLY = '''/* Android does not expose the USB diagnostic transport required 
 
 
 def adapt(name: str, source: bytes) -> bytes:
-    if name not in {"tank-mini.html", "product-backup.js", "product-loudness-ui.js"}:
+    if name not in {"index.html", "product-backup.js", "product-loudness-ui.js"}:      # index.html: the editor's page
         return source
     text = source.decode("utf-8")
-    if name == "tank-mini.html":
+    if name == "index.html":
         text = _once(text, "<head>", '<head>\n<script src="files-mobile.js"></script>')
         text = _once(text, _SAVE_OLD, _SAVE_NEW)
         text = _once(text, _EXPORT_OLD, _EXPORT_NEW)
