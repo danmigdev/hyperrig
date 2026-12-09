@@ -27,6 +27,18 @@ int hr_pedal_flash_read(uint32_t at, void *to, uint32_t count);
  * pedal's library beside it (hrnam.c, hr_nam_keep). 0, or -1. */
 int hr_pedal_flash_put(uint32_t at, const void *from, uint32_t count);
 
+/* Copies in series, one chain longer than a pedal's: before each hr_pedal_block of a copy fed by the one before it, how it is fed
+ * and with what (128 samples a side, the application's own scale: what hr_pedal_held gave of that copy). HR_PEDAL_FED_MONO: LEFT
+ * in place of the sound where the first bank begins (for a copy whose first bank or AMP plays; the caller makes the mean of two
+ * sides). HR_PEDAL_FED_STEREO: LEFT there (the first bank empty, the AMP off) and RIGHT as the second bank's right side.
+ * HR_PEDAL_FED_NONE: the card's input, as a pedal. Kept until it is given again. */
+enum { HR_PEDAL_FED_NONE, HR_PEDAL_FED_MONO, HR_PEDAL_FED_STEREO };
+void hr_pedal_feed(int how, const int32_t *left, const int32_t *right);
+/* What the copy in use held behind its second bank and the global EQ in its last block, both sides (the left twice where the
+ * sound was mono there), at the application's scale. 0, or -1 when the block did not get there (its banks paused, a tuner's
+ * mute): then its output is what goes on. */
+int hr_pedal_held(int32_t *left, int32_t *right);
+
 /* What makes a block go by while a line of the console waits for the sound task (it calls hr_pedal_block once): a program
  * with a sound card gives its own; unless given, a block of silence goes by. */
 void hr_pedal_between(void (*block)(void *to), void *to);

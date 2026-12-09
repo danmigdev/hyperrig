@@ -703,6 +703,83 @@ int hr_pedal_use(int pedal)
     return was;
 }
 
+/* --- copies in series ---
+ *
+ * One chain longer than a pedal's is made of copies of the application one behind the other (tools/lift_base_pedal.py, CHAIN):
+ * each copy is fed by the one before it as the application holds the sound inside, at its scale and with its headroom (no 24-bit
+ * step), and gives what it holds behind its second bank and the global EQ. A copy fed mono has it where its first bank begins
+ * (before that bank and its AMP); a copy fed in stereo has the left side there (its first bank is empty and its AMP off: the
+ * left goes through to the second bank as it is) and the right side as the second bank's right, put where its first block
+ * begins, once the stage has said that no right side is there yet. What a copy's own input stages make of its card's input is
+ * then not heard: they are as neutral as the service sets them, the first copy's are the chain's. */
+static struct chain {
+    int how, right_due, held;
+    int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES], held_left[HR_PEDAL_FRAMES], held_right[HR_PEDAL_FRAMES];
+} chains[HR_PEDAL_PEDALS];
+
+void hr_pedal_feed(int how, const int32_t *left, const int32_t *right)
+{
+    struct chain *k = &chains[in_use];
+    k->how = how == HR_PEDAL_FED_MONO || how == HR_PEDAL_FED_STEREO ? how : HR_PEDAL_FED_NONE;
+    if (k->how != HR_PEDAL_FED_NONE)
+        memcpy(k->left, left, sizeof k->left);
+    if (k->how == HR_PEDAL_FED_STEREO)
+        memcpy(k->right, right, sizeof k->right);
+}
+
+int hr_pedal_held(int32_t *left, int32_t *right)
+{
+    const struct chain *k = &chains[in_use];
+    if (!k->held)
+        return -1;
+    memcpy(left, k->held_left, sizeof k->held_left);
+    memcpy(right, k->held_right, sizeof k->held_right);
+    return 0;
+}
+
+#ifdef HR_PEDAL_CHAIN_RIGHT
+void f_dsp_stage_stage(struct hr_cpu *c)
+{
+    struct chain *k = &chains[in_use];
+    const uint32_t stage = c->r[0], samples = c->r[1], count = c->r[2];
+    uint32_t i;
+    if (stage == 0 && k->how != HR_PEDAL_FED_NONE && count == HR_PEDAL_FRAMES)
+        for (i = 0; i < HR_PEDAL_FRAMES; ++i)
+            ST32(samples + 4u * i, (uint32_t)k->left[i]);
+    k->right_due = stage == 1 && k->how == HR_PEDAL_FED_STEREO;
+    f_dsp_stage_stage_translated(c);
+    k->right_due = 0;
+}
+
+void f_effect_processing_individual(struct hr_cpu *c)
+{
+    struct chain *k = &chains[in_use];
+    uint32_t i;
+    if (k->right_due) {                                 /* the second bank's first block: its right side is the one fed */
+        k->right_due = 0;
+        for (i = 0; i < HR_PEDAL_FRAMES; ++i)
+            ST32(HR_PEDAL_CHAIN_RIGHT + 4u * i, (uint32_t)k->right[i]);
+        ST8(HR_PEDAL_CHAIN_RIGHT_VALID, 1u);
+    }
+    f_effect_processing_individual_translated(c);
+}
+
+void f_biquad_chain_process(struct hr_cpu *c)
+{
+    struct chain *k = &chains[in_use];
+    const uint32_t samples = c->r[0];
+    uint32_t i;
+    int stereo;
+    f_biquad_chain_process_translated(c);
+    stereo = LD8U(HR_PEDAL_CHAIN_STEREO) && LD8U(HR_PEDAL_CHAIN_RIGHT_VALID);
+    for (i = 0; i < HR_PEDAL_FRAMES; ++i) {
+        k->held_left[i] = (int32_t)LD32(samples + 4u * i);
+        k->held_right[i] = stereo ? (int32_t)LD32(HR_PEDAL_CHAIN_RIGHT + 4u * i) : k->held_left[i];
+    }
+    k->held = 1;
+}
+#endif
+
 void hr_pedal_midi_out(void (*send)(const uint8_t *bytes, unsigned count, void *to), void *to)
 {
     int k;
@@ -967,6 +1044,7 @@ static int begin(const char *image, int mode, int switched_on)
 void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right)
 {
     int i;
+    chains[in_use].held = 0;
     if (fault || !hr_memory) {
         memset(left, 0, HR_PEDAL_FRAMES * sizeof *left);
         memset(right, 0, HR_PEDAL_FRAMES * sizeof *right);

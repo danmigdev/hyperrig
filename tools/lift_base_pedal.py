@@ -71,6 +71,13 @@ HIGH_PASS, RESAMPLING = 'L01c21cb8', 'effect_resampling_down'
 # What the Pi does otherwise than the pedal, because it has more than the pedal (platform/rpi/core/hrpedal.c): the effects' pool
 # (take and give) in the memory above the pedal's own, and the time budget of a block (set_input) four times the pedal's.
 OWN = ('pool_callbacks_pool_take', 'pool_callbacks_pool_give', 'audio_task_set_input')
+# Copies of the application in series, as one chain longer than a pedal's (platform/rpi/core/hrpedal.c, the chain): a copy is fed
+# by the one before it where its first bank begins (dsp_stage_stage, stage 0) and, for its second bank's right side, where the
+# second bank's first block begins (effect_processing_individual); what it holds behind its second bank is taken behind the
+# global EQ (biquad_chain_process, called once, by the audio task). The places: read where the audio task, back from that call,
+# looks whether the second bank is in stereo, whether its right side is there, and where that side is.
+CHAIN = ('dsp_stage_stage', 'effect_processing_individual', 'biquad_chain_process')
+CHAIN_FROM, CHAIN_GEQ = 'audio_task_task', 'biquad_chain_process'
 # HyperRig's own part of each turn of the pedal's control scan (hyperrig_panel_turn, every 10 ms or more): of its steps the
 # ones that need none of the pedal's hardware, in its order, with the milliseconds for those that take them (True). Not the
 # switches' pairs, the USB audio, Bluetooth, the wheel and the battery: the volume is made of the MIDI's alone, as on a pedal
@@ -185,6 +192,32 @@ def driver_places(program):
     return [(word, ram_constant(program, name)) for word, name in DRIVER_PLACES]
 
 
+def chain_places(program):
+    """The chain's places (CHAIN): the first three addresses of the RAM that the audio task puts in r0 behind its one call of the
+    global EQ, which are the byte that says the second bank is in stereo, the byte that says its right side is there, and that
+    side's samples, in that order."""
+    function = lift_listing.Function(program, CHAIN_FROM, program.functions[CHAIN_FROM])
+    items, geq = sorted(function.items), program.functions[CHAIN_GEQ]
+    calls = []
+    for k, at in enumerate(items):
+        size, text = program.decode(at)[2:]
+        m = re.fullmatch(r'call (-?\d+)', text)
+        if m and at + size + int(m[1]) == geq:
+            calls.append(k)
+    if len(calls) != 1:
+        raise SystemExit(f'{CHAIN_FROM} calls {CHAIN_GEQ} {len(calls)} times: the chain of copies expects once')
+    found = []
+    for at in items[calls[0] + 1:]:
+        m = re.fullmatch(r'r0 = (\d+)', program.decode(at)[3])
+        if m and 0x1C00000 <= int(m[1]) < 0x2000000:
+            found.append(int(m[1]))
+            if len(found) == 3:
+                break
+    if len(found) != 3 or len(set(found)) != 3:
+        raise SystemExit(f'behind {CHAIN_GEQ} {CHAIN_FROM} names {found}: not the three places the chain of copies expects')
+    return list(zip(('STEREO', 'RIGHT_VALID', 'RIGHT'), found))
+
+
 def layers_mirror(lifted):
     """Whether the build's layers write their outputs a second time below the mark: all four read it, or none."""
     found = set()
@@ -215,9 +248,10 @@ def main(argv=None):
     driver = DRIVER if 'hr_capture_join_taps' in program.functions else ()
     native = NATIVE + driver
     nam = NAM if 'hyperrig_effect_process' in program.functions else ()
+    chain = CHAIN if all(name in program.functions for name in CHAIN + (CHAIN_FROM,)) else ()
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
     more = (MORE + (HEAD,) + main_task + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
-            + tuple(x for name in native + OWN + nam + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
+            + tuple(x for name in native + OWN + nam + chain + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
     hooks = (console.SEND, PAUSE, HOLD, TAKE, GIVE, SUBMIT, TRANSFORM) + ((DELAY, NOW) if main_task else ())
     if sound.lift(elf, args.out, where, at, more=more, hooks=hooks, by_hand=console.BY_HAND + absent, flash=True):
         print('some function that these reach is not translated: see above')
@@ -272,6 +306,8 @@ def main(argv=None):
              *(f'#define HR_PEDAL_CAPTURE_{word} {address:#x}u' for word, address in (driver_places(program) if driver else ())),
              "/* HyperRig's frame for effects, when the Pi adds its own type to it (hrnam.c): the word that ends the ids, the stages' table */",
              *(f'#define HR_PEDAL_{word} {where[name]:#x}u' for word, name in (NAM_PLACES if nam else ())),
+             "/* the chain of copies (CHAIN): the bytes that say the second bank is in stereo and that its right side is there, that side */",
+             *(f'#define HR_PEDAL_CHAIN_{word} {address:#x}u' for word, address in (chain_places(program) if chain else ())),
              "/* the high-pass's record (switched_high_pass_switch), the resamplers' tables of filters: pairs of taps, and where the taps are */",
              f'#define HR_PEDAL_HIGH_PASS {where[HIGH_PASS]:#x}u',
              *(f'#define HR_PEDAL_RESAMPLING_{name} {address:#x}u' for name, address in zip(('COUNTS', 'TAPS'), resampling_tables(program))),
