@@ -15,14 +15,14 @@ This is new in 1.5.0 and not released yet. It was built, installed and tried on 
 
 ## Install HyperRig on the Pi
 
-1. Start the Windows program. In the box that asks to connect, choose **Connect to a Raspberry Pi**. The program looks for HyperRig on your network: a new Pi has none yet.
+1. Start the Windows program. In the box that asks to connect, choose **Install HyperRig on a Raspberry Pi…**.
 2. Type the Pi's name, `hyperrig.local`, or its address. Below, type the Pi's user and that user's password, and choose **Install HyperRig on it**. It takes about ten seconds.
-3. The program makes the Pi's key, keeps it, and connects. From then on it finds the Pi and connects by itself, as with a pedal.
+3. The program connects to the Pi. From then on it finds the Pi and connects by itself, as with a pedal on its cable: nothing to type, no code. With a pedal on USB, the pedal comes first; the device menu in the header lists the devices found and switches between them.
 
 The password is used for the install and is not kept. To update HyperRig on the Pi, install again from a newer program: your presets, captures and cab IRs stay on the Pi.
 
-::: note The key
-The Pi only takes an editor that has its key. The key itself never goes over the network: the editor shows that it has it. That keeps other computers of your network away from the Pi; it does not hide what an editor and the Pi say to each other, so use it on a network of your own.
+::: note Your network
+As installed, the Pi takes any editor of your network, one at a time, as a pedal takes the computer it is plugged into. What an editor and the Pi say to each other is not hidden: use it on a network of your own.
 :::
 
 ## Turn the sound on
@@ -50,18 +50,30 @@ The Pisound has two inputs. With **Lines** on **Two**, the Pi runs two HyperRigs
 
 The Pisound has one gain knob for both inputs, and no phantom power: a microphone needs a preamplifier of its own. MIDI goes to both lines, so give each line its own MIDI channel in its MIDI settings.
 
+### A vocal preset for each guitar preset
+
+The two lines keep their own presets, so one vocal preset can serve many guitar presets. A guitar preset can call up a preset of line 2 by itself: in the editor connected to line 1, open the preset's menu and choose **Vocal preset**. A scene's menu has the same choice. When that preset or scene is engaged, from the editor, MIDI or anything else, line 2 loads the vocal preset you chose; a preset or scene with none leaves line 2 as it is. The Pi keeps these links and follows them with no editor open.
+
 ## MIDI
 
 With a **MIDI device** chosen, program changes choose presets and controllers do what they do on the pedal: see [MIDI mapping and feedback](midi.md). The Pi also sends its own changes to the device's MIDI output, as the pedal does over its port: the preset, the scene, the bypass, the blocks and the tuner, so a controller's lights follow it. When the device is chosen it gets the whole state at once. A device with no MIDI output is only heard.
 
+## Captures as blocks
+
+On the Pi a NAM capture can also be a block of the chain, as many as the Pi's processor takes, anywhere in it: **NAM Capture**, among the amps when you add a block.
+
+| Knob | What it does |
+|---|---|
+| **Capture** | Which capture of your library the block plays. |
+| **Gain** | How hard the signal drives the capture, -24 to +24 dB. |
+| **Level** | Louder or softer after the capture, -30 to +12 dB. |
+| **Mix** | The capture against the sound as it came in. 100% is all capture. |
+
+A capture block sounds as the amp does with the same capture. A Raspberry Pi 4 plays six captures at once, the amp counting as one when it is on; the editor's processor meter shows what is left. Captures you add to the library on a Pi go into it without changing what the amp plays; replacing the capture the amp plays changes the amp too, as on the pedal. A preset with capture blocks, loaded on a pedal, plays without them.
+
 ## From a phone
 
-The [Android app](android.md) reaches the Pi over your Wi-Fi, not over Bluetooth:
-
-1. In the Windows program, connected to the Pi: **Settings**, **Connections**, **Raspberry Pi**, **Let a device in**. It shows a code of six digits and the Pi's address.
-2. In the app, in the box that asks to connect: **Connect to a Raspberry Pi**. Type the address and, in place of the key, the code, within a minute.
-
-The code lets one device in. The app keeps the key it gets with it, and connects with it from then on. **Use a pedal** goes back to Bluetooth.
+The [Android app](android.md) reaches the Pi over your Wi-Fi, not over Bluetooth. Tap **Connect**: the app looks for a Pi on the Wi-Fi first and connects to the one that answers, and looks for a pedal over Bluetooth when none does. The device menu in the header has **Use a pedal over Bluetooth**, which the app keeps as your choice until you choose a Pi there again.
 
 ## What is different from the pedal
 
@@ -74,6 +86,5 @@ The code lets one device in. The app keeps the key it gets with it, and connects
 
 ## If it does not connect
 
-- **No Raspberry Pi of that name was found**: type its address instead of `hyperrig.local`; your router shows it, and the Windows program shows it when it finds the Pi.
-- **The key is not this Raspberry Pi's**: the Pi was installed again from another program, which made a new key. Use **Let a device in** from that program, or install again.
+- **The editor does not find the Pi**: the Pi and the computer or phone have to be on the same network, and some networks do not pass the editor's search (a guest Wi-Fi, for example). In the app, the box that asks to connect then offers to type the Pi's name, `hyperrig.local`, or its address; your router shows the address.
 - **The Raspberry Pi is in use by another editor**: one editor at a time. Disconnect the other one.

@@ -78,7 +78,7 @@ class Sources(unittest.TestCase):
     def test_the_layer_has_no_copy_of_the_firmwares_sound_code(self):
         # One source for the pedal and for the Pi: the effects are the firmware's files, and what is beside them was written for here.
         self.assertEqual(sorted(p.name for p in (PLATFORM / 'core').iterdir()),
-                         ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrfast.c', 'hrfft.c', 'hrfft.h', 'hrkey.c', 'hrkey.h', 'hrlimit.c', 'hrlimit.h', 'hrpedal.c', 'hrpedal.h', 'hrrig.c', 'hrrig.h', 'hrtune.c', 'hrtune.h',
+                         ['hrbase.c', 'hrbase.h', 'hrcab.c', 'hrcab.h', 'hrcore.c', 'hrcore.h', 'hrfast.c', 'hrfft.c', 'hrfft.h', 'hrkey.c', 'hrkey.h', 'hrlimit.c', 'hrlimit.h', 'hrnam.c', 'hrnam.h', 'hrpedal.c', 'hrpedal.h', 'hrrig.c', 'hrrig.h', 'hrtune.c', 'hrtune.h',
                           'hrwav.c', 'hrwav.h', 'hrws.c', 'hrws.h'])
         for name in ('hrcab.c', 'hrlimit.c', 'hrrig.c', 'hrwav.c'):
             text = (PLATFORM / 'core' / name).read_text(encoding='utf-8')

@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FileSavePlugin.class);
         registerPlugin(ServiceHttpPlugin.class);
+        registerPlugin(PiFindPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

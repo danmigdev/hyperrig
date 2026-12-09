@@ -121,7 +121,10 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     assert 'said.same === true && chosen && chosen.place.host === place.host ? chosen.key : null' in MAIN
     assert 'said.same === true && k && placeOf(k.place).host === place.host ? k.key : null' in web
     assert page.count('post("choose", JSON.stringify({ place, same: true }))') == 1
-    assert 'if (what === "find") return json({ found: [], web: true });' in web and 'if (what === "install") return json({ error:' in web
+    # the app looks for Pis with its own piece only (PiFindPlugin: the desktop program's "HRPI?"), a page of this computer not at all
+    looks = web[web.index('if (what === "find")'):web.index('if (what === "install")')]
+    assert 'if (!LOOKS) return json({ found: [], web: true });' in looks and looks.count('Capacitor.Plugins.PiFind.find({ wait: 1200, to })') == 1
+    assert 'const LOOKS = APP && ' in page and 'isPluginAvailable("PiFind")' in page and 'if (what === "install") return json({ error:' in web
     assert 'crypto.subtle.sign("HMAC"' in web and 'localStorage' in web and 'localStorage' not in page[:page.index('function webSide()')]
 
 

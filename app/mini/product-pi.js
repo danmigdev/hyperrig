@@ -15,13 +15,17 @@
  * In the Android app there is no desktop program, and the web view has no plain connections: the page reaches the Pi itself,
  * with a WebSocket to the service's next port (platform/rpi/tools/hr_service.c), and answers the requests above here (web,
  * below), with the same words. The Pi's name and key are kept in the app's own storage, which is the app's alone and is not
- * backed up. A page of this computer's own (http://localhost) does the same, for a trial. Neither can look for Pis on the
- * network or install HyperRig on one: the desktop program does those. In the app the Pi is a port of the serial kind, which
- * the web view has none of otherwise: the page's transport is that one while a Pi is chosen, and Bluetooth again after. */
+ * backed up. A page of this computer's own (http://localhost) does the same, for a trial. The app looks for Pis on the network
+ * with a piece of its own (app/android, PiFindPlugin: the desktop program's "HRPI?"), so that Connect there takes a Pi that
+ * answers as the desktop program does, and Bluetooth when none does; neither installs HyperRig on a Pi: the desktop program
+ * does that. In the app the Pi is a port of the serial kind, which the web view has none of otherwise: the page's transport is
+ * that one while a Pi is chosen, and Bluetooth again after. */
 (() => {
   if (typeof navigator === "undefined" || typeof fetch !== "function") return;
   const APP = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
   const WEB = APP || /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(location.origin);
+  /* the app looks for Pis on the network itself (app/android: PiFindPlugin), as the desktop program does; a page of this computer cannot */
+  const LOOKS = APP && typeof globalThis.Capacitor.isPluginAvailable === "function" && globalThis.Capacitor.isPluginAvailable("PiFind");
   if (!WEB && !navigator.serial) return;
   const sentence = text => (text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "");
   const web = WEB ? webSide() : null;
@@ -165,7 +169,15 @@
           return json({ place: labelOf(place), keyed: !!key });
         }
         if (what === "forget") { keep(null); return new Response(null, { status: 204 }); }
-        if (what === "find") return json({ found: [], web: true });
+        if (what === "find") {
+          /* the app looks with its own piece (PiFindPlugin): the networks' machines, and the Pi it used last by its address */
+          if (!LOOKS) return json({ found: [], web: true });
+          const last = k ? placeOf(k.place) : null, to = last && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(last.host) ? [last.host] : [];
+          const said = await globalThis.Capacitor.Plugins.PiFind.find({ wait: 1200, to });
+          const found = (said && Array.isArray(said.found) ? said.found : []).filter(one => one && placeOf(one.place)).slice(0, 16)
+            .map(one => ({ place: labelOf(placeOf(one.place)), address: String(one.address || ""), keyed: !!one.keyed, version: String(one.version || ""), name: String(one.name || "") }));
+          return json({ found });
+        }
         if (what === "install") return json({ error: "HyperRig is put on a Raspberry Pi from the desktop program" }, 409);
         if (!k) return new Response("", { status: 404 });
         if (what === "service") {
@@ -225,7 +237,13 @@
     readable: null, writable: null,
     getInfo: () => ({}),
     async open() {
-      if (web) return web.open(this);
+      if (web) {
+        try { return await web.open(this); } catch (e) {
+          /* in the app as on the desktop: a Pi that is not there is looked for again the next time, and Bluetooth is there too */
+          if (LOOKS && !piByHand) { is.place = ""; show(); }
+          throw e;
+        }
+      }
       const r = await post("open");
       if (!r.ok) {
         /* the Pi is not there (switched off, another network): the next time the page asks for a port, the editor looks again */
@@ -261,16 +279,21 @@
    * HyperRig on a Raspberry Pi of this network, the one this editor used last when it is there, else the first that answers
    * (a Pi's first line before its second). The desktop program looks (pi/find) when the page asks for a port and has none, at
    * most once in a few seconds; a Pi that asks for a key (setup.sh key on) is taken only with the key this editor kept for it. A
-   * Pi chosen in the header's menu stays the port with a pedal on the cable too, until the pedal is chosen there. The app cannot
-   * look: there the Pi that was chosen is the port. */
-  const look = { at: 0, busy: null, found: [], pedal: false };
+   * Pi chosen in the header's menu stays the port with a pedal on the cable too, until the pedal is chosen there. In the app a
+   * pedal is reached over Bluetooth, which cannot be known without a search of its own: there Connect looks for a Pi first (the
+   * one used last, else the first that answers) and goes to Bluetooth when none answers, unless the person chose a pedal (in the
+   * box or in the header's menu: kept until a Pi is chosen again). */
+  const look = { at: 0, busy: null, found: [], pedal: false, none: false };
   let piByHand = false;
+  const PEDAL_KEPT = "hyperrig.pi.pedal";
+  const pedalChosen = value => { try { if (value === undefined) return localStorage.getItem(PEDAL_KEPT) === "1"; if (value) localStorage.setItem(PEDAL_KEPT, "1"); else localStorage.removeItem(PEDAL_KEPT); } catch (e) {} return !!value; };
   async function use(place) {
     try {
       const r = await post("choose", JSON.stringify({ place }));
       if (!r.ok) return false;
       const said = await r.json();
       is.place = said.place; is.keyed = !!said.keyed; is.last = said.place;
+      if (web) pedalChosen(false);
       serialKind();
       show();
       return true;
@@ -285,14 +308,15 @@
     try { look.pedal = (await own.getPorts()).length > 0; } catch (e) {}
   }
   async function lookForPi(force) {
-    if (web || !is.here || is.fixed) return false;
+    if ((web && !LOOKS) || !is.here || is.fixed) return false;
     if (look.busy) return look.busy;
     if (!force && Date.now() - look.at < 4000) return false;
     look.busy = (async () => {
       await refresh();
       if (look.pedal && !piByHand) return false;        // a pedal on the cable comes first
       const rank = one => (one.place === is.last ? 0 : 2) + (/:\d+$/.test(one.place) ? 1 : 0);
-      for (const one of [...look.found].sort((a, b) => rank(a) - rank(b))) if (await use(one.place)) return true;
+      for (const one of [...look.found].sort((a, b) => rank(a) - rank(b))) if (await use(one.place)) { look.none = false; return true; }
+      look.none = true;
       return false;
     })();
     try { return await look.busy; } finally { look.busy = null; }
@@ -317,6 +341,10 @@
     piByHand = !!place;
     if (place) {
       if (!(await use(place))) { if (typeof toast === "function") toast("The Raspberry Pi " + place + " did not answer.", "err"); return; }
+    } else if (web) {                                   // the app: the pedal over Bluetooth, kept as the choice until a Pi is chosen
+      try { await post("forget"); } catch (e) {}
+      pedalChosen(true);
+      is.place = ""; serialKind(); show();
     } else { is.place = ""; serialKind(); show(); }
     if (typeof connect === "function" && typeof S !== "undefined" && !S.connected && !S.connecting) connect();
   }
@@ -375,9 +403,10 @@
     }
     mine.querySelector("#hrPiSay").textContent = is.place ? "HyperRig on a Raspberry Pi: " + is.place + "." : "";
     const go = mine.querySelector("#hrPiGo");
-    if (web) {                                          // the app cannot look for a Pi: its name, and its key or code where it asks for one
-      go.textContent = is.place ? "Change" : "Connect to a Raspberry Pi";
-      go.hidden = is.fixed;
+    if (web) {                                          // a Pi by its name, and its key or code where it asks for one
+      /* the app finds a Pi by itself: the name by hand only when none answered (a network that lets no datagram to all through) */
+      go.textContent = is.place ? "Change" : LOOKS ? "Type the Raspberry Pi's address…" : "Connect to a Raspberry Pi";
+      go.hidden = is.fixed || (LOOKS && !is.place && !look.none);
       mine.querySelector("#hrPiNo").hidden = !is.place;
     } else {                                            // the desktop program finds a Pi by itself: here only HyperRig is put on one
       go.textContent = "Install HyperRig on a Raspberry Pi…";
@@ -443,6 +472,10 @@
     } else if (!web && sub.textContent === "Plug it in over USB and click Connect.") {
       text.textContent = "Not connected";
       sub.textContent = "Plug the pedal in over USB, or switch on the Raspberry Pi on this network, and click Connect.";
+    } else if (LOOKS && sub.textContent === "Switch the pedal on, keep it near and tap Connect (Bluetooth).") {
+      text.textContent = "Not connected";
+      sub.textContent = pedalChosen() ? "Switch the pedal on, keep it near and tap Connect (Bluetooth)."
+        : "Switch on the pedal (keep it near) or the Raspberry Pi on this Wi-Fi, and tap Connect.";
     }
   }
   async function choose() {
@@ -462,6 +495,7 @@
   }
   async function forget() {
     try { await post("forget"); } catch (e) {}
+    if (web) pedalChosen(true);
     is.place = ""; is.keyed = false;
     serialKind();
     document.getElementById("hrPiForm").hidden = true;
@@ -513,6 +547,8 @@
     section.querySelector("#hrPiOther").hidden = lines.count < 2;
     section.querySelector("#hrPiOther").textContent = "Edit line " + (3 - lines.line);
     section.querySelector("#hrPiOther").disabled = sound.busy;
+    /* a device is let in with a code only by a Pi that asks for a key (setup.sh key on): as installed it takes any editor */
+    section.querySelector("#hrPiPair").parentElement.hidden = section.querySelector("#hrPiPairSay").hidden = !is.keyed;
     section.querySelector("#hrPiLinesSay").textContent = lines.why ? "Line 2 is not there: " + lines.why + "."
       : lines.count < 2 ? "One line: one instrument and its chain."
       : "Two lines, each with its own chain and presets: line 1 takes the " + s.input + " input, line 2 the " + (s.input === "left" ? "right" : "left") + " one. "
@@ -660,7 +696,7 @@
   }
   function devices() {
     const m = document.getElementById("menu");
-    if (!m || web || is.fixed || !m.classList.contains("connmenu") || typeof mItem !== "function") return;
+    if (!m || (web && !LOOKS) || is.fixed || !m.classList.contains("connmenu") || typeof mItem !== "function") return;
     const head = m.querySelector(".mhd");
     if (head && is.place) head.textContent = ((typeof S !== "undefined" && S.fwName) || "HyperRig") + " · " + piName(is.place);
     const PEDAL_AIR = ["Let another device in", "Forget phones and computers…", "Connect via Bluetooth"];    // the pedal's radio: a Pi has none in use
@@ -669,6 +705,7 @@
     const add = (label, fn) => m.insertBefore(mItem(m, label, fn), before);
     for (const one of look.found) if (one.place !== is.place) add("Use " + piName(one.place), () => switchTo(one.place));
     if (is.place && look.pedal) add("Use the TANK-MINI on USB", () => switchTo(""));
+    if (is.place && web) add("Use a pedal over Bluetooth", () => switchTo(""));
     add(look.at ? "Look for other devices again" : "Look for other devices", lookAgain);
   }
   /* A guitar preset, or one of its scenes, can call up a preset of line 2 (the service follows line 1 and loads it: hr_service.c,
@@ -885,6 +922,19 @@
     if (typeof setLock === "function") { const first = setLock; setLock = function () { first.apply(this, arguments); words(); }; }   // eslint-disable-line no-global-assign
     if (typeof connUi === "function") { const first = connUi; connUi = function (on) { first.apply(this, arguments); named(on); }; }   // eslint-disable-line no-global-assign
     if (typeof connMenu === "function") { const first = connMenu; connMenu = function () { first.apply(this, arguments); devices(); }; }   // eslint-disable-line no-global-assign
+    /* The app: Connect looks for a Pi on the network first (not a reconnection to a device it knows), and goes to Bluetooth when
+     * none answers or the person chose a pedal. */
+    if (LOOKS && typeof connect === "function") {
+      const first = connect;
+      connect = async function (known, opt) {   // eslint-disable-line no-global-assign
+        if (typeof S !== "undefined" && !S.connected && !S.connecting && !known && !(opt && opt.auto)) {
+          if (!is.place && !pedalChosen()) await lookForPi(true);
+          serialKind();
+          show();
+        }
+        return first.apply(this, arguments);
+      };
+    }
     if (typeof snapMenu === "function") { const first = snapMenu; snapMenu = function (e, k) { sceneAsked = { k, x: e ? e.clientX : 40, y: e ? e.clientY : 120 }; try { return first.apply(this, arguments); } finally { sceneAsked = null; } }; }   // eslint-disable-line no-global-assign
     if (typeof showMenu === "function") { const first = showMenu; showMenu = function (m) { voiceItems(m); return first.apply(this, arguments); }; }   // eslint-disable-line no-global-assign
     /* eslint-disable no-global-assign */

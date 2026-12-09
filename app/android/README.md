@@ -110,17 +110,24 @@ Building or checking an APK does not publish it. Store distribution remains a se
 
 ## A Raspberry Pi with HyperRig
 
-In development for 1.5.0. The app reaches a Raspberry Pi with HyperRig (`platform/rpi`) over the phone's own network: in the box
-that asks to connect, "Connect to a Raspberry Pi" takes its name or address and its key, and the editor then works with it as with
-a pedal. The page opens a WebSocket to the Pi's service (port 5156, path `/hyperrig`) and shows the key's mark, as the desktop
-program does over its own connection; the key is kept in the app's storage, which is not backed up. The app cannot look for
-Pis on the network or install HyperRig on one: the desktop program does both, and shows the Pi's address.
+In development for 1.5.0. The app reaches a Raspberry Pi with HyperRig (`platform/rpi`) over the phone's own network, with
+nothing to type: Connect looks for a Pi first and takes the one that answers (the one used last when there are several), and
+goes to Bluetooth when none answers. The looking is the desktop program's: the app's own plugin (`PiFindPlugin`, with
+`ACCESS_NETWORK_STATE` to name the phone's networks) sends one datagram "HRPI?" to every machine of each network and to the
+address of the Pi used last, and lists what answers as the service does. "Use a pedal over Bluetooth" in the header's menu
+keeps the pedal as the choice until a Pi is chosen there again. When no Pi answers (a network that lets no datagram to all
+through), the box that asks to connect offers to type the Pi's name or address, and its key where the Pi asks for one. The page
+opens a WebSocket to the Pi's service (port 5156, path `/hyperrig`) and shows the key's mark when there is one, as the desktop
+program does over its own connection; the Pi's place and any key are kept in the app's storage, which is not backed up. The app
+does not install HyperRig on a Pi: the desktop program does.
 
 For that the web view may connect without TLS (`res/xml/network_security_config.xml`, `allowMixedContent` in
 `capacitor.config.json`); the builder checks both. The app fetches nothing else that way: its sites go through its own plugin,
 which asks for HTTPS. Tried in the dedicated test emulator (Android 16) with a debug build against a Raspberry Pi 4: a wrong
 key is refused, the right one connects, the chain and the Pi's own settings are read, and Bluetooth is the transport again
-after "Use a pedal". Not tried on a phone.
+after "Use a pedal". Later, with the Pi open: the plugin finds the Pi by its address (the emulator's own network has no Pi, so a
+datagram to all of it finds none there), and Connect with nothing typed connects to the Pi the plugin names. Not tried on a
+phone: finding a Pi with the datagram to all of a Wi-Fi network needs one.
 
 ## TONE3000 and Patchstorage
 
