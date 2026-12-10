@@ -106,6 +106,28 @@ function zoomShown(state, width, height) {
   const now = zoomOf(state, width, height), limit = Math.max(1, largest(width, height));
   return { percent: Math.round(now.factor * 100), auto: now.auto, in: STEPS.some(s => s > now.factor + 0.01 && s <= limit + 0.001), out: STEPS.some(s => s < now.factor - 0.01) };
 }
+/* A Pi with two lines (main.js, the twin): the other line is on the same Pi, at the port two up from line 1's or two down from line
+ * 2's (platform/rpi/tools/hr_service.c, one console port each). */
+function otherLine(place, line) {
+  if (!place || typeof place.host !== "string" || !place.host || !Number.isInteger(place.port) || (line !== 1 && line !== 2)) return null;
+  const port = place.port + (line === 1 ? 2 : -2);
+  return port >= 1 && port <= 65535 ? { host: place.host, port } : null;
+}
+/* A page's chain as it draws it, for the other page (product-twin.js): what it may be, and nothing else. */
+const TWIN_HTML = 1536 * 1024;
+function twinChain(text) {
+  if (typeof text !== "string" || text.length > TWIN_HTML + 4096) return null;
+  let said;
+  try { said = JSON.parse(text); } catch (e) { return null; }
+  if (!said || typeof said !== "object" || Array.isArray(said) || (said.line !== 1 && said.line !== 2)) return null;
+  const short = (value, most) => (typeof value === "string" ? value.slice(0, most) : "");
+  return { line: said.line, linked: said.linked === true, name: short(said.name, 40), preset: short(said.preset, 80), scene: short(said.scene, 80),
+    look: short(said.look, 200), html: short(said.html, TWIN_HTML), say: short(said.say, 200), fresh: said.fresh === true,
+    width: Number.isInteger(said.width) && said.width > 0 && said.width < 20000 ? said.width : 0 };
+}
+/* The block a page is asked to select when the other page brings it into view: a block's id of the page, or none. */
+const twinPick = id => (id === "amp" || (Number.isInteger(id) && id >= 0 && id < 100000) ? id : null);
+
 /* The page's own diagnostic lines, as it posts them; anything else is dropped. */
 function logRows(text) {
   if (typeof text !== "string" || text.length > 1024 * 1024) return [];
@@ -114,4 +136,4 @@ function logRows(text) {
   return Array.isArray(rows) ? rows.filter(r => r && typeof r === "object").map(r => JSON.stringify(r)) : [];
 }
 
-module.exports = { SCHEME, ORIGIN, START, INSTALLER, INSTALL, PEDAL, POLICY, INSTALLER_POLICY, STEPS, originOf, isInstaller, fits, zoomOf, zoomBy, zoomShown, isPedal, pedals, portLabel, isAirPedal, airPedals, isEditor, fileOf, ownPage, mayLoad, mayOpen, mayVisit, maySave, saveName, mayUse, typeOf, placeOf, logRows };
+module.exports = { SCHEME, ORIGIN, START, INSTALLER, INSTALL, PEDAL, POLICY, INSTALLER_POLICY, STEPS, otherLine, twinChain, twinPick, originOf, isInstaller, fits, zoomOf, zoomBy, zoomShown, isPedal, pedals, portLabel, isAirPedal, airPedals, isEditor, fileOf, ownPage, mayLoad, mayOpen, mayVisit, maySave, saveName, mayUse, typeOf, placeOf, logRows };

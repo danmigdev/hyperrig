@@ -688,7 +688,7 @@
       const lines = sound.is && sound.is.lines;
       if (!lines || lines.count < 2) return;
       sound.busy = true; soundShow();
-      try { await otherLine(lines.line); } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; sound.is = null; soundShow(); void soundRead(); }
+      try { if (!(typeof hrTwinGo === "function" && hrTwinGo(null))) await otherLine(lines.line); } catch (e) { if (typeof toast === "function") toast(e.message, "err"); } finally { sound.busy = false; sound.is = null; soundShow(); void soundRead(); }
     };
     /* the lines' names, kept on the Pi: in the header's switch and the other line's strip (product-lines.js) */
     for (const k of [1, 2]) {

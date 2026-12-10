@@ -47,13 +47,17 @@ The Pisound has two inputs. With **Lines** on **Two**, the Pi runs two HyperRigs
 | **Lines** | One: one instrument. Two: line 1 takes the input chosen under **Line 1 on**, line 2 the other one. |
 | **Outputs** | Both lines on both: the two lines are added into both outputs. Line 1 left, line 2 right: each line has an output of its own (the left side of a stereo effect). |
 | **Edit line 2** | The editor connects to the other line. It finds line 2 on its own too, as the same Pi with `:5157` after its name. |
-| **Line 1 name**, **Line 2 name** | A name for each line, Guitar and Mic for example, kept on the Pi: the editor shows it in its switch of the lines and over the other line's chain. |
+| **Line 1 name**, **Line 2 name** | A name for each line, Guitar and Mic for example, kept on the Pi: the editor shows it in its switch of the lines and over each line's chain. |
 
 ### Both chains in view
 
-With two lines the editor shows both chains. The line it edits is the chain as always; the other line's chain is under it, smaller: its name, its preset, its blocks in their order with their splits, dark when they are off. It follows that line within two seconds, whatever changes it: MIDI, a vocal preset that a guitar preset calls up, or a phone that edits it, which keeps doing so: the editor reads the other line without taking it.
+With two lines the editor shows both chains, line 1 above line 2, each with its line's name and its preset over it.
 
-Click the other line's chain to edit that line, or click one of its blocks to edit it with that block selected. The switch of the two lines in the header, beside the device, does the same. Changes you have not saved stay on the Pi when you switch, playing as they are, but the editor no longer has them to remind you of when you come back: it asks before it switches, so you can save first.
+In the Windows program both lines are live. The program edits each line with an editor of its own, in the same window, so the two chains look the same and follow their lines at once, whatever changes them: MIDI, or a vocal preset that a guitar preset calls up. Click any block of either chain and it is selected straight away, with its knobs below it; the presets and scenes beside it are then that line's. Nothing reconnects, and changes you have not saved stay with their line until you save them; when you close the program it asks about both lines. The switch of the two lines in the header, beside the device, and **Edit line 2** in the settings do the same as a click.
+
+A line that another editor holds, a phone for example, is shown as a strip under the chain instead: its name, its preset, its blocks in their order with their splits, dark when they are off, read every two seconds without taking it from that editor.
+
+In the Android app the line it edits is the chain as always, and the other line is that strip. Tap the strip to edit that line, or tap one of its blocks to edit it with that block selected; the app connects to the other line, which takes a moment. Changes you have not saved stay on the Pi, playing as they are, but the app no longer has them to remind you of when you come back: it asks before it switches, so you can save first.
 
 The Pisound has one gain knob for both inputs, and no phantom power: a microphone needs a preamplifier of its own. MIDI goes to both lines, so give each line its own MIDI channel in its MIDI settings.
 

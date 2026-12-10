@@ -77,6 +77,7 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-pi.js',            # a HyperRig on a Raspberry Pi as the port, in the desktop program
                  'product-copies.js',        # on a Raspberry Pi, one chain made of copies of the application: no pedal's limits
                  'product-lines.css', 'product-lines.js',      # on a Raspberry Pi with two lines, the other line's chain in view
+                 'product-twin.css', 'product-twin.js',        # and in the desktop program, the other line's own editor beside this one
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
                  'patchstorage/patchstorage-logo.png',      # Patchstorage's logo, on its button
                  'factory/HyperRig-Factory.hyperrig.json']      # the presets to start with, after a first install
@@ -760,8 +761,8 @@ PRODUCT_PAGE += [
     ('<script src="mini-ui.js"></script>', '<script src="product-pi.js"></script>\n<script src="product-copies.js"></script>\n<script src="mini-ui.js"></script>'),
     ('<link rel="stylesheet" href="product-profiles.css">', '<link rel="stylesheet" href="product-profiles.css">\n<link rel="stylesheet" href="product-settings.css">'),
     # a Pi's two lines: the switch in the header and the other line's chain (app/mini/product-lines.js)
-    ('<script src="product-copies.js"></script>', '<script src="product-copies.js"></script>\n<script src="product-lines.js"></script>'),
-    ('<link rel="stylesheet" href="product-settings.css">', '<link rel="stylesheet" href="product-settings.css">\n<link rel="stylesheet" href="product-lines.css">'),
+    ('<script src="product-copies.js"></script>', '<script src="product-copies.js"></script>\n<script src="product-lines.js"></script>\n<script src="product-twin.js"></script>'),
+    ('<link rel="stylesheet" href="product-settings.css">', '<link rel="stylesheet" href="product-settings.css">\n<link rel="stylesheet" href="product-lines.css">\n<link rel="stylesheet" href="product-twin.css">'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.
 PRODUCT_PAGE += [

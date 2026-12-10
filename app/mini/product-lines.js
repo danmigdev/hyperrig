@@ -5,7 +5,9 @@
  * so the other line's console stays with its own editor (a phone, say). A click on the strip edits that line (product-pi.js,
  * hrPiOtherLine); a click on one of its blocks also selects that block once the line's chain is in the page. The header has a
  * switch of the two lines beside the device. The lines' names are the Pi's ("HRPI names"), set in the Pi's settings. With one line,
- * or a pedal, none of this shows. */
+ * or a pedal, none of this shows. In the desktop program the other line is a whole editor of its own beside this one
+ * (product-twin.js): its chain is drawn as this one is, and the switch and a click bring it into view at once; the strip is then
+ * only for when that one is not drawn (the phone holds the line, say). */
 (() => {
   /* eslint-disable no-undef */
   if (typeof document === "undefined") return;
@@ -114,14 +116,16 @@
       }
     }
     if (strip) {
-      strip.hidden = !two || L.old;
+      strip.hidden = !two || L.old || (typeof hrTwinLive === "function" && hrTwinLive());
       if (!strip.hidden) stripDraw();
     }
   }
 
   /* --- to the other line, and the block that was clicked selected there --- */
   async function go(id) {
-    if (L.busy || L.lines < 2 || typeof hrPiOtherLine !== "function") return;
+    if (L.busy || L.lines < 2) return;
+    if (typeof hrTwinGo === "function" && hrTwinGo(id)) return;      // the other line's editor is beside this one: into view
+    if (typeof hrPiOtherLine !== "function") return;
     const gen = typeof Pedal !== "undefined" ? Pedal.gen : 0;
     L.busy = true; show();
     try {
@@ -184,4 +188,7 @@
   setInterval(() => void tick(), EVERY);
   /* the lines or their names changed in the settings (product-pi.js) */
   globalThis.hrLinesAgain = () => { L.again = true; L.drawn = ""; void tick(); };
+  /* for product-twin.js: what this page knows of the lines, and the strip and the switch drawn again */
+  globalThis.hrLinesNow = () => ({ lines: L.lines, line: L.line, names: L.names.slice(), place: L.place });
+  globalThis.hrLinesShow = () => show();
 })();

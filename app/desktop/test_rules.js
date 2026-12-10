@@ -126,6 +126,23 @@ for (const [name, kept] of [["Preset 1A.hyperrig.json", "Preset 1A.hyperrig.json
 assert.deepEqual(rules.logRows('[{"a":1},{"b":"\\n"}]'), ['{"a":1}', '{"b":"\\n"}']);
 for (const text of ["", "not json", "{}", "5", null, "[1,2]", "x".repeat(2 * 1024 * 1024)]) assert.deepEqual(rules.logRows(text), []);
 
+// A Pi with two lines: the other line's place, the chain a page sends, the block it is asked to select.
+assert.deepEqual(rules.otherLine({ host: "hyperrig.local", port: 5155 }, 1), { host: "hyperrig.local", port: 5157 });
+assert.deepEqual(rules.otherLine({ host: "192.168.1.99", port: 5157 }, 2), { host: "192.168.1.99", port: 5155 });
+assert.deepEqual(rules.otherLine({ host: "127.0.0.1", port: 6555 }, 1), { host: "127.0.0.1", port: 6557 });
+for (const [place, line] of [[null, 1], [{ host: "", port: 5155 }, 1], [{ host: "a", port: "5155" }, 1], [{ host: "a", port: 5155 }, 3], [{ host: "a", port: 1 }, 2], [{ host: "a", port: 65534 }, 1]])
+  assert.equal(rules.otherLine(place, line), null, JSON.stringify([place, line]));
+const sent = rules.twinChain(JSON.stringify({ line: 2, linked: true, name: "Mic", preset: "3B Vocal Plate", scene: "Clean", look: "chain compact", html: "<div class=\"cell\"></div>", say: "", more: "x" }));
+assert.deepEqual(sent, { line: 2, linked: true, name: "Mic", preset: "3B Vocal Plate", scene: "Clean", look: "chain compact", html: "<div class=\"cell\"></div>", say: "", fresh: false, width: 0 });
+assert.equal(rules.twinChain(JSON.stringify({ line: 1, fresh: true })).fresh, true);
+for (const [width, kept] of [[892, 892], [0, 0], [-5, 0], [1.5, 0], ["892", 0], [50000, 0]]) assert.equal(rules.twinChain(JSON.stringify({ line: 1, width })).width, kept, String(width));
+assert.equal(rules.twinChain(JSON.stringify({ line: 1, linked: 1, name: 5 })).linked, false);
+assert.equal(rules.twinChain(JSON.stringify({ line: 1, name: "x".repeat(100) })).name.length, 40);
+for (const text of ["", "nonsense", "[]", "null", JSON.stringify({ line: 3 }), JSON.stringify({ line: "1" }), JSON.stringify({ line: 1, html: "x".repeat(2 * 1024 * 1024) }), 5, null])
+  assert.equal(rules.twinChain(text), null, String(text).slice(0, 40));
+for (const id of [0, 7, 399, "amp"]) assert.equal(rules.twinPick(id), id);
+for (const id of [null, undefined, -1, 1.5, "7", "amp2", {}, 100000]) assert.equal(rules.twinPick(id), null, String(id));
+
 assert.equal(rules.typeOf("web/index.html"), "text/html; charset=utf-8");
 assert.equal(rules.typeOf("web/unknown.bin"), "application/octet-stream");
 console.log("rules: all tests passed");

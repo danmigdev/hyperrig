@@ -18,7 +18,7 @@
  * NAME:PORT), with --pi-key=DIGITS, names one for this start and leaves no choice. With no Pi, those requests answer that there
  * is none. */
 "use strict";
-const { app, BrowserWindow, Menu, dialog, protocol, safeStorage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, WebContentsView, dialog, protocol, safeStorage, screen, session, shell } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -118,11 +118,13 @@ function piKeep(choice) {
     fs.writeFileSync(file, JSON.stringify({ place: pi.labelOf(choice.place), key }));
   } catch (e) { /* until the program ends */ }
 }
-async function piAnswer(what, request) {
+/* Each page has its own link and its own Pi (ctx): the window's page the chosen one, the twin the other line of it, fixed. */
+async function piAnswer(what, request, ctx) {
   if (request.method !== "POST") return new Response("", { status: 404 });
-  const chosen = piChoice(), done = () => new Response(null, { status: 204 });
+  const chosen = ctx.choice(), piLink = ctx.link, done = () => new Response(null, { status: 204 });
   if (what === "status") return json({ place: chosen ? pi.labelOf(chosen.place) : "", keyed: !!(chosen && chosen.key), fixed: !!(chosen && chosen.fixed),
     carries: manifest && manifest.rpi ? manifest.rpi.version : "" });
+  if (ctx.twin && /^(?:choose|forget|find|install)$/.test(what)) return new Response("", { status: 404 });
   try {
     if (what === "choose" && !piFixed) {
       /* a name and, where the Pi asks for it, its key, or the code of the minute that an editor which is in opened, for which the
@@ -139,10 +141,11 @@ async function piAnswer(what, request) {
       await piLink.open(place, key);
       piLink.close();
       piKeep({ place, key });
+      twinDrop();                                       // the window's page has another Pi now: it asks for its twin again
       note("pi", { chosen: pi.labelOf(place), keyed: !!key });
       return json({ place: pi.labelOf(place), keyed: !!key });
     }
-    if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); note("pi", { chosen: "" }); return done(); }
+    if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); twinDrop(); note("pi", { chosen: "" }); return done(); }
     if (what === "find" && !piFixed) {
       /* the HyperRigs that answer on the networks this computer is in: asked for by the page when it has no port (no pedal on
        * USB, no Pi), or by the person in the header's menu; the page chooses among them (pi/choose), this answer chooses nothing */
@@ -356,15 +359,122 @@ async function storeAnswer(what, request) {
   return new Response("", { status: 404 });
 }
 
-async function answer(request) {
+/* The other line of a Pi with two lines (app/mini/product-twin.js): a second editor page in the window, a whole editor with its own
+ * link to the other line's port, in a session of its own, so that the two editors do not take each other's place as two tabs of a
+ * browser would (the page's Tabs). One page is in view, the other keeps its line live; each page sends the chain it draws here, and
+ * this process hands it to the other page, which draws it beside its own; a click there brings the other page into view, with the
+ * block selected. The window's page asks for the twin when it is on a Pi with two lines, and lets it go when it is not. */
+const TWIN_PLACE = "persist:hyperrig-twin";
+let twin = null, twinGuarded = false;                   // { view, place, link, shown, seeded }
+const PAGE_CTX = { twin: false, link: piLink, choice: () => piChoice() };
+const TWIN_CTX = { twin: true, link: pi.link(), choice: () => (twin ? { place: twin.place, key: (piChoice() || {}).key || null, fixed: true } : null) };
+const otherContents = ctx => (ctx.twin ? win && !win.isDestroyed() && win.webContents : twin && twin.view.webContents);
+/* Out of view the twin keeps its size, just outside the window: hidden, a page has no width, and the editor's page lays its chain out
+ * as on a phone below 760 pixels (PH); the other page draws that chain as this one lays it out. */
+function twinSize() {
+  if (!twin || !win || win.isDestroyed()) return;
+  const [width, height] = win.getContentSize();
+  twin.view.setBounds({ x: twin.shown ? 0 : width + 64, y: 0, width, height });
+}
+function twinShow(on) {
+  if (!twin || !win || win.isDestroyed()) return;
+  twin.shown = on;
+  twinSize();
+  (on ? twin.view.webContents : win.webContents).focus();
+  note("twin", { shown: on });
+}
+function twinDrop() {
+  if (!twin) return;
+  const gone = twin;
+  twin = null;
+  TWIN_CTX.link.close();
+  try { if (win && !win.isDestroyed()) { win.contentView.removeChildView(gone.view); win.webContents.focus(); } } catch (e) { /* the window is going */ }
+  try { gone.view.webContents.close(); } catch (e) { /* already gone */ }
+  note("twin", { dropped: pi.labelOf(gone.place) });
+}
+function twinMake(place) {
+  const ses = session.fromPartition(TWIN_PLACE);
+  if (!twinGuarded) { guard(ses, TWIN_CTX); twinGuarded = true; }
+  const view = new WebContentsView({ webPreferences: { partition: TWIN_PLACE, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false,
+    webviewTag: false, navigateOnDragDrop: false, devTools: false, backgroundThrottling: false } });
+  twin = { view, place, shown: false, seeded: false };
+  win.contentView.addChildView(view);
+  twinSize();                                         // out of view, at its size
+  const contents = view.webContents, made = twin;
+  contents.setZoomFactor(win.webContents.getZoomFactor());
+  contents.setWindowOpenHandler(({ url }) => { if (rules.mayOpen(url)) shell.openExternal(url); return { action: "deny" }; });
+  contents.on("will-navigate", (event, url) => {             // the editor's own page only: the installer is the window's
+    if (rules.isEditor(url)) return;
+    event.preventDefault();
+    if (rules.mayOpen(url)) shell.openExternal(url);
+  });
+  contents.on("will-attach-webview", event => event.preventDefault());
+  contents.on("select-bluetooth-device", (event, list, done) => { event.preventDefault(); done(""); });
+  contents.on("will-prevent-unload", event => event.preventDefault());       // its changes are asked about when the window closes
+  contents.on("render-process-gone", (event, details) => { note("page_gone", { reason: details.reason, twin: true }); if (twin === made) twinDrop(); });
+  contents.on("did-finish-load", async () => {
+    if (twin !== made) return;
+    contents.setZoomFactor(win.webContents.getZoomFactor());
+    if (!made.seeded) {
+      /* the first time, this page's settings are the window's page's (its storage is its own): its size, its views, the tours seen */
+      made.seeded = true;
+      try {
+        const kept = await win.webContents.executeJavaScript("JSON.stringify(Object.entries(localStorage))", false);
+        const fresh = await contents.executeJavaScript(`(() => { if (localStorage.getItem("hr.twin")) return false; for (const [k, v] of ${kept}) localStorage.setItem(k, v);
+          localStorage.setItem("hr.twin", "1"); return true; })()`, false);
+        if (fresh) { contents.reload(); return; }
+      } catch (e) { /* the page starts with its own */ }
+    }
+    contents.executeJavaScript('void (typeof S !== "undefined" && !S.connected && !S.connecting && typeof connect === "function" && connect())', false).catch(() => {});
+  });
+  note("twin", { made: pi.labelOf(place) });
+  contents.loadURL(rules.START).catch(() => {});
+}
+async function twinAnswer(what, request, ctx) {
+  if (request.method !== "POST") return new Response("", { status: 404 });
+  const done = () => new Response(null, { status: 204 });
+  if (what === "status") return json({ twin: ctx.twin, shown: ctx.twin ? !!(twin && twin.shown) : !(twin && twin.shown), other: !!twin });
+  if (what === "want" && !ctx.twin) {
+    /* the window's page is on line LINE of a Pi with two lines: the twin is on the other line */
+    let said = {};
+    try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
+    const chosen = piChoice(), place = chosen && rules.otherLine(chosen.place, said.line);
+    if (!place || !win || win.isDestroyed() || rules.isInstaller(win.webContents.getURL())) return json({ error: "no other line" }, 400);
+    if (twin && (twin.place.host !== place.host || twin.place.port !== place.port)) twinDrop();
+    if (!twin) twinMake(place);
+    return json({ place: pi.labelOf(place) });
+  }
+  if (what === "none" && !ctx.twin) { twinDrop(); return done(); }
+  const other = otherContents(ctx);
+  if (what === "chain") {
+    const sent = rules.twinChain(await request.text());
+    if (!sent) return new Response("", { status: 400 });
+    if (other) other.executeJavaScript(`void (globalThis.hrTwinTake && hrTwinTake(${JSON.stringify(sent)}))`, false).catch(() => {});
+    return done();
+  }
+  if (what === "go") {
+    /* the page in view brings the other one into view, and asks it to select the block that was clicked */
+    let said = {};
+    try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
+    if (!other || !twin) return new Response("", { status: 409 });
+    twinShow(!ctx.twin);
+    other.executeJavaScript(`void (globalThis.hrTwinPick && hrTwinPick(${JSON.stringify(rules.twinPick(said.id))}))`, false).catch(() => {});
+    return done();
+  }
+  return new Response("", { status: 404 });
+}
+
+async function answer(request, ctx = PAGE_CTX) {
   const name = rules.fileOf(request.url);
+  if (name && name.startsWith("web/twin/")) return twinAnswer(name.slice("web/twin/".length), request, ctx);
+  if (ctx.twin && name && name.startsWith("installer/")) return new Response("", { status: 404 });
   if (name && name.startsWith("installer/store/")) return storeAnswer(name.slice("installer/store/".length), request);
   if (request.method === "POST" && name === "installer/log") {
     writeLog(rules.logRows(await request.text()));
     return new Response(null, { status: 204 });
   }
   if (name && name.startsWith("web/tone3000/")) return toneAnswer(name.slice("web/tone3000/".length), request);
-  if (name && name.startsWith("web/pi/")) return piAnswer(name.slice("web/pi/".length), request);
+  if (name && name.startsWith("web/pi/")) return piAnswer(name.slice("web/pi/".length), request, ctx);
   if (name && name.startsWith("web/patchstorage/")) return shareAnswer(name.slice("web/patchstorage/".length), request);
   if (request.method === "POST" && name === "web/log") {
     writeLog(rules.logRows(await request.text()));
@@ -381,8 +491,8 @@ async function answer(request) {
     "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
-function guard(ses) {
-  ses.protocol.handle(rules.SCHEME, answer);
+function guard(ses, ctx = PAGE_CTX) {
+  ses.protocol.handle(rules.SCHEME, request => answer(request, ctx));
   ses.on("will-download", (event, item) => {
     if (!rules.maySave(item.getURL())) { event.preventDefault(); note("save_refused", {}); return; }
     const name = rules.saveName(item.getFilename());
@@ -480,7 +590,8 @@ function airAsked(event, list, done, contents) {
 function applyZoom() {
   if (!win || win.isDestroyed()) return;
   const { factor } = rules.zoomOf(zoom, ...win.getContentSize());
-  if (Math.abs(win.webContents.getZoomFactor() - factor) > 0.001) win.webContents.setZoomFactor(factor);
+  for (const contents of [win.webContents, twin && twin.view.webContents].filter(Boolean))
+    if (Math.abs(contents.getZoomFactor() - factor) > 0.001) contents.setZoomFactor(factor);
 }
 function zoomTo(by) {
   if (!win) return;
@@ -507,8 +618,22 @@ function open() {
   if (saved && saved.maximized && !OFF_SCREEN) win.maximize();
   win.once("ready-to-show", () => { if (OFF_SCREEN) win.showInactive(); else win.show(); });
   win.on("close", keepState);
-  win.on("resize", applyZoom);
-  win.on("closed", () => { win = null; });
+  /* the twin's changes that are not saved, before the window's page is asked about its own */
+  let twinAsked = false;
+  win.on("close", event => {
+    if (!twin || twinAsked) return;
+    event.preventDefault();
+    const contents = twin.view.webContents;
+    contents.executeJavaScript('typeof edCount === "function" ? edCount() : 0', false).catch(() => 0).then(count => {
+      if (!win || win.isDestroyed()) return;
+      if (count > 0 && dialog.showMessageBoxSync(win, { type: "question", title: "HyperRig", message: "The other line of the Raspberry Pi has changes you have not saved.",
+        buttons: ["Keep editing", "Close without saving"], defaultId: 0, cancelId: 0 }) === 0) { twinShow(true); return; }
+      twinAsked = true;
+      win.close();
+    });
+  });
+  win.on("resize", () => { applyZoom(); twinSize(); });
+  win.on("closed", () => { win = null; twin = null; });
   const contents = win.webContents;
   contents.on("did-finish-load", () => { applyZoom(); airBoot(contents); });
   contents.on("select-bluetooth-device", (event, list, done) => airAsked(event, list, done, contents));
@@ -539,7 +664,7 @@ function open() {
   win.setTitle(`HyperRig ${manifest.version}`);
   win.loadURL(app.commandLine.hasSwitch("install") && hasInstaller() ? rules.INSTALL : rules.START);
 }
-const goTo = address => { if (win && !win.isDestroyed()) win.loadURL(address).catch(() => {}); };
+const goTo = address => { if (win && !win.isDestroyed()) { if (rules.isInstaller(address)) twinDrop(); win.loadURL(address).catch(() => {}); } };
 
 function menu() {
   const item = (label, accelerator, click) => ({ label, accelerator, click });
@@ -547,7 +672,7 @@ function menu() {
   const template = [
     ...(process.platform === "darwin" ? [{ role: "appMenu" }, { role: "editMenu" }] : []),
     ...(hasInstaller() ? [{ label: "Pedal", submenu: [item("Editor", undefined, () => goTo(rules.START)), item("Install, update or restore...", undefined, () => goTo(rules.INSTALL))] }] : []),
-    { label: "View", submenu: [item("Reload", "CmdOrCtrl+R", () => win && win.webContents.reload()), { type: "separator" },
+    { label: "View", submenu: [item("Reload", "CmdOrCtrl+R", () => win && (twin && twin.shown ? twin.view.webContents : win.webContents).reload()), { type: "separator" },
       shown("Larger", "CmdOrCtrl+Plus", "in"), shown("Smaller", "CmdOrCtrl+-", "out"), shown("Fit to the window", "CmdOrCtrl+0", "auto"),
       { type: "separator" }, { role: "togglefullscreen" }] },
     { label: "Help", submenu: [item("HyperRig on GitHub", undefined, () => shell.openExternal("https://github.com/danmigdev/hyperrig")),

@@ -222,7 +222,8 @@ def test_the_page_is_locked_in():
 
 def test_only_the_projects_own_pages_open_outside():
     opened = re.findall(r'openExternal\(([^)]*)\)', MAIN)
-    assert sorted(opened) == ['"https://github.com/danmigdev/hyperrig"', 'url', 'url', 'url']
+    # the window's page, TONE3000's window, and the twin (a Pi's other line): its links and its navigations
+    assert sorted(opened) == ['"https://github.com/danmigdev/hyperrig"', 'url', 'url', 'url', 'url', 'url']
     for line in MAIN.splitlines():
         if 'openExternal(url)' in line:
             assert 'rules.mayOpen(url)' in line

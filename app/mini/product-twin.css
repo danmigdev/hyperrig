@@ -1,0 +1,21 @@
+/* Both lines of a Raspberry Pi in the desktop program (product-twin.js): this line's name over its chain, and the other line's chain
+ * drawn as the editor draws one, in a shadow root that has the page's styles too (the .hrtw-card rules apply there). */
+.hrtw { display: block; flex: none; }
+.hrtw[hidden] { display: none; }
+.hrtw-own, .hrtw-tag { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text); white-space: nowrap; }
+.hrtw-own { margin-right: 12px; }
+.hrtw-own b, .hrtw-tag b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; letter-spacing: 0; }
+.hrtw-own b { background: var(--gold); color: #1d2024; }
+.hrtw-tag b { background: rgba(255,255,255,.16); color: var(--text); }
+
+.hrtw-card { cursor: pointer; }
+.hrtw-hd { display: flex; align-items: center; gap: 12px; min-height: 30px; margin: 0 0 8px; padding: 0 4px; font-size: 13px; color: var(--dim); }
+.hrtw-pre { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrtw-scene { padding: 2px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; font-size: 11px; white-space: nowrap; }
+.hrtw-hd .grow { flex: 1; }
+.hrtw-board { transition: border-color .15s, opacity .15s; opacity: .92; }
+.hrtw-card:hover .hrtw-board { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); opacity: 1; }
+.hrtw-chain .add, .hrtw-chain .gplus, .hrtw-chain .vbplus, .hrtw-chain .rmlane { visibility: hidden; }
+.hrtw-chain .blk, .hrtw-chain .amp { cursor: pointer; }
+.hrtw-chain select { pointer-events: none; }
