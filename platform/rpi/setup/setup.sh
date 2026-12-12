@@ -10,10 +10,9 @@
 #     sudo sh setup.sh service FOLDER   HyperRig itself: the program hr_service and the pedal's memory base-image.bin of FOLDER go
 #                             to /opt/hyperrig, what the pedal keeps goes to /var/lib/hyperrig, and a service of the system
 #                             starts it now and at every start of the Pi. An editor on this network reaches it as one on a
-#                             cable reaches a pedal, with nothing to type (unless a key is on: see `key`)
-#     sudo sh setup.sh sound on|mute|off   whether the service uses the Pisound: its input through the pedal to its outputs, the
-#                             same with silent outputs (a trial that must not be heard), or not at all (as installed). An
-#                             editor says the same to the service itself, and which card and which of its inputs.
+#                             cable reaches a pedal, with nothing to type (unless a key is on: see `key`). Its sound is
+#                             always on: the Pisound's input goes through the pedal to its outputs from the start, and an
+#                             editor chooses only which input is the instrument and how the lines are handled
 #     sudo sh setup.sh usb on|off   the Pi's USB-C port as a network device: a computer that the Pi is plugged into sees a
 #                             network adapter, and reaches HyperRig over it as over any network (the port is also the
 #                             Pi's power: the computer's port has to feed the Pi, or the power has to come another way).
@@ -114,7 +113,7 @@ KEY=/etc/hyperrig/key
 KEY_ON=/etc/hyperrig/key-on                             # there: editors need the key; not there: the service is open to this network
 OPTIONS=/etc/hyperrig/options                           # of an install of before the service kept its own settings
 KEPT=/var/lib/hyperrig
-SETTINGS=$KEPT/service                                  # the service's own: sound=, card=, input=, midi= (hr_service.c)
+SETTINGS=$KEPT/service                                  # the service's own: card=, input=, midi=, lines= (hr_service.c)
 UNIT=/etc/systemd/system/hyperrig.service
 
 service() {
@@ -128,14 +127,9 @@ service() {
     install -m 644 "$from/base-image.bin" "$PROGRAM/base-image.bin"
     install -d -m 750 -o root -g "$owner" /etc/hyperrig
     install -d -m 750 -o "$owner" -g "$owner" "$KEPT"
-    if [ -e "$OPTIONS" ]; then                          # what an older install was told goes into the service's own settings, once
-        if [ ! -e "$SETTINGS" ]; then
-            was=off
-            grep -q -- '--card' "$OPTIONS" && was=on
-            grep -q -- '--mute' "$OPTIONS" && was=mute
-            keep_sound "$was" "$owner"
-        fi
-        rm -f "$OPTIONS"
+    rm -f "$OPTIONS"                                    # an older install's switches: the sound is on in any case now
+    if [ -e "$SETTINGS" ] && grep -q '^sound=' "$SETTINGS"; then
+        sed -i '/^sound=/d' "$SETTINGS"                 # an older install's word for the sound, which the service no longer reads
     fi
     unit "$owner"
     systemctl daemon-reload
@@ -170,28 +164,6 @@ ProtectHome=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-}
-
-# The word for the sound into the service's settings, the rest of them as it was (as installed: the Pisound, its left input).
-keep_sound() {
-    was=$(grep -v '^sound=' "$SETTINGS" 2>/dev/null || true)
-    { echo "sound=$1"; [ -n "$was" ] && echo "$was"; } > "$SETTINGS.new"
-    chown "$2:$2" "$SETTINGS.new"
-    chmod 640 "$SETTINGS.new"
-    mv "$SETTINGS.new" "$SETTINGS"
-}
-
-sound() {
-    need_root
-    case "${1:-}" in
-        on|mute|off) ;;
-        *) say "sound on, sound mute or sound off"; exit 2 ;;
-    esac
-    owner=$(stat -c %U "$KEPT")
-    systemctl stop hyperrig.service
-    keep_sound "$1" "$owner"
-    systemctl start hyperrig.service
-    say "the service was started again: $(tr '\n' ' ' < "$SETTINGS")"
 }
 
 # The USB-C port of a Pi 4 as a device, and on it a network adapter of the class CDC NCM, which Windows 11, macOS and Linux have
@@ -335,9 +307,8 @@ case "${1:-}" in
     stock) stock ;;
     prepare) prepare ;;
     service) service "${2:-}" ;;
-    sound) sound "${2:-}" ;;
     usb) usb "${2:-}" ;;
     key) key "${2:-}" ;;
     remove) remove ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

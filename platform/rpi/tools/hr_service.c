@@ -2,7 +2,7 @@
  * an editor (core/hrpedal.c, core/hrkey.c).
  *
  *     hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE]
- *                [--settings FILE] [--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]
+ *                [--settings FILE] [--card DEVICE] [--input left|right] [--mute] [--midi DEVICE]
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote.
  *
@@ -16,9 +16,10 @@
  * datagram "HRPI?" to the same port (UDP) is answered with "HRPI! KEYED PORT VERSION NAME".
  *
  * The service's own lines. A line that begins with "HRPI " is not the pedal's: the service answers it, with one line.
- *     HRPI sound [on|mute|off] [card=DEVICE] [input=left|right]
- *                      whether the sound card is used, which one, and which of its two inputs is the instrument; said
- *                      without a word it only answers. "HRPI sound STATE card=DEVICE input=SIDE playing=0|1 [why=TEXT]"
+ *     HRPI sound [card=DEVICE] [input=left|right]
+ *                      the sound card, and which of its two inputs is the instrument (line 1's); said without a word it only
+ *                      answers. "HRPI sound on card=DEVICE input=SIDE playing=0|1 [why=TEXT]" ("mute" for "on" in a run with
+ *                      --mute). The sound is never turned off: "on", "off" and "mute" are refused.
  *     HRPI cards       the sound cards with an input and an output: "HRPI cards DEVICE|NAME;DEVICE|NAME"
  *     HRPI midi [DEVICE|off]   the MIDI device that the pedal hears, and sends its own MIDI to when the device has an output:
  *                      "HRPI midi DEVICE|off open=0|1 bytes=N out=0|1 sent=N [why=TEXT]", bytes that came in and went out
@@ -54,11 +55,13 @@
  * and puts the pedal into mode M at once, as the checks do: 2 plays, 1 passes the input through.
  *
  * The sound. With a build that has the ALSA library (make ... ALSA=1) the card's input goes through the pedal's sound path
- * and comes out of the card's two outputs, block for block of 128 frames at 48 kHz. Whether, with which card and from which
- * of its inputs is what "HRPI sound" says and --settings FILE keeps from one run to the next (sound=, card=, input=, midi=;
- * as installed: off, hw:pisound, left, off). --card, --input and --mute say it for one run instead: --mute sends silence
- * out instead of the sound, for a trial that must not be heard. Without a card the pedal's sound task is given blocks of
- * silence at the pace of real ones. A card that fails is let go, and the service goes on without. MIDI that comes in at
+ * and comes out of the card's two outputs, block for block of 128 frames at 48 kHz, always: the service has no way to turn
+ * its sound off. With which card and from which of its inputs is what "HRPI sound" says and --settings FILE keeps from one
+ * run to the next (card=, input=, midi=; as installed: hw:pisound, left, off; a sound= of an older install is not read).
+ * --card and --input say it for one run instead; --mute sends silence out instead of the sound, for a trial started by hand
+ * that must not be heard (the installed service never has it). Without a card the pedal's sound task is given blocks of
+ * silence at the pace of real ones, and the card is tried again every two seconds: one that is not there yet, or that failed
+ * and was let go, comes back by itself. MIDI that comes in at
  * --midi's device is given to the pedal as its console takes it ("MIDI >" and the bytes); what the pedal sends goes out at
  * the same device's output, when it has one.
  *
@@ -199,11 +202,12 @@ static int device_named(const char *text)
 }
 
 /* --- the sound --- */
-enum { SOUND_OFF, SOUND_ON, SOUND_MUTE };
-static const char *const SOUND_WORD[] = { "off", "on", "mute" };
-static int sound = SOUND_OFF, input_channel;
+enum { SOUND_ON, SOUND_MUTE };                         /* the sound is always on; muted only in a run started with --mute */
+static const char *const SOUND_WORD[] = { "on", "mute" };
+static int sound = SOUND_ON, input_channel;
 static char card_name[NAME] = "hw:pisound";
 static char sound_says[200];                            /* why the card that is asked for is not in use */
+static const long long CARD_AGAIN_NS = 2000000000LL;     /* while no card plays, it is tried again this often */
 static unsigned long blocks, late, again;               /* blocks made; blocks that took longer than a block lasts; the card begun again */
 static unsigned long again_at[8];                       /* after how many blocks the card began again, the first eight times */
 static double longest_us;
@@ -268,6 +272,13 @@ static void one_block(const int32_t *first, const int32_t *second, int32_t *left
 #ifdef HR_ALSA
 static snd_pcm_t *card_in, *card_out;
 
+/* ALSA's library says nothing of its own: the service says why a card or a MIDI device is not in use (sound_says, midi_says),
+ * and a card that is not there is tried again every two seconds, which would put a line of the library's into the log each time. */
+static void alsa_quiet(const char *file, int line, const char *function, int err, const char *fmt, ...)
+{
+    (void)file, (void)line, (void)function, (void)err, (void)fmt;
+}
+
 static int open_one(snd_pcm_t **pcm, const char *device, snd_pcm_stream_t way)
 {
     snd_pcm_hw_params_t *hw;
@@ -325,7 +336,8 @@ static void card_end(void)
     card_in = card_out = 0;
 }
 
-/* The card ran over or dry: both directions begin again, and it is counted. A card that does not begin again is let go. */
+/* The card ran over or dry: both directions begin again, and it is counted. A card that does not begin again is let go, and
+ * tried again with the others (CARD_AGAIN_NS). */
 static void card_again(void)
 {
     if (again < 8)
@@ -371,17 +383,16 @@ static int playing(void)
 }
 
 /* The card as the settings have it now: the one that was in use is closed, and the one that is asked for is opened and started.
- * When it cannot be, sound_says says why, and the service goes on without a card. */
+ * When it cannot be, sound_says says why, and the service goes on without a card until it is tried again (CARD_AGAIN_NS). */
 static void sound_apply(void)
 {
     sound_says[0] = 0;
 #ifdef HR_ALSA
     card_end();
-    if (sound != SOUND_OFF && (open_one(&card_out, card_name, SND_PCM_STREAM_PLAYBACK) || open_one(&card_in, card_name, SND_PCM_STREAM_CAPTURE) || card_begin()))
+    if (open_one(&card_out, card_name, SND_PCM_STREAM_PLAYBACK) || open_one(&card_in, card_name, SND_PCM_STREAM_CAPTURE) || card_begin())
         card_end();
 #else
-    if (sound != SOUND_OFF)
-        snprintf(sound_says, sizeof sound_says, "this build has no sound card in it (make ... ALSA=1)");
+    snprintf(sound_says, sizeof sound_says, "this build has no sound card in it (make ... ALSA=1)");
 #endif
 }
 
@@ -899,9 +910,7 @@ static void settings_read(void)
         if (!value)
             continue;
         *value++ = 0;
-        if (!strcmp(row, "sound"))
-            sound = !strcmp(value, "on") ? SOUND_ON : !strcmp(value, "mute") ? SOUND_MUTE : SOUND_OFF;
-        else if (!strcmp(row, "card") && device_named(value))
+        if (!strcmp(row, "card") && device_named(value))
             strcpy(card_name, value);
         else if (!strcmp(row, "input"))
             input_channel = !strcmp(value, "right");
@@ -933,7 +942,7 @@ static void settings_text(char *to, size_t room)
     links_text(kept, sizeof kept);
     int k;
     size_t at;
-    snprintf(to, room, "sound=%s\ncard=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", SOUND_WORD[sound], card_name,
+    snprintf(to, room, "card=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", card_name,
              input_channel ? "right" : "left", midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
              lanes[1].started ? lanes[1].copies : copies_kept[1]);
     for (k = 0; k < LANES; ++k)                         /* the lines' names */
@@ -1898,14 +1907,12 @@ static void service_line(struct visitor *v, char *text)
     if (!word)
         snprintf(answer, sizeof answer, "HRPI ERR nothing asked\n");
     else if (!strcmp(word, "sound")) {
-        int want = sound, side = input_channel, changed = 0, bad = 0;
+        int side = input_channel, changed = 0, bad = 0;
         char card[NAME];
         strcpy(card, card_name);
         while ((word = strtok(0, " ")) != 0) {
             changed = 1;
-            if (!strcmp(word, "on") || !strcmp(word, "mute") || !strcmp(word, "off"))
-                want = !strcmp(word, "on") ? SOUND_ON : !strcmp(word, "mute") ? SOUND_MUTE : SOUND_OFF;
-            else if (!strncmp(word, "card=", 5) && device_named(word + 5))
+            if (!strncmp(word, "card=", 5) && device_named(word + 5))
                 strcpy(card, word + 5);
             else if (!strcmp(word, "input=left") || !strcmp(word, "input=right"))
                 side = word[6] == 'r';
@@ -1913,11 +1920,10 @@ static void service_line(struct visitor *v, char *text)
                 bad = 1;
         }
         if (bad)
-            snprintf(answer, sizeof answer, "HRPI ERR sound [on|mute|off] [card=hw:NAME] [input=left|right]\n");
+            snprintf(answer, sizeof answer, "HRPI ERR sound [card=hw:NAME] [input=left|right]: the sound is always on\n");
         else {
             if (changed) {
-                int again_open = want != sound || strcmp(card, card_name) || (want != SOUND_OFF && !playing());
-                sound = want;
+                int again_open = strcmp(card, card_name) || !playing();
                 input_channel = side;
                 strcpy(card_name, card);
                 if (again_open)
@@ -2448,7 +2454,7 @@ int main(int argc, char **argv)
     struct sockaddr_in where;
     int port = 5155, web_port = -1, mode = -1, k, open_to_all = 0, skipping = 0, real_time_place = 0, mute = 0;
     const char *bind_to = 0, *flash = 0, *key_file = 0, *card = 0, *input = 0, *midi = 0;
-    long long due, turn_due = 0;
+    long long due, turn_due = 0, card_due;
     if (argc < 2)
         return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
                                "[--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]\n"), 2;
@@ -2539,10 +2545,10 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     links_clear();
     settings_read();                                    /* what was kept, then what this run is told */
-    if (card) {
+    if (card)
         strcpy(card_name, card);
-        sound = mute ? SOUND_MUTE : SOUND_ON;
-    }
+    if (mute)
+        sound = SOUND_MUTE;
     if (input)
         input_channel = !strcmp(input, "right");
     if (midi)
@@ -2563,9 +2569,9 @@ int main(int argc, char **argv)
         struct sched_param real_time = { .sched_priority = 70 };
         int held = !mlockall(MCL_CURRENT | MCL_FUTURE);
         real_time_place = !sched_setscheduler(0, SCHED_FIFO, &real_time);
-        if (sound != SOUND_OFF && !held)
+        if (!held)
             fprintf(stderr, "the memory is not held in place (no right to): a block may come late when it is fetched\n");
-        if (sound != SOUND_OFF && !real_time_place)
+        if (!real_time_place)
             fprintf(stderr, "no real-time scheduler (no right to): other programs can hold a block up\n");
     }
 #endif
@@ -2573,11 +2579,18 @@ int main(int argc, char **argv)
     errand_begin();
     clock_begin(real_time_place);
     hr_pedal_slice(slice, 0);
+#ifdef HR_ALSA
+    snd_lib_error_set_handler(alsa_quiet);
+#endif
     sound_apply();                                      /* the card starts when everything else is ready: its first blocks are not kept waiting */
+    card_due = now_ns() + CARD_AGAIN_NS;
+#ifndef HR_ALSA
+    (void)card_due;                                     /* without ALSA there is no card to try again */
+#endif
     midi_apply();
     printf("hr_service: the pedal's console on port %d (%s), %s%.0d; sound %s%s%s%s%s; MIDI in %s%s%s; %s\n", port, keyed ? "with its key" : "open to all",
            mode < 0 ? "switched on as a pedal is" : "mode ", mode < 0 ? 0 : mode, SOUND_WORD[sound], playing() ? " with " : "", playing() ? card_name : "",
-           sound != SOUND_OFF && !playing() ? ", but no card: " : "", sound != SOUND_OFF && !playing() ? sound_says : "",
+           !playing() ? ", but no card yet: " : "", !playing() ? sound_says : "",
            midi_name, midi_says[0] ? ", but: " : "", midi_says,
            lanes_on > 1 ? (split ? "two lines, line 2 on the next port, line 1 to the left output and line 2 to the right" : "two lines, line 2 on the next port, added") : "one line");
     fflush(stdout);
@@ -2619,6 +2632,16 @@ int main(int argc, char **argv)
         voice_turn();
         midi_turn_copies();
         errands();
+#ifdef HR_ALSA
+        if (!playing() && now_ns() >= card_due) {      /* no card in use: tried again, so that one that comes or comes back plays */
+            card_due = now_ns() + CARD_AGAIN_NS;
+            sound_apply();
+            if (playing()) {
+                printf("hr_service: the sound card %s is in use\n", card_name);
+                fflush(stdout);
+            }
+        }
+#endif
     }
     if (lanes_fault())
         fprintf(stderr, "the pedal's code stopped: %s\n", lanes_fault());
