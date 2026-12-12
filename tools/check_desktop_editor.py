@@ -38,9 +38,11 @@ def command(program, profile, *more):
 
 
 class Window(page_check.Page):
-    """The program's window, driven over its debugging port."""
+    """The program's window, driven over its debugging port. Every program the check starts is kept in `started`: a step that fails
+    stops before its close(), and end_programs() then ends what is still running."""
     program = None
     more = ()
+    started: list[subprocess.Popen] = []
 
     def __init__(self, bundle, output, identity=None, *, simulated=True, profile=None):
         self.profile = profile or output / ('profile-' + str(len(list(output.glob('profile-*')))))
@@ -48,6 +50,7 @@ class Window(page_check.Page):
         endpoint = self.profile / 'DevToolsActivePort'
         endpoint.unlink(missing_ok=True)
         self.process = subprocess.Popen(command(self.program, self.profile, *self.more), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        Window.started.append(self.process)
         deadline = time.monotonic() + 40
         while not (endpoint.is_file() and endpoint.read_text().strip()):
             require(self.process.poll() is None, 'the program ended')
@@ -96,6 +99,17 @@ class Window(page_check.Page):
             self.process.wait(15)
         except subprocess.TimeoutExpired:
             self.process.kill()
+
+
+def end_programs():
+    """Ends every program the check started that is still running, whether the check passed or stopped on a failure."""
+    for process in Window.started:
+        if process.poll() is None:
+            process.kill()
+            try:
+                process.wait(15)
+            except subprocess.TimeoutExpired:
+                pass
 
 
 LOCKS = '''(async () => {
@@ -245,6 +259,7 @@ def locks(program, output):
         import os
         done = subprocess.Popen([str(copy / program.name), '--no-pedal', '--off-screen', f"--profile={output / 'profile-damaged'}", '-e', 'process.exit(77)'],
                                 env={**os.environ, **environment}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Window.started.append(done)
         require(done.wait(40) == 3, f'{environment}: {done.returncode}')
     out['as_node'] = 'refused'
     shutil.rmtree(copy, ignore_errors=True)
@@ -612,6 +627,13 @@ def demo(output):
 
 
 def main(argv=None):
+    try:
+        return checks(argv)
+    finally:
+        end_programs()
+
+
+def checks(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--program', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
