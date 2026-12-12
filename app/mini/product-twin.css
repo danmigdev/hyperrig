@@ -17,5 +17,12 @@
 .hrtw-board { transition: border-color .15s, opacity .15s; opacity: .92; }
 .hrtw-card:hover .hrtw-board { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); opacity: 1; }
 .hrtw-chain .add, .hrtw-chain .gplus, .hrtw-chain .vbplus, .hrtw-chain .rmlane { visibility: hidden; }
+/* The chain's last "+" keeps its place while hidden: the wire goes on through it, drawn as the wire after it (one line, two in stereo).
+ * A branch's "+" needs none: the branch's wire runs behind it. */
+.hrtw-chain .cell.tail > .add { position: relative; }
+.hrtw-chain .cell.tail > .add::before { content: ""; visibility: visible; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px;
+  background: linear-gradient(90deg, #3a4048, #4a5059); }
+.hrtw-chain .cell.tail > .add:has(+ .wire.st2)::before { height: 23px; margin-top: -11.5px;
+  background: linear-gradient(var(--rig), var(--rig)) top / 100% 3px no-repeat, linear-gradient(var(--rig), var(--rig)) bottom / 100% 3px no-repeat; }
 .hrtw-chain .blk, .hrtw-chain .amp { cursor: pointer; }
 .hrtw-chain select { pointer-events: none; }
