@@ -8,7 +8,8 @@
  * The installer is a page of its own (app/installer), with the pedal's MIDI port; it has the firmware and the loader with it and
  * keeps its copies of the pedal in this computer's profile (store.js). --install starts with it.
  *
- * Switches, for checks: --no-pedal gives the page no port and no Bluetooth device, --off-screen opens the window outside the screens, --profile=FOLDER
+ * Switches, for checks: --no-pedal gives the page no port and no Bluetooth device and looks for no Raspberry Pi on the network (one
+ * kept in the profile, pi.json, is still used, for trials), --off-screen opens the window outside the screens, --profile=FOLDER
  * keeps the settings and the log there, and with --off-screen --tone3000=ADDRESS is a simulated TONE3000 and --patchstorage=ADDRESS
  * a simulated Patchstorage.
  *
@@ -148,8 +149,9 @@ async function piAnswer(what, request, ctx) {
     if (what === "forget" && !piFixed) { piLink.close(); piKeep(null); twinDrop(); note("pi", { chosen: "" }); return done(); }
     if (what === "find" && !piFixed) {
       /* the HyperRigs that answer on the networks this computer is in: asked for by the page when it has no port (no pedal on
-       * USB, no Pi), or by the person in the header's menu; the page chooses among them (pi/choose), this answer chooses nothing */
-      const found = await pi.find();
+       * USB, no Pi), or by the person in the header's menu; the page chooses among them (pi/choose), this answer chooses nothing.
+       * With --no-pedal none is looked for, so that a check never reaches a real Pi; one kept in the profile is still the port. */
+      const found = NO_PEDAL ? [] : await pi.find();
       note("pi", { found: found.length });
       return json({ found });
     }

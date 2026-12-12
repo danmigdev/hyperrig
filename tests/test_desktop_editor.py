@@ -92,6 +92,8 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     assert MAIN.count('pi.find()') == 1 and 'if (what === "find" && !piFixed)' in MAIN
     find = MAIN[MAIN.index('if (what === "find" && !piFixed)'):MAIN.index('if (what === "install" && !piFixed)')]
     assert 'piKeep' not in find and 'piLink' not in find
+    # a check (--no-pedal) looks for no Pi, so that it never reaches one on this computer's network
+    assert 'const found = NO_PEDAL ? [] : await pi.find();' in find
     link = (ROOT / 'app/desktop/pi.js').read_text(encoding='utf-8')
     assert link.count('socket.send(') == 1 and 'socket.send("HRPI?\\n", port, to' in link
     assert page.count('post("find")') == 2 and page.count('if (web) find();') == 1 and page.count('onclick: find') == 1
