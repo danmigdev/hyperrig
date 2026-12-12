@@ -127,7 +127,7 @@
       });
     }
     /* One line for the service itself, and its one line of answer. Only the lines the desktop program would send (app/desktop/pi.js). */
-    const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+    const ASKS = [/^HRPI (?:about|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: input=(?:left|right))?$/,
       /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
       /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/,
       /^HRPI (?:look [12]|names)$/, /^HRPI name [12] (?:-|[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?)$/];
@@ -503,10 +503,10 @@
     if (typeof setLock === "function") setLock();
     show();
   }
-  /* The Pi's own settings, in the editor's: whether its sound card is used, which one, which of its two inputs is the
-   * instrument, and the MIDI device that the pedal hears and sends to. They are the service's, not the pedal's: asked and said
-   * through pi/service, kept on the Pi, and in force at once. As installed the sound is off, so that nothing is heard before
-   * the person says so here. */
+  /* The Pi's own settings, in the editor's: its lines, which of its two inputs is the instrument (line 1's), and the MIDI
+   * device that the pedal hears and sends to. They are the service's, not the pedal's: asked and said through pi/service, kept
+   * on the Pi, and in force at once. The sound is always on, on the Pisound: the editor says whether the card plays, and
+   * neither turns it off nor chooses another card. */
   const service = async line => {
     const r = await post("service", JSON.stringify({ line }));
     const said = await r.json().catch(() => ({}));
@@ -572,7 +572,6 @@
     if (section.hidden) return;
     const s = sound.is;
     const press = (b, me) => { b.classList.toggle("on", me); b.setAttribute("aria-pressed", String(me)); b.disabled = sound.busy; };
-    for (const b of section.querySelectorAll("[data-hrpisound]")) press(b, (b.dataset.hrpisound === "on") === (s.state !== "off"));
     for (const b of section.querySelectorAll("[data-hrpiinput]")) press(b, b.dataset.hrpiinput === s.input);
     const lines = s.lines || { count: 1, out: "mix", line: 1, why: "" };
     for (const b of section.querySelectorAll("[data-hrpilines]")) press(b, +b.dataset.hrpilines === lines.count);
@@ -595,14 +594,14 @@
       : "Two lines, each with its own chain and presets: line 1 takes the " + s.input + " input, line 2 the " + (s.input === "left" ? "right" : "left") + " one. "
         + (lines.out === "split" ? "Line 1 comes out on the left output, line 2 on the right. " : "Both come out on both outputs. ")
         + "This editor edits line " + lines.line + ". MIDI goes to both lines: give each its own MIDI channel in its MIDI settings.";
-    options(section.querySelector("#hrPiCard"), s.cards, s.card);
     options(section.querySelector("#hrPiMidi"), [["off", "None"], ...s.midis], s.midi.device);
-    section.querySelector("#hrPiCard").disabled = section.querySelector("#hrPiMidi").disabled = sound.busy;
+    section.querySelector("#hrPiMidi").disabled = sound.busy;
+    /* the sound is always on, on the Pisound (platform/rpi/tools/hr_service.c): what is said is whether the card plays, or why not */
     section.querySelector("#hrPiSoundSay").textContent = sound.busy ? "Asking the Raspberry Pi…"
-      : s.state === "off" ? "The sound is off: nothing goes through the Raspberry Pi's card. Turn your amplifier or headphones down before you turn it on."
-      : !s.playing ? "The card is not in use: " + (s.why || "it could not be opened") + "."
-      : s.state === "mute" ? "The card runs with silent outputs, as a trial on the Raspberry Pi set it. Turn it off and on to hear it."
-      : (s.lines && s.lines.count > 1 ? "On: both inputs go through their lines' sound." : "On: the " + s.input + " input goes through the pedal's sound to both outputs.") + (s.about ? " " + s.about : "");
+      : s.state === "off" ? "This Raspberry Pi has an older HyperRig, whose sound can be off. Install this version on it: its sound is then always on."
+      : !s.playing ? "The sound card is not in use: " + (s.why || "it could not be opened") + ". HyperRig tries it again by itself every two seconds."
+      : s.state === "mute" ? "The sound card runs with silent outputs: HyperRig was started on the Raspberry Pi for a trial that must not be heard."
+      : (s.lines && s.lines.count > 1 ? "The sound is on: both inputs go through their lines." : "The sound is on: the " + s.input + " input goes through HyperRig to both outputs.") + (s.about ? " " + s.about : "");
     section.querySelector("#hrPiMidiSay").textContent = s.midi.device === "off" ? "" : s.midi.open ? (s.midi.out ? "HyperRig hears this MIDI device and sends it its own changes: presets, scenes, switches and controllers, as over the pedal's port."
       : "HyperRig hears this MIDI device: presets, scenes and controllers, as over the pedal's port. The device has no MIDI output, so nothing is sent to it.")
       : "This MIDI device is not in use: " + (s.midi.why || "it could not be opened") + ".";
@@ -616,7 +615,7 @@
       const about = /^HRPI about version=\S+ blocks=(\d+) late=(\d+) again=(\d+) /.exec(await service("HRPI about").catch(() => ""));
       const names = lines && lines.count > 1 ? namesParse(await service("HRPI names").catch(() => "")) : null;
       if (names) sound.names = names;
-      sound.is = { ...now, midi, lines, named: !!names, cards: listOf(await service("HRPI cards")), midis: listOf(await service("HRPI midis")),
+      sound.is = { ...now, midi, lines, named: !!names, midis: listOf(await service("HRPI midis")),
         about: about ? (+about[2] + +about[3] ? "It was held up " + (+about[2] + +about[3]) + " times since it started." : "It has not been held up since it started.") : "" };
     } catch (e) { sound.is = null; }
     soundShow();
@@ -646,11 +645,9 @@
       el("span", { className: "fseg", role: "group" }, ...pairs.map(([value, text]) => { const b = el("button", { type: "button" }, text); b.dataset[what] = value; return b; })));
     const section = el("section", { id: "hrPiSound", hidden: true },
       el("h3", {}, "Raspberry Pi"),
-      seg("hrPiSoundL", "Sound card", "hrpisound", [["off", "Off"], ["on", "On"]]),
-      el("label", { className: "spill" }, el("span", {}, "Card"), " ", el("select", { id: "hrPiCard" })),
-      seg("hrPiInputL", "Instrument on", "hrpiinput", [["left", "Left input"], ["right", "Right input"]]),
       el("p", { className: "hrmsay", id: "hrPiSoundSay", role: "status" }),
       seg("hrPiLinesL", "Lines", "hrpilines", [["1", "One"], ["2", "Two"]]),
+      seg("hrPiInputL", "Instrument on", "hrpiinput", [["left", "Left input"], ["right", "Right input"]]),
       el("div", { id: "hrPiOutRow" }, seg("hrPiOutL", "Outputs", "hrpiout", [["mix", "Both lines on both"], ["split", "Line 1 left, line 2 right"]])),
       el("div", { className: "row wrap", id: "hrPiNames" },
         ...[1, 2].map(k => el("label", { className: "spill" }, el("span", {}, "Line " + k + " name"), " ",
@@ -665,19 +662,23 @@
     section.dataset.hrSettingsGroup = "connections";    // with the connections (product-settings.js), where a pedal has its ports
     const first = drawer.querySelector(".dbox > section");
     if (first) first.before(section); else (drawer.querySelector(".dbox") || drawer).append(section);
-    const card = () => section.querySelector("#hrPiCard").value;
-    for (const b of section.querySelectorAll("[data-hrpisound]")) b.onclick = () => {
-      if (b.getAttribute("aria-pressed") === "true") return;
-      void soundSay("HRPI sound " + b.dataset.hrpisound + " card=" + card() + " input=" + sound.is.input, b.dataset.hrpisound === "on" ? "The Raspberry Pi's sound is on." : "The Raspberry Pi's sound is off.");
-    };
     for (const b of section.querySelectorAll("[data-hrpiinput]")) b.onclick = () => {
       if (b.getAttribute("aria-pressed") === "true") return;
-      void soundSay("HRPI sound card=" + card() + " input=" + b.dataset.hrpiinput, "");        // on or off stays as the Pi has it
+      void soundSay("HRPI sound input=" + b.dataset.hrpiinput, "");
     };
-    section.querySelector("#hrPiCard").onchange = () => void soundSay("HRPI sound card=" + card() + " input=" + sound.is.input, "");
     section.querySelector("#hrPiMidi").onchange = e => void soundSay("HRPI midi " + e.target.value, "");
-    for (const b of section.querySelectorAll("[data-hrpilines]")) b.onclick = () => {
-      if (b.getAttribute("aria-pressed") === "true") return;
+    for (const b of section.querySelectorAll("[data-hrpilines]")) b.onclick = async () => {
+      if (b.getAttribute("aria-pressed") === "true" || sound.busy) return;
+      const lines = sound.is && sound.is.lines;
+      /* one line, asked for by line 2's editor: the Pi closes line 2's console with the line, so this editor goes to line 1 first
+       * (asking first about changes not saved, as a switch of the lines does) and asks for it there */
+      if (b.dataset.hrpilines === "1" && lines && lines.line === 2) {
+        sound.busy = true; soundShow();
+        let moved = false;
+        try { moved = await otherLine(2); } catch (e) { if (typeof toast === "function") toast(e.message, "err"); }
+        sound.busy = false;
+        if (!moved || !sound.is) { soundShow(); return; }
+      }
       void soundSay("HRPI lines " + b.dataset.hrpilines, b.dataset.hrpilines === "2" ? "The Raspberry Pi runs two lines." : "The Raspberry Pi runs one line.");
     };
     for (const b of section.querySelectorAll("[data-hrpiout]")) b.onclick = () => {

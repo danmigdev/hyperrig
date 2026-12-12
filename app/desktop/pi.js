@@ -153,10 +153,10 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
   });
 }
 
-/* A line for the service itself (platform/rpi/tools/hr_service.c: "HRPI sound", "HRPI cards", ...), and its one line of
+/* A line for the service itself (platform/rpi/tools/hr_service.c: "HRPI sound", "HRPI lines", ...), and its one line of
  * answer. A visit of its own beside the editor's link: it says that it does not want the pedal's console ("HRPS"), so it is
  * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
-const ASKS = [/^HRPI (?:about|cards|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: (?:on|off))?(?: card=(?:hw|plughw):[A-Za-z0-9_,-]{1,32})?(?: input=(?:left|right))?$/,
+const ASKS = [/^HRPI (?:about|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: input=(?:left|right))?$/,
   /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
   /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/,
   /^HRPI (?:look [12]|names)$/, /^HRPI name [12] (?:-|[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?)$/];

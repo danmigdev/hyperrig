@@ -100,13 +100,18 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     ports = page[page.index('async function ports()'):page.index('Object.defineProperty(navigator.serial, "requestPort"')]
     assert ports.index('await own.getPorts()') < ports.index('if (is.place) return [port];') < ports.index('lookForPi(false)')
     assert 'if (!force && Date.now() - look.at < 4000) return false;' in page and 'await refresh();' in page[page.index('async function lookForPi'):]
-    # the Pi's own settings: only the lines that pi.js knows, to the Pi that was chosen, with its key; the page never says "mute",
-    # and a change of the card or of the input says nothing of on and off
+    # the Pi's own settings: only the lines that pi.js knows, to the Pi that was chosen, with its key. The sound is always on, on
+    # the Pisound: no line turns it on, off or mute, or names a card or asks for the list of cards; the page says only the input
     service = MAIN[MAIN.index('if (what === "service")'):MAIN.index('if (what === "open")')]
     assert MAIN.index('if (!chosen) return new Response("", { status: 404 });') < MAIN.index('if (what === "service")')
     assert 'if (!pi.asks(said.line)) return json(' in service and 'await pi.ask(chosen.place, chosen.key, said.line)' in service
-    assert 'mute' not in link[link.index('const ASKS'):link.index('const asks')]
-    assert page.count('"HRPI sound "') == 1 and '"HRPI sound " + b.dataset.hrpisound' in page and page.count('"HRPI sound card="') == 2
+    asks = link[link.index('const ASKS'):link.index('const asks')]
+    assert '/^HRPI sound(?: input=(?:left|right))?$/' in asks and not any(word in asks for word in ('mute', 'on|off', 'card=', 'cards'))
+    assert page.count('"HRPI sound ') == 1 and '"HRPI sound input=" + b.dataset.hrpiinput' in page
+    assert 'hrpisound' not in page and 'hrPiCard' not in page and 'HRPI cards' not in page
+    # one line asked for by line 2's editor: the editor goes to line 1 first, since the Pi closes line 2's console with the line
+    lines = page[page.index('for (const b of section.querySelectorAll("[data-hrpilines]")) b.onclick'):page.index('for (const b of section.querySelectorAll("[data-hrpiout]")) b.onclick')]
+    assert lines.index('lines.line === 2') < lines.index('await otherLine(2)') < lines.index('void soundSay("HRPI lines " + b.dataset.hrpilines')
     assert 'section.dataset.hrSettingsGroup = "connections"' in page
     # what is only a pedal's is not shown with a Pi as the port
     for only in ('#hrUac', '#hrBtStart', '#hrClock', '#hrFirmware'):

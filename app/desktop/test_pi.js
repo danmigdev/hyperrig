@@ -155,11 +155,13 @@ function service(key, sockets) {
   assert.deepEqual(await pi.find({ socketOf: () => { throw new Error("no socket"); } }), []);
 
   /* a line for the service itself: a visit beside the editor's, which says that it does not want the console */
-  for (const good of ["HRPI about", "HRPI cards", "HRPI midis", "HRPI sound", "HRPI midi", "HRPI sound on", "HRPI sound off", "HRPI sound on card=hw:pisound input=right", "HRPI sound off input=left",
-    "HRPI sound card=hw:pisound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound", "HRPI lines", "HRPI lines 2", "HRPI lines 1", "HRPI lines 2 out=split", "HRPI lines out=mix",
+  for (const good of ["HRPI about", "HRPI midis", "HRPI sound", "HRPI midi", "HRPI sound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound", "HRPI lines", "HRPI lines 2", "HRPI lines 1", "HRPI lines 2 out=split", "HRPI lines out=mix",
     "HRPI look 1", "HRPI look 2", "HRPI names", "HRPI name 1 Guitar", "HRPI name 2 Lead Vox", "HRPI name 2 -", "HRPI name 1 a", "HRPI name 1 Mic_2.b-c 16 let"]) assert.equal(pi.asks(good), true, good);
   for (const bad of ["HRPI look", "HRPI look 3", "HRPI look 1 2", "HRPI names 1", "HRPI name 1", "HRPI name 3 Bass", "HRPI name 1  Pad", "HRPI name 1 Pad ", "HRPI name 1 it's",
-    "HRPI name 1 seventeen letters!", "HRPI name 1 abcdefghijklmnopq", "HRPI name 1 Mic\nPSAVE 3 x"]) assert.equal(pi.asks(bad), false, bad);
+    "HRPI name 1 seventeen letters!", "HRPI name 1 abcdefghijklmnopq", "HRPI name 1 Mic\nPSAVE 3 x",
+    /* the sound is always on, on the Pisound: an editor neither turns it off nor chooses the card */
+    "HRPI cards", "HRPI sound on", "HRPI sound off", "HRPI sound on card=hw:pisound input=right", "HRPI sound off input=left", "HRPI sound card=hw:pisound",
+    "HRPI sound card=hw:pisound input=left"]) assert.equal(pi.asks(bad), false, bad);
   for (const bad of ["PING", "HRPI", "HRPI sound mute", "HRPI sound on card=x", "HRPI sound on\nPSAVE 3 x", "HRPI sound on card=hw:a b", "HRPI midi", "HRPI about x", "hrpi about", " HRPI about", "HRPI lines 3", "HRPI lines 2 out=both", "HRPI lines\nPSAVE 3 x", null, 5])
     assert.equal(pi.asks(bad), bad === "HRPI midi", String(bad));
   const side = (key, answers, seen) => socket => {
@@ -181,27 +183,28 @@ function service(key, sockets) {
       }
     });
   };
-  const answers = { "HRPI sound": "HRPI sound off card=hw:pisound input=left playing=0\n", "HRPI sound on": "HRPI sound on card=hw:pisound input=left playing=0 why=hw:pisound: No such device\n",
-    "HRPI cards": "HRPI cards hw:pisound|pisound;hw:USB|Some (USB) Card\n", "HRPI about": "x".repeat(2000) + "\n", "HRPI midis": "something else\n" };
+  const answers = { "HRPI sound": "HRPI sound on card=hw:pisound input=left playing=1\n", "HRPI sound input=right": "HRPI sound on card=hw:pisound input=right playing=0 why=hw:pisound: No such device\n",
+    "HRPI about": "x".repeat(2000) + "\n", "HRPI midis": "something else\n" };
   let seen = [];
   const asked = await listen(side(null, answers, seen)), there = { host: "127.0.0.1", port: asked.address().port };
-  assert.equal(await pi.ask(there, null, "HRPI sound"), "HRPI sound off card=hw:pisound input=left playing=0");
+  assert.equal(await pi.ask(there, null, "HRPI sound"), "HRPI sound on card=hw:pisound input=left playing=1");
   assert.deepEqual(seen, ["HRPS", "HRPI sound"]);
-  assert.equal(await pi.ask(there, null, "HRPI sound on"), "HRPI sound on card=hw:pisound input=left playing=0 why=hw:pisound: No such device");
-  assert.equal(await pi.ask(there, null, "HRPI cards"), "HRPI cards hw:pisound|pisound;hw:USB|Some (USB) Card");
+  assert.equal(await pi.ask(there, null, "HRPI sound input=right"), "HRPI sound on card=hw:pisound input=right playing=0 why=hw:pisound: No such device");
   await failsWith(pi.ask(there, null, "HRPI midi off"), "does not take that");
   await failsWith(pi.ask(there, null, "HRPI about"), "no HyperRig");
   await failsWith(pi.ask(there, null, "HRPI midis"), "no HyperRig");
   seen.length = 0;
   await failsWith(pi.ask(there, null, "PSAVE 3 x"), "no such line");                       // nothing but the service's lines, and nothing is sent
   await failsWith(pi.ask(there, null, "HRPI sound mute"), "no such line");
+  await failsWith(pi.ask(there, null, "HRPI sound off"), "no such line");
+  await failsWith(pi.ask(there, null, "HRPI cards"), "no such line");
   await failsWith(pi.ask({ host: 5 }, null, "HRPI sound"), "no such place");
   assert.deepEqual(seen, []);
   for (const s of sockets) s.destroy();
   await new Promise(yes => asked.close(yes));
   seen = [];
   const askedKeyed = await listen(side(KEY, answers, seen)), besideLocked = { host: "127.0.0.1", port: askedKeyed.address().port };
-  assert.equal(await pi.ask(besideLocked, pi.keyOf(KEY), "HRPI sound"), "HRPI sound off card=hw:pisound input=left playing=0");
+  assert.equal(await pi.ask(besideLocked, pi.keyOf(KEY), "HRPI sound"), "HRPI sound on card=hw:pisound input=left playing=1");
   assert.deepEqual(seen, ["HRPS MARK", "HRPI sound"]);
   await failsWith(pi.ask(besideLocked, null, "HRPI sound"), "wants its key");
   await failsWith(pi.ask(besideLocked, Buffer.alloc(32, 7), "HRPI sound"), "not this Raspberry Pi's");
