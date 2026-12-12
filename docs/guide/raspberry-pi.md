@@ -3,7 +3,7 @@
 HyperRig also runs on a Raspberry Pi 4 with a Blokas Pisound: the pedal's own firmware, with its presets, its effects, its captures and its cab IRs, played through the Pisound and edited with the same Windows program and Android app, over your network instead of a cable.
 
 ::: note In development
-This is new in 1.5.0 and not released yet. It was built, installed and tried on a Raspberry Pi 4 with a Pisound, with the editor and the Android app connected and the sound card running with its outputs silent. Nobody has listened to it yet: the first time you turn the sound on, turn your amplifier or headphones down first.
+This is new in 1.5.0 and not released yet. It was built, installed and tried on a Raspberry Pi 4 with a Pisound, with the editor and the Android app connected, and a guitar was played through it and heard on that Pi, with one line. The sound is on as soon as the Pi has started: the first time, turn your amplifier or headphones and the Pisound's volume knob down first.
 :::
 
 ## What you need
@@ -25,14 +25,15 @@ The password is used for the install and is not kept. To update HyperRig on the 
 As installed, the Pi takes any editor of your network, one at a time, as a pedal takes the computer it is plugged into. What an editor and the Pi say to each other is not hidden: use it on a network of your own.
 :::
 
-## Turn the sound on
+## The sound
 
-The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspberry Pi**.
+HyperRig plays through the Pisound as soon as the Pi has started, as a pedal does when it is switched on: there is nothing to turn on and no switch to turn it off. If the input distorts, turn the Pisound's gain knob down.
+
+The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspberry Pi**. At the top they say whether the Pisound is playing. When it cannot be used, they say why, and HyperRig tries it again by itself every two seconds.
 
 | Setting | What it does |
 |---|---|
-| **Sound card** | Off, as installed: nothing goes through the card. On: the input goes through HyperRig to both outputs. |
-| **Card** | The sound card to use: the Pisound. |
+| **Lines** | One instrument or two (below). |
 | **Instrument on** | Which of the Pisound's two inputs your guitar is plugged into: left or right. |
 | **MIDI device** | The MIDI device the Pi hears and sends to: the Pisound's MIDI in and out, or a USB MIDI controller plugged into the Pi. |
 
@@ -44,7 +45,7 @@ The Pisound has two inputs. With **Lines** on **Two**, the Pi runs two HyperRigs
 
 | Setting | What it does |
 |---|---|
-| **Lines** | One: one instrument. Two: line 1 takes the input chosen under **Line 1 on**, line 2 the other one. |
+| **Lines** | One: one instrument. Two: line 1 takes the input chosen under **Line 1 on**, line 2 the other one. Choosing **One** in line 2's editor brings that editor to line 1. |
 | **Outputs** | Both lines on both: the two lines are added into both outputs. Line 1 left, line 2 right: each line has an output of its own (the left side of a stereo effect). |
 | **Edit line 2** | The editor connects to the other line. It finds line 2 on its own too, as the same Pi with `:5157` after its name. |
 | **Line 1 name**, **Line 2 name** | A name for each line, Guitar and Mic for example, kept on the Pi: the editor shows it in its switch of the lines and over each line's chain. |

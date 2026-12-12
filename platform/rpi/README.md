@@ -1,8 +1,8 @@
 # HyperRig for a Raspberry Pi: the core
 
 HyperRig as a platform of its own on a Raspberry Pi 4 with a Blokas Pisound. It is in development: what is here builds and
-is tested on a PC, and has been built, installed and run on a Raspberry Pi 4, from files and from the Pisound's input with
-silent outputs, with the desktop editor connected to it; no sound of it has been listened to yet. It has nothing to do with the Raspberry Pi MIDI hub,
+is tested on a PC, and has been built, installed and run on a Raspberry Pi 4, from files and through the Pisound, with the
+desktop editor connected to it; a guitar has been played through it and heard there. It has nothing to do with the Raspberry Pi MIDI hub,
 which is not part of this project's work.
 
 ## What is here
@@ -111,9 +111,10 @@ which is not part of this project's work.
     the card has its next block, the block goes by, and the line goes on. Where the application itself keeps the sound
     out (its locks, its pause of the sound) a line does not give way, as on a pedal.
   - **The sound card.** With a build that has ALSA (`ALSA=1`) the card's input goes through the pedal's sound path to the
-    card's two outputs, block for block of 128 frames at 48 kHz. Whether, with which card and from which of its two inputs
-    is said to the service itself and kept in its own file (`--settings FILE`): as installed the sound is off. A card that
-    fails is let go, and the service goes on without it and says why.
+    card's two outputs, block for block of 128 frames at 48 kHz, always: the service has no way to turn its sound off. With
+    which card (the Pisound, as installed) and from which of its two inputs is said to the service itself and kept in its own
+    file (`--settings FILE`). A card that is not there, or that fails and is let go, is tried again every two seconds, and
+    the service goes on without it meanwhile and says why. `--mute` sends silence out, for a trial started by hand.
   - **MIDI in and out.** What comes in at a chosen MIDI device is given to the pedal as its console takes it, so presets,
     scenes and controllers work as over the pedal's own port. What the pedal sends (its preset, scene, bypass, blocks, tuner
     and the player's own map) goes out at the same device's output, when it has one: the pedal's Bluetooth MIDI link, which
@@ -125,8 +126,8 @@ which is not part of this project's work.
     tuner and the rest of the loop. The volume is the MIDI volume's alone, as on a pedal whose wheel was never read. With a
     translation of before the main task the service runs the parts of HyperRig's turn that need none of the pedal's
     hardware instead (`lift_base_pedal.py`, `TURN`).
-  - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [on|off] [card=hw:NAME]
-    [input=left|right]`, `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
+  - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [card=hw:NAME]
+    [input=left|right]` (it refuses on, off and mute), `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
     connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
     the console: the desktop program reads and sets the Pi's sound that way. What takes long (the lists of devices, the
     opening of a MIDI device, the writing of the settings' file) is done by a thread of its own, not the sound's.
@@ -143,7 +144,7 @@ which is not part of this project's work.
   answers.
 - `setup/setup.sh service FOLDER` installs it on the Pi: the program in `/opt/hyperrig`, a key in `/etc/hyperrig/key`, what
   the pedal keeps and the service's own settings in `/var/lib/hyperrig`, and a service of the system that starts it with
-  the Pi. `sound on|mute|off` says whether it uses the Pisound (`mute`: with silent outputs, for a trial); `key` shows the
+  the Pi, playing through the Pisound from the start (an older install's word for the sound is taken out); `key` shows the
   key; `remove` takes the service away. `usb on|off` makes the Pi's USB-C port a network adapter (CDC NCM, put together of
   the kernel's parts at every start): a computer that the Pi is plugged into then reaches HyperRig over the cable as over
   any network, and the desktop program finds it there by its search. The port is also the Pi's power, so the computer's port
