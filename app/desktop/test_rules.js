@@ -140,8 +140,28 @@ assert.equal(rules.twinChain(JSON.stringify({ line: 1, linked: 1, name: 5 })).li
 assert.equal(rules.twinChain(JSON.stringify({ line: 1, name: "x".repeat(100) })).name.length, 40);
 for (const text of ["", "nonsense", "[]", "null", JSON.stringify({ line: 3 }), JSON.stringify({ line: "1" }), JSON.stringify({ line: 1, html: "x".repeat(2 * 1024 * 1024) }), 5, null])
   assert.equal(rules.twinChain(text), null, String(text).slice(0, 40));
-for (const id of [0, 7, 399, "amp"]) assert.equal(rules.twinPick(id), id);
+for (const id of [0, 7, 399, "amp", "input"]) assert.equal(rules.twinPick(id), id);
 for (const id of [null, undefined, -1, 1.5, "7", "amp2", {}, 100000]) assert.equal(rules.twinPick(id), null, String(id));
+
+for (const view of ["both", "voice", "guitar"]) assert.equal(rules.twinView(view), view);
+for (const view of [null, {}, "2", 1, "guitar()"]) assert.equal(rules.twinView(view), null);
+const owner = { line: 2, slot: 29 };
+for (const op of ["save", "discard", "links", "keep", "clear", "library", "details"])
+  assert.deepEqual(rules.twinAction({ ...owner, op, extra: "drop", index: 4 }), { ...owner, op });
+for (const [op, last] of [["bank", 9], ["preset", 29], ["scene", 7], ["add", 255]]) {
+  for (const index of [0, last]) assert.deepEqual(rules.twinAction({ ...owner, op, index }), { ...owner, op, index });
+  for (const index of [last + 1, -1, 2.5, "0", null]) assert.equal(rules.twinAction({ ...owner, op, index }), null);
+}
+for (const bad of [null, {}, { op: "save" }, { ...owner, op: "delete" }, { line: 0, slot: 0, op: "save" }, { line: 1, slot: 30, op: "links" }])
+  assert.equal(rules.twinAction(bad), null);
+const row = { slot: 1, bank: 9, title: "Clean", slots: ["Voice", "Choir", "Lead"], scene: 7, scenes: ["", null, "+ Add", null, null, null, null, "Verse"],
+  dirty: false, save: false, discard: false, links: true, live: "", warning: "" };
+const controls = c => rules.twinChain(JSON.stringify({ line: 2, controls: c })).controls;
+assert.deepEqual(controls({ ...row, links: true, save: "yes", scenes: [...row.scenes, "Excess"], more: true }), row);
+assert.equal(controls({ ...row, slots: [] }), undefined);
+assert.equal(controls({ ...row, slot: -2 }), undefined);
+assert.equal(controls({ ...row, bank: 10 }), undefined);
+assert.equal(controls({ ...row, title: "x".repeat(300) }).title.length, 80);
 
 assert.equal(rules.typeOf("web/index.html"), "text/html; charset=utf-8");
 assert.equal(rules.typeOf("web/unknown.bin"), "application/octet-stream");

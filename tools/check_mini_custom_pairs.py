@@ -125,7 +125,7 @@ def check(build):
     was = s.press(A, ms=120)
     said = p.say('HRSET press=1')
     now = s.press(A, ms=120)
-    row('with a preset at the press set, a switch of Custom does what it did', said == ['HRSET press=1 lpf=0'] and was == now == [('preset step', 1)], [said, was, now])
+    row('with a preset at the press set, a switch of Custom does what it did', said == ['HRSET press=1 lpf=0 trim=0'] and was == now == [('preset step', 1)], [said, was, now])
     return rows
 
 

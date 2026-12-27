@@ -39,6 +39,7 @@ void hyperrig_pairs_turn(uint32_t now);
 void hyperrig_ramp_turn(uint32_t now);
 void hyperrig_profile_turn(void);
 uint32_t hyperrig_profile_cost(void);
+uint32_t hyperrig_input_cost(void);
 void hyperrig_uac_turn(uint32_t now);
 void hyperrig_features_turn(uint32_t now);                /* features.c: Bluetooth asked for again on the pedal; a restart that waits */
 int hyperrig_uac_console(const char *rest);
@@ -173,7 +174,7 @@ int hyperrig_console(const char *word, const char *rest)
  * effect_setup_total_cost, as the global EQ's are. */
 uint32_t hyperrig_extra_cost(void)
 {
-    return hyperrig_profile_cost() + hyperrig_lowpass_cost() + hyperrig_modlevel_cost() + hyperrig_uac_cost();
+    return hyperrig_input_cost() + hyperrig_profile_cost() + hyperrig_lowpass_cost() + hyperrig_modlevel_cost() + hyperrig_uac_cost();
 }
 
 /* In place of the volume of the G's expression pedal: the output volume is what the wheel asks for, and full before the

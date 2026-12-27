@@ -118,6 +118,8 @@
     // HyperRig's own settings for every preset (mini/product/options.c): a preset at the press in the Presets layout, and the input's
     // low-pass, off or 3 to 12 kHz in steps of 500 Hz. GSAVE keeps them. Nothing else of the word.
     [/^HRSET press=[01]$/, (m, s, p) => !!p],
+    [/^HRSET peak$/, (m, s, p) => !!p],
+    [/^HRSET trim=(0|-?[1-9]\d?)$/, (m, s, p) => !!p && integer(+m[1], -30, 12)],
     [/^HRSET lpf=(0|[1-9]\d{3,4})$/, (m, s, p) => !!p && (m[1] === "0" || integer(+m[1], 3000, 12000) && +m[1] % 500 === 0)],
     [/^HRSET ./, () => false],
     // The processor's speed (product-clock.js): the pedal's own test of its clock, for the seconds a step that the page asks, and the

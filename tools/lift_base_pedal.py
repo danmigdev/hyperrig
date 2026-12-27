@@ -214,6 +214,25 @@ def chain_places(program):
     return list(zip(('STEREO', 'RIGHT_VALID', 'RIGHT'), found))
 
 
+def routing_places(where, right):
+    """Resolve the split's objects and the input filters from this ELF. The compiler splits profiles.c's
+    run into five consecutive words and a separate hold byte. Check the layout before hrpedal copies it."""
+    if 'hyperrig_profile_input' not in where or 'hyperrig_lowpass_live' not in where:
+        return []                                        # original application without HyperRig's input filters
+    try:
+        places = [('TABLE', where['L01c2c220']), ('STAGE', where['L01c32db0']),
+                  ('RIGHT_AT', where['L01c1f7f0'] + 40),  # dsp_stage's pointer to the current block's right side
+                  ('CUT', where['cut']), ('PROFILE_RUN', where['run.0']), ('PROFILE_HOLD', where['run.5'])]
+        if right != where['L01c341c4'] or any(not 0x1C00000 <= address < 0x2000000 for _, address in places):
+            raise SystemExit("unexpected split routing addresses in the pedal ELF")
+        if (where['hyperrig_lowpass_live'] != where['cut'] + 72 or
+                any(where[f'run.{i}'] != where['run.0'] + 4 * i for i in range(1, 5))):
+            raise SystemExit("the input filter layout has changed since hrpedal.c's input_filters")
+    except KeyError as missing:
+        raise SystemExit(f"missing split routing symbol {missing} in the pedal ELF") from missing
+    return places
+
+
 def layers_mirror(lifted):
     """Whether the build's layers write their outputs a second time below the mark: all four read it, or none."""
     found = set()
@@ -241,9 +260,14 @@ def main(argv=None):
     link = MIDI_LINK if all(name in where for name in MIDI_LINK) else ()
     main_task = (MAIN,) if MAIN in where and SWITCHES in where else ()
     absent = tuple(name for name in NO_HARDWARE if name in where) if main_task else ()
+    # The Pi service applies trim once to the physical inputs. Copies neither apply nor budget for it.
+    absent += tuple(name for name in ('hyperrig_input_trim', 'hyperrig_input_cost') if name in where)
     driver = DRIVER if 'hr_capture_join_taps' in program.functions else ()
     native = NATIVE + driver
     chain = CHAIN if all(name in program.functions for name in CHAIN + (CHAIN_FROM,)) else ()
+    chain_at = chain_places(program) if chain else []
+    if chain and main_task:
+        chain_at.extend(routing_places(where, dict(chain_at)['RIGHT']))
     # the entries, then the looks at hr_due where a function begins (--yield) and the word before the pause's end
     more = (MORE + (HEAD,) + main_task + tuple(name for name, _ in starts) + tuple(name for name, _ in turn) + ('--yield', '--hook-at', hex(where[RESUME]))
             + tuple(x for name in native + OWN + chain + link + (MAIN_OWN if main_task else ()) for x in ('--native', name)))
@@ -300,7 +324,7 @@ def main(argv=None):
              "/* the capture driver's places, when it is written by hand: the layers' records, the joined taps, the last layer's output */",
              *(f'#define HR_PEDAL_CAPTURE_{word} {address:#x}u' for word, address in (driver_places(program) if driver else ())),
              "/* the chain of copies (CHAIN): the bytes that say the second bank is in stereo and that its right side is there, that side */",
-             *(f'#define HR_PEDAL_CHAIN_{word} {address:#x}u' for word, address in (chain_places(program) if chain else ())),
+             *(f'#define HR_PEDAL_CHAIN_{word} {address:#x}u' for word, address in chain_at),
              "/* the high-pass's record (switched_high_pass_switch), the resamplers' tables of filters: pairs of taps, and where the taps are */",
              f'#define HR_PEDAL_HIGH_PASS {where[HIGH_PASS]:#x}u',
              *(f'#define HR_PEDAL_RESAMPLING_{name} {address:#x}u' for name, address in zip(('COUNTS', 'TAPS'), resampling_tables(program))),

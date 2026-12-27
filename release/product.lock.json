@@ -25,6 +25,10 @@
     "builder": "tools/build_mini_bt_image.py",
     "one_firmware": true
   },
+  "rpi": {
+    "builder": "tools/package_rpi.py",
+    "toolchain": "tools/rpi_toolchain.py"
+  },
   "android": {
     "certificate_sha256": "522da03967e456170850291fd9e29bf4a4e202a619aa17e4dd9efadef8958ee1"
   },

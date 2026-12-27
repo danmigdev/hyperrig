@@ -1,5 +1,11 @@
 # Building a release
 
+Implement common features across all supported devices in the same release. Share the
+editor controls and audio processing wherever possible. Keep differences in the device
+adapters for hardware, transport and storage. Check each common control on both the
+TANK-MINI mono input and the Pi instrument inputs before packaging. Only present
+independent physical input routing on hardware with separate inputs.
+
 From 1.1.0 a release is one version of everything: the firmware and the loader, the Windows program with the
 editor, and the Android app. The workflow builds all of it but the app, which is signed on the computer that holds
 its key and added to the draft ([the Android app of a release](#the-android-app-of-a-release)). The firmware is
@@ -63,6 +69,10 @@ The translated C is the application's code in another form and is not kept in th
 package to `tools/build_desktop_editor.py --rpi`, so that the program installs it from its box, and attaches it
 as `HyperRig-X.Y.Z-RaspberryPi.tar.gz`; `verify` wants the attached package, the one the program carries and
 the parts' record to be the same. A lock without the entry makes a release as before.
+
+To check the Windows program from these parts, pass `--rpi build/release-parts/rpi/hyperrig-rpi.tar.gz` to
+`tools/run_checks.py`. The workflow does this when the package is present and compares the rebuilt program
+with the Windows archive file by file.
 
 On a Windows PC with WSL the step was run on a firmware build of 1.4.0-dev.6: the two builds were the same,
 and a service built so ran on a Raspberry Pi 4 as the one built on the Pi did.

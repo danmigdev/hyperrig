@@ -2,21 +2,24 @@
  *
  *   press   1: in the Presets layout a preset comes when its switch is pressed, and not when it is let go (pairs.c). 0 at first.
  *   lpf     the input's low-pass in Hz (lowpass.c): 0 for off, or 3000 to 12000 in steps of 500. 0 at first.
+ *   trim    input gain before the filters (input.c), in whole dB from -30 to 12. 0 at first.
  *
- * Console: HRSET says "HRSET press=<0|1> lpf=<Hz>". "HRSET press=<0|1>" and "HRSET lpf=<Hz>" set one of them and say both; what is not
- * in its form or within its range changes nothing. They apply at once, in memory. GSAVE keeps them in HyperRig's own record (own.c,
- * section S: a byte of bits, of which the first is press, and the low-pass in hundreds of Hz). The section is left out while both are
- * as at first, so the record of a pedal that uses neither is the bytes it was; an older HyperRig leaves the section out.
+ * HRSET says "HRSET press=<0|1> lpf=<Hz> trim=<dB>". Setting one option at a time applies it in memory and returns all three.
+ * A malformed or out-of-range value changes nothing. HRSET peak returns the raw and trimmed peaks since the last reading.
+ * GSAVE writes section S with press in the first bit, the low-pass in hundreds of Hz and an optional signed byte for trim.
+ * At zero trim, older records keep their exact layout. The section is omitted when all three settings are zero.
  *
  * Read once, in the main task, at the first turn of the control scan or when the console asks first.
  * HyperRig code; the names of the application are those of firmware/ultrarig. No hardware test of this code has been made. */
-#include <stdint.h>
+#include "input.h"
 
 enum { LETTER = 'S', BYTES = 2, PRESS = 1, LOWEST = 30, HIGHEST = 120, STEP = 5 };       /* the low-pass in hundreds of Hz */
 
 extern void bond_records_and_prints_print_b(const char *format, ...);
 const uint8_t *hyperrig_own_section(unsigned letter, unsigned *length);              /* own.c */
 void hyperrig_lowpass_set(unsigned hz);                                              /* lowpass.c */
+void hyperrig_input_set(int db);                                                     /* input.c */
+void hyperrig_input_peaks(uint32_t *raw, uint32_t *trimmed);
 int hyperrig_press_wished(void);
 unsigned hyperrig_options_put(uint8_t *to, unsigned room);
 void hyperrig_options_turn(void);
@@ -24,6 +27,7 @@ int hyperrig_options_console(const char *rest);
 
 static struct {
     uint8_t read, press, lowpass;                         /* lowpass: hundreds of Hz, or 0 */
+    int8_t trim;
 } options;
 
 static int right(unsigned hundreds)
@@ -44,6 +48,9 @@ static void read(void)
         options.press = kept[0] & PRESS;
     if (kept && n >= 2 && right(kept[1]))
         options.lowpass = kept[1];
+    if (kept && n >= 3 && (int8_t)kept[2] >= HR_INPUT_MIN && (int8_t)kept[2] <= HR_INPUT_MAX)
+        options.trim = (int8_t)kept[2];
+    hyperrig_input_set(options.trim);
     hyperrig_lowpass_set(options.lowpass * 100u);
 }
 
@@ -54,15 +61,19 @@ int hyperrig_press_wished(void)
     return options.press;
 }
 
-/* For own.c: the section S as GSAVE keeps it; nothing while both are as at first. */
+/* Section S stays two bytes whenever only the older options are set. */
 unsigned hyperrig_options_put(uint8_t *to, unsigned room)
 {
+    unsigned size;
     read();
-    if ((!options.press && !options.lowpass) || room < BYTES)
+    size = BYTES + (options.trim != 0);
+    if ((!options.press && !options.lowpass && !options.trim) || room < size)
         return 0;
     to[0] = options.press;
     to[1] = options.lowpass;
-    return BYTES;
+    if (options.trim)
+        to[2] = (uint8_t)options.trim;
+    return size;
 }
 
 /* Once in each turn of the control scan: the first reads what was kept. */
@@ -105,7 +116,19 @@ int hyperrig_options_console(const char *rest)
             options.lowpass = (uint8_t)(v / 100);
             hyperrig_lowpass_set((unsigned)v);
         }
+    } else if ((value = after(rest, "trim=")) != 0) {
+        int negative = *value == '-';
+        v = number(value + negative);
+        if (negative ? v > 0 && v <= -HR_INPUT_MIN : v >= 0 && v <= HR_INPUT_MAX) {
+            options.trim = (int8_t)(negative ? -v : v);
+            hyperrig_input_set(options.trim);
+        }
+    } else if ((value = after(rest, "peak")) != 0 && !*value) {
+        uint32_t raw, trimmed;
+        hyperrig_input_peaks(&raw, &trimmed);
+        bond_records_and_prints_print_b("HRSET peak=%d,%d\n", (int)raw, (int)trimmed);
+        return 1;
     }
-    bond_records_and_prints_print_b("HRSET press=%d lpf=%d\n", options.press, options.lowpass * 100);
+    bond_records_and_prints_print_b("HRSET press=%d lpf=%d trim=%d\n", options.press, options.lowpass * 100, options.trim);
     return 1;
 }

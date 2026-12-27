@@ -139,6 +139,10 @@ async function piAnswer(what, request, ctx) {
       const key = same || (code ? await pi.pair(place, code) : said.key ? pi.keyOf(said.key) : null);
       if (said.key && !code && !key) return json({ error: "the key is 64 digits and the letters a to f, or the code six digits" }, 400);
       if (code) note("pi", { paired: pi.labelOf(place) });
+      if (said.same === true && twin && pi.labelOf(twin.place) === pi.labelOf(place)) {
+        if (!await twinCanLeave()) return json({ cancelled: true });
+        twinDrop();                                    // release line 1 before the main page takes its port
+      }
       await piLink.open(place, key);
       piLink.close();
       piKeep({ place, key });
@@ -193,6 +197,7 @@ async function piAnswer(what, request, ctx) {
       let said = {};
       try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
       if (!pi.asks(said.line)) return json({ error: "no such line for the service" }, 400);
+      if (!ctx.twin && said.line === "HRPI lines 1" && twin && !await twinCanLeave()) return json({ cancelled: true });
       const answer = await pi.ask(chosen.place, chosen.key, said.line);
       if (/^HRPI (?:sound|midi) \S/.test(said.line)) note("pi", { service: said.line.split(" ").slice(1, 3).join(" ") });
       return json({ answer });
@@ -367,7 +372,7 @@ async function storeAnswer(what, request) {
  * this process hands it to the other page, which draws it beside its own; a click there brings the other page into view, with the
  * block selected. The window's page asks for the twin when it is on a Pi with two lines, and lets it go when it is not. */
 const TWIN_PLACE = "persist:hyperrig-twin";
-let twin = null, twinGuarded = false;                   // { view, place, link, shown, seeded }
+let twin = null, twinGuarded = false;
 const PAGE_CTX = { twin: false, link: piLink, choice: () => piChoice() };
 const TWIN_CTX = { twin: true, link: pi.link(), choice: () => (twin ? { place: twin.place, key: (piChoice() || {}).key || null, fixed: true } : null) };
 const otherContents = ctx => (ctx.twin ? win && !win.isDestroyed() && win.webContents : twin && twin.view.webContents);
@@ -382,8 +387,30 @@ function twinShow(on) {
   if (!twin || !win || win.isDestroyed()) return;
   twin.shown = on;
   twinSize();
+  for (const ctx of [PAGE_CTX, TWIN_CTX]) {
+    otherContents(ctx).executeJavaScript(`void (globalThis.hrTwinFocus && hrTwinFocus(${on !== ctx.twin}))`, false).catch(() => {});
+  }
   (on ? twin.view.webContents : win.webContents).focus();
   note("twin", { shown: on });
+}
+/* A view change is independent of which editor happens to be on top. Never
+ * cover the working page with a second page that has not connected yet. */
+function twinView(ctx) {
+  const choice = twin.choice, other = otherContents(ctx);
+  if (other) other.executeJavaScript(`void (globalThis.hrTwinReceiveView && hrTwinReceiveView(${JSON.stringify(choice)}))`, false).catch(() => {});
+  if (choice === "both") return;
+  const show = twin.line !== (choice === "voice" ? 2 : 1);
+  if (show !== twin.shown && (!show || twin.ready)) twinShow(show);
+}
+async function twinCanLeave() {
+  const other = twin;
+  const count = await other.view.webContents.executeJavaScript('typeof edCount === "function" ? edCount() : 0', false).catch(() => 0);
+  if (other !== twin) return false;
+  if (!count || dialog.showMessageBoxSync(win, { type: "question", title: "HyperRig",
+    message: "The other editor has unsaved changes. Switching to one preset closes that editor.",
+    buttons: ["Keep editing", "Switch without saving"], defaultId: 0, cancelId: 0 }) === 1) return true;
+  twinShow(true);
+  return false;
 }
 function twinDrop() {
   if (!twin) return;
@@ -399,7 +426,7 @@ function twinMake(place) {
   if (!twinGuarded) { guard(ses, TWIN_CTX); twinGuarded = true; }
   const view = new WebContentsView({ webPreferences: { partition: TWIN_PLACE, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false,
     webviewTag: false, navigateOnDragDrop: false, devTools: false, backgroundThrottling: false } });
-  twin = { view, place, shown: false, seeded: false };
+  twin = { view, place, shown: false, seeded: false, ready: false, choice: "both", line: 1 };
   win.contentView.addChildView(view);
   twinSize();                                         // out of view, at its size
   const contents = view.webContents, made = twin;
@@ -435,15 +462,25 @@ function twinMake(place) {
 async function twinAnswer(what, request, ctx) {
   if (request.method !== "POST") return new Response("", { status: 404 });
   const done = () => new Response(null, { status: 204 });
-  if (what === "status") return json({ twin: ctx.twin, shown: ctx.twin ? !!(twin && twin.shown) : !(twin && twin.shown), other: !!twin });
+  if (what === "status") return json({ twin: ctx.twin, shown: ctx.twin ? !!(twin && twin.shown) : !(twin && twin.shown), other: !!twin, view: twin && twin.choice });
+  if (what === "view") {
+    let view;
+    try { view = rules.twinView(JSON.parse(await request.text()).view); } catch (e) { view = null; }
+    if (!view) return new Response("", { status: 400 });
+    if (twin) { twin.choice = view; twinView(ctx); }
+    return done();
+  }
   if (what === "want" && !ctx.twin) {
     /* the window's page is on line LINE of a Pi with two lines: the twin is on the other line */
     let said = {};
     try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
-    const chosen = piChoice(), place = chosen && rules.otherLine(chosen.place, said.line);
+    const chosen = piChoice(), place = chosen && said && rules.otherLine(chosen.place, said.line);
     if (!place || !win || win.isDestroyed() || rules.isInstaller(win.webContents.getURL())) return json({ error: "no other line" }, 400);
     if (twin && (twin.place.host !== place.host || twin.place.port !== place.port)) twinDrop();
     if (!twin) twinMake(place);
+    twin.line = said.line;
+    twin.choice = rules.twinView(said.view) || "both";
+    if (twin.ready) twinView(ctx);
     return json({ place: pi.labelOf(place) });
   }
   if (what === "none" && !ctx.twin) { twinDrop(); return done(); }
@@ -452,6 +489,12 @@ async function twinAnswer(what, request, ctx) {
     const sent = rules.twinChain(await request.text());
     if (!sent) return new Response("", { status: 400 });
     if (other) other.executeJavaScript(`void (globalThis.hrTwinTake && hrTwinTake(${JSON.stringify(sent)}))`, false).catch(() => {});
+    if (ctx.twin && twin) {
+      const ready = sent.linked && sent.line !== twin.line;
+      const first = ready && !twin.ready;
+      twin.ready = ready;
+      if (first) twinView(PAGE_CTX);
+    }
     return done();
   }
   if (what === "go") {
@@ -459,8 +502,14 @@ async function twinAnswer(what, request, ctx) {
     let said = {};
     try { said = JSON.parse(await request.text()); } catch (e) { said = {}; }
     if (!other || !twin) return new Response("", { status: 409 });
-    twinShow(!ctx.twin);
-    other.executeJavaScript(`void (globalThis.hrTwinPick && hrTwinPick(${JSON.stringify(rules.twinPick(said.id))}))`, false).catch(() => {});
+    if (!said || typeof said !== "object") return new Response("", { status: 400 });
+    const control = rules.twinAction(said.action);
+    if (said.action !== undefined && !control) return new Response("", { status: 400 });
+    if (!control || control.op !== "bank") twinShow(!ctx.twin);
+    const action = ctx.twin && said.single === true ? "void (globalThis.hrPiOnePreset && hrPiOnePreset())"
+      : control ? `void (globalThis.hrTwinAct && hrTwinAct(${JSON.stringify(control)}))`
+      : `void (globalThis.hrTwinPick && hrTwinPick(${JSON.stringify(rules.twinPick(said.id))}))`;
+    other.executeJavaScript(action, false).catch(() => {});
     return done();
   }
   return new Response("", { status: 404 });

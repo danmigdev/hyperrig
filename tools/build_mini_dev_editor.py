@@ -77,7 +77,9 @@ PRODUCT_FILES = ['product-ui.css', 'product-ui.js',      # of app/mini: the size
                  'product-pi.js',            # a HyperRig on a Raspberry Pi as the port, in the desktop program
                  'product-copies.js',        # on a Raspberry Pi, one chain made of copies of the application: no pedal's limits
                  'product-lines.css', 'product-lines.js',      # on a Raspberry Pi with two lines, the other line's chain in view
+                 'product-links.css', 'product-links.js',      # recalls between independently saved guitar and voice sounds
                  'product-twin.css', 'product-twin.js',        # and in the desktop program, the other line's own editor beside this one
+                 'product-input.css', 'product-input.js',      # shared input controls, with pre-chain trim where supported
                  'tone3000/tone3000-logo.svg', 'tone3000/t3k-mark.svg',
                  'patchstorage/patchstorage-logo.png',      # Patchstorage's logo, on its button
                  'factory/HyperRig-Factory.hyperrig.json']      # the presets to start with, after a first install
@@ -172,7 +174,10 @@ PRODUCT_PAGE = [
     ('MINI source build', '__VERSION__'),
     ('</head>', '<link rel="stylesheet" href="product-ui.css">\n<link rel="stylesheet" href="product-stage.css">\n<link rel="stylesheet" href="product-try.css">\n<link rel="stylesheet" href="product-tone3000.css">\n</head>'),
     ('<script src="mini-ui.js"></script>', '<script src="mini-ui.js"></script>\n<script src="product-parametric.js"></script>\n<script src="product-amp-knobs.js"></script>\n<script src="product-ui.js"></script>\n<script src="product-midi.js"></script>\n<script src="product-ramp.js"></script>\n<script src="product-pairs.js"></script>\n<script src="product-typed.js"></script>\n<script src="product-stage.js"></script>\n<script src="product-versions.js"></script>\n<script src="product-undo.js"></script>\n<script src="product-presetfile.js"></script>\n<script src="product-try.js"></script>\n<script src="product-share.js"></script>\n<script src="product-tone3000.js"></script>'),
-    ('<span class="alpha">MINI</span>', '<span class="alpha">TANK-MINI</span>'),
+    ('<span class="alpha">MINI</span>', '<span class="alpha" data-noi18n></span>'),
+    ('function connUi(on) {', 'function connUi(on) {\n'
+     '  const badge = document.querySelector(".brand .alpha");\n'
+     '  if (badge) badge.textContent = !on || DEMO ? "" : typeof hrPiPlace === "function" && hrPiPlace() ? "RASPBERRY PI" : pedalName();'),
     # The acoustic block (mini/product/acoustic.c): its name and picture, a group of its own, 6 and 12 strings as two buttons, its tips.
     ('  doubler:   { name: "Doubler",', '  acoustic:  { name: "Acoustic",   c: "#c98f4e", ico: \'<path d="m14.6 9.4 5.2-5.2M18.300 2.700l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
      '<path d="M13.8 8.600c-1.700-1.600-4.100-1.200-5.100.400-.600 1-.300 2-1.600 2.300-3.500.800-4.900 4.500-2.300 7.200 2.800 2.600 6.500 1.200 7.300-2.300.300-1.300 1.300-1 2.300-1.600 1.600-1 1.900-3.300-.600-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'
@@ -624,6 +629,8 @@ PRODUCT_PAGE += [
     ('  for (const el of pioArr(snd.chain)) {', '  for (const el of hrImportChain(pioArr(snd.chain), snd.amp, types)) {'),
     ('  if (!stHas() || !it || !((S.chain && S.chain.Q) || []).some(x => x.id === it.id)) return;',
      '  if (!stHas() || !it) return;\n  if (!((S.chain && S.chain.Q) || []).some(x => x.id === it.id)) { hrMonoHint(h, it); return; }'),
+    ('it.type === "tremolo" ? T(ST_PAN, { fx }) : T(ST_HEAR)',
+     'hrOnPi() ? "Stereo in this chain. Separate mono outputs use the left channel of each instrument." : it.type === "tremolo" ? T(ST_PAN, { fx }) : T(ST_HEAR)'),
     ('nextTo = s => s && s.k === "grp" && s.bank === bank;', 'nextTo = s => s && s.k === "grp" && (!S.ampPresent || s.bank === bank);'),
     ('    if (nG[bank] < FX_MAXGRP && ', '    if ((S.ampPresent ? nG[bank] < FX_MAXGRP : nG.P + nG.Q < 2 * FX_MAXGRP) && '),
 ]
@@ -713,13 +720,22 @@ PRODUCT_PAGE += [
     ('if (!DEMO && S.connected) Pedal.cmd(`SPILL ${$("spill").checked ? 1 : 0}`, "SPILL"); };',
      'if (!DEMO && S.connected) { const on = $("spill").checked; Pedal.cmd(`SPILL ${on ? 1 : 0}`, "SPILL").then(ls => { '
      'if (!reply(ls, "SPILL").startsWith("SPILL " + (on ? 1 : 0))) { $("spill").checked = !on; snapTitles(); toast("Couldn\'t change the tails. Try again.", "err"); } }, () => {}); } };'),
+    # Keep the existing capture knob, meter and CTRIM path. Leave Gain, EQ and Volume outside the disclosure.
+    ('<section class="agrp ain" aria-labelledby="ampInH"><h4 class="agh" id="ampInH">Input</h4>',
+     '<details class="agrp ain" id="ampCalibration" ${$("ampCalibration")?.open ? "open" : ""}><summary>Calibration</summary>'),
+    ('id="ampCal">Calibrate…</button></div></div></section>', 'id="ampCal">Calibrate…</button></div></div></details>'),
+    ('  TMv.k = mt ? tk : null; TMv.txt = ""; TMv.zone = "";\n'
+     '  if (mt) { tk.el.setAttribute("aria-describedby", "trimRead"); tmDraw(); tmKick(); }',
+     '  hrCaptureCalibration(ed, mt ? tk : null);'),
+    ('aria-label="Calibrate input level"><div class="box"><h2>Calibrate input level</h2>',
+     'aria-label="Calibrate capture"><div class="box"><h2>Calibrate capture</h2>'),
     ('    <li data-i="0"><b>1. Play a hard strum</b><span>Strum your loudest chord.</span></li>\n    <li data-i="1"><b>2. Play a sustained note</b><span>Hold a note at your normal level.</span></li>\n',
-     '    <li data-i="0"><b>1. Play your loudest chords</b><span>For ten seconds or more, with the guitar you use. Nothing changes while the pedal listens.</span></li>\n'
-     '    <li data-i="1"><b>2. See the suggestion</b><span>It is for the input trim of this capture, and it is set only when you say so.</span></li>\n'),
+     '    <li data-i="0"><b>1. Play at your loudest</b><span>Play or sing for at least ten seconds at the loudest level you expect to use.</span></li>\n'
+     '    <li data-i="1"><b>2. Review the suggestion</b><span>Only this capture changes when you apply the suggested trim.</span></li>\n'),
     ('<span>Peak <b id="calPk">\u2013</b> dBFS</span><span>RMS <b id="calRms">\u2013</b> dBFS</span><span>Reading <b id="calWin">0</b> (every 3 s)</span>',
      '<span>Input <b id="calNow">\u2013</b> dB</span><span>Loudest <b id="calPk">\u2013</b> dB</span><span>Readings <b id="calWin">0</b>, one every 3 s</span>'),
     ('<details class="caladv">', '<details class="caladv" hidden>'),
-    ('T("The pedal listens and suggests the input trim.")', 'T("The pedal listens to your guitar and suggests the input trim of the capture that plays. It stops by itself after three minutes.")'),
+    ('T("The pedal listens and suggests the input trim.")', 'T("HyperRig listens for up to three minutes and suggests a trim for this capture. Your input settings stay the same.")'),
     ('  Cal.last = c; $("calSens").value', '  Cal.last = c; Cal.slot = c.slot; $("calSens").value'),
     ('  if (!c || !Cal.open) return;\n  Cal.last = c;\n', '  if (!c || !Cal.open || typeof hrCalOther === "function" && hrCalOther(c)) return;\n  Cal.last = c;\n'),
     ('function calRender() {\n', 'function calRender() {\n  if (typeof hrCal === "function") { hrCal(); return; }\n'),
@@ -745,7 +761,7 @@ PRODUCT_PAGE += [
 # when they are not, read with the rest.
 PRODUCT_PAGE += [
     ('<script src="product-clock.js"></script>', '<script src="product-clock.js"></script>\n<script src="product-options.js"></script>'),
-    ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|HRSET \\S|'),
+    ('const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|', 'const GD_LIVE = /^(MIDI =|RAMP =|PAIRS =|MAP \\d+ =|GEQ \\d|TILES =|GTR =|HRSET (?:press|lpf|trim)=|'),
     ('...(typeof hrGtrLines === "function" ? hrGtrLines() : [])];', '...(typeof hrGtrLines === "function" ? hrGtrLines() : []), ...(typeof hrSetLines === "function" ? hrSetLines() : [])];'),
     ('  if (!keepSnap) gdSnap.g = gdLinesG();', '  if (typeof hrSetSay === "function" && S.connected && !DEMO && !hrOther.kind) await hrSetSay("").catch(() => null);\n  if (!keepSnap) gdSnap.g = gdLinesG();'),
 ]
@@ -761,8 +777,23 @@ PRODUCT_PAGE += [
     ('<script src="mini-ui.js"></script>', '<script src="product-pi.js"></script>\n<script src="product-copies.js"></script>\n<script src="mini-ui.js"></script>'),
     ('<link rel="stylesheet" href="product-profiles.css">', '<link rel="stylesheet" href="product-profiles.css">\n<link rel="stylesheet" href="product-settings.css">'),
     # a Pi's two lines: the switch in the header and the other line's chain (app/mini/product-lines.js)
-    ('<script src="product-copies.js"></script>', '<script src="product-copies.js"></script>\n<script src="product-lines.js"></script>\n<script src="product-twin.js"></script>'),
-    ('<link rel="stylesheet" href="product-settings.css">', '<link rel="stylesheet" href="product-settings.css">\n<link rel="stylesheet" href="product-lines.css">\n<link rel="stylesheet" href="product-twin.css">'),
+    ('<script src="product-copies.js"></script>', '<script src="product-copies.js"></script>\n<script src="product-lines.js"></script>\n<script src="product-links.js"></script>\n<script src="product-twin.js"></script>\n<script src="product-input.js"></script>'),
+    ('<link rel="stylesheet" href="product-settings.css">', '<link rel="stylesheet" href="product-settings.css">\n<link rel="stylesheet" href="product-lines.css">\n<link rel="stylesheet" href="product-links.css">\n<link rel="stylesheet" href="product-twin.css">\n<link rel="stylesheet" href="product-input.css">'),
+    ('lastSig = sig; buildChainDom(); } else updateTicks();',
+     'lastSig = sig; buildChainDom(); if (S.connected && !DEMO) hrInputJack(); } else updateTicks();'),
+    # A paused stereo source feeds the next block in mono. As in the list view,
+    # keep the wire centred and retain the pause explanation on the source.
+    ('jacks(blks[s.id], b); cur = b ? b.outv : 0;', 'jacks(blks[s.id], b); cur = b && b.outv === 1 ? 1 : 0;'),
+    ('  if (S.sel === "amp" && !S.ampPresent) S.sel = null;\n  if (S.sel === "amp") { if (ed.dataset.id',
+     '  if (S.sel === "input") { if (S.connected && !DEMO) return hrInputEditor(ed); S.sel = null; }\n  if (S.sel === "amp" && !S.ampPresent) S.sel = null;\n  if (S.sel === "amp") { if (ed.dataset.id'),
+    ('label: "Input trim", onChange: v => trimEdit(S.capSlot, v)', 'label: "Capture trim", onChange: v => trimEdit(S.capSlot, v)'),
+    ('<div class="trimrow"><span>Input trim</span>', '<div class="trimrow"><span>Capture trim</span>'),
+    ('Input trim sets the level the capture receives (after the PRE effects).',
+     'Capture trim adjusts this model after the effects that precede it. Use Input to adjust the whole chain.'),
+    ('Strum hard and aim for the green zone of the ring.', 'Aim for the green zone at your loudest level.'),
+    ('title="Input trim of this capture', 'title="Capture trim'),
+    ('/^Input trim set to/', '/^Capture trim set to/'),
+    ('toast(`Input trim set to', 'toast(`Capture trim set to'),
 ]
 # The presets to start with (product-ui.js, hrStartersSoon): asked for once the first connection is made, after a first install.
 PRODUCT_PAGE += [

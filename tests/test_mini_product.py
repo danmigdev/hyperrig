@@ -48,7 +48,8 @@ class Option(unittest.TestCase):
             text = re.sub(r'/\*.*?\*/|//[^\n]*|"[^"\n]*"', ' ', path.read_text(encoding='ascii'), flags=re.S)
             own |= set(re.findall(r'\bhyperrig_\w+', text))
         for name in ('hyperrig_console', 'hyperrig_volume', 'hyperrig_panel_turn', 'hyperrig_stage', 'hyperrig_restart_with', 'hyperrig_transition',
-                     'hyperrig_pairs_turn', 'hyperrig_shown_scene', 'hyperrig_scene_base', 'hyperrig_pack', 'hyperrig_unpack', 'hyperrig_acoustic_process', 'hyperrig_take_ringing', 'hyperrig_harmonizer_process'):
+                     'hyperrig_pairs_turn', 'hyperrig_shown_scene', 'hyperrig_scene_base', 'hyperrig_pack', 'hyperrig_unpack', 'hyperrig_acoustic_process', 'hyperrig_take_ringing', 'hyperrig_harmonizer_process',
+                     'hyperrig_input_trim'):
             self.assertIn(name, own)
         self.assertFalse([name for name in own if name.startswith('hyperrig_mini_')])          # the port's own, with the option and without it
         a_name = re.compile(r'\b(?:' + '|'.join(sorted(own, key=len, reverse=True)) + r')\b')
@@ -69,8 +70,8 @@ class Option(unittest.TestCase):
             self.assertEqual(stack, [], path.name)
         # Includes the 0.8.0/0.9.0 features, the product-only RAM unpacking call, the probe build's two stores, the features' start, and the call of
         # the level of the chorus, the flanger, the phaser and the tremolo behind a block's sound, and the output gate that a capture's load
-        # opens only when it closed it (1.4.0).
-        self.assertEqual(used, 133)
+        # opens only when it closed it (1.4.0). The input trim runs before the filters (1.5.0).
+        self.assertEqual(used, 134)
 
     def test_the_way_to_the_loader_has_the_loaders_numbers(self):
         """STAGE looks for what the bootloader and the loader look for, writes no flash, and restarts as the stock firmware does."""

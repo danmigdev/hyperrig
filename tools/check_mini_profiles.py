@@ -13,6 +13,7 @@ The application's own code runs from the bytes of a built firmware:
             the profile leaves no room for it, as for the global EQ;
 - kept      the section 'G' of HyperRig's own record (mini/product/own.c): written by OWN keep and by GSAVE, read again in another run
             at the first turn of the control scan with the profile in use and its sound, and left when it is not there or does not fit.
+- trim      input gain before the filters, peak readings without an amp, storage, and the ticks counted for it.
 - low-pass  HyperRig's own settings for every preset (mini/product/options.c, HRSET) and the input's low-pass (mini/product/lowpass.c),
             which runs where the profile does: what the word takes and leaves, with the rules; off, the samples as they came; on, the
             level at many frequencies against the filter it is meant to be, at each of its frequencies; a square at full level; coming,
@@ -159,8 +160,8 @@ def butter_run(fc, samples, first=None):
 
 
 def options_said(lines):
-    m = re.fullmatch(r'HRSET press=([01]) lpf=(\d+)', lines[0]) if len(lines) == 1 else None
-    return (int(m.group(1)), int(m.group(2))) if m else lines
+    m = re.fullmatch(r'HRSET press=([01]) lpf=(\d+) trim=(-?\d+)', lines[0]) if len(lines) == 1 else None
+    return tuple(map(int, m.groups())) if m else lines
 
 
 def section_list(payload):
@@ -402,8 +403,101 @@ def check(build):
     soft = sine(1000, (1 << 31) * 10 ** (-70 / 20), 60)
     gated = task('GTR =' + stored(0, [profile('a', 0, 0, -50)]).hex(), soft)
     row('in the audio task, the gate shuts a quiet tone', not any(gated[-BLOCK * 10:]) and any(task(None, soft)[-BLOCK * 10:]), max(abs(x) for x in gated[-BLOCK * 10:]))
+    input_trim(build, row)
     lowpass(build, row, noise, tone, plain)
     return rows
+
+
+def input_trim(build, row):
+    """Run the pedal's input stage and the same controls available over USB and Bluetooth."""
+    p = Pedal(build)
+    levels = list(range(-30, 13))
+    good = [f'HRSET trim={v}' for v in levels]
+    invalid = [f'HRSET trim={s}' for s in ('-31', '13', '', '-', '+1', '-0', '01', '-01', '--1', '1.0', '5 ', '5 lpf=4000', '9999999')]
+    p.say('HRSET press=1')
+    p.say('HRSET lpf=6500')
+    got = [options_said(p.say(line)) for line in good + invalid]
+    row('trim accepts integer dB from -30 to 12 and preserves the other settings',
+        got == [(1, 6500, v) for v in levels + [12] * len(invalid)], got)
+    ruled = node_rules(good + invalid)
+    row('the editor and firmware agree on trim values', ruled['product'] == [True] * len(good) + [False] * len(invalid)
+        and not any(ruled['other']), ruled)
+    row('trim and peak readings leave flash alone until GSAVE', p.say('HRSET peak') == ['HRSET peak=0,0'] and p.written is None)
+
+    p.say('HRSET trim=-6')
+    p.at[p.where['settings_store_record_store']] = lambda a: 0
+    p.at[p.where['mode_and_settings_record_scan']] = lambda a: 0
+    result = p.run('hyperrig_settings_keep')
+    section = section_list((p.written or b'')[40:]).get(ord('S'), b'')
+    row('GSAVE appends a signed trim byte after press and low-pass', result == 0 and section == bytes([1, 65, 250]), section.hex())
+    reboot = scenes.Pedal(build)
+    reboot.stored = p.written
+    reboot.run('hyperrig_options_turn')
+    got = options_said(reboot.say('HRSET'))
+    row('the control scan restores trim at startup', got == (1, 6500, -6), got)
+    sample = 1 << 27
+    reboot.mem.write(SCRATCH, struct.pack(f'<{BLOCK}i', *([sample] * BLOCK)))
+    reboot.run('hyperrig_input_trim', SCRATCH)
+    first = struct.unpack('<i', reboot.mem.read(SCRATCH, 4))[0]
+    row('the first block after reboot starts at the saved gain', first == sample * round(UNITY * 10 ** (-6 / 20)) // UNITY, first)
+    reboot.say('HRSET trim=0')
+    reboot.say('OWN keep')
+    section = section_list((reboot.written or b'')[40:]).get(ord('S'), b'')
+    row('resetting trim restores the two-byte settings layout', section == bytes([1, 65]), section.hex())
+
+    q, ticks = Pedal(build), {}
+
+    def run(name, block):
+        q.mem.write(SCRATCH, struct.pack(f'<{BLOCK}i', *block))
+        start = q.cpu.steps
+        q.run('hyperrig_input_trim', SCRATCH)
+        ticks[name] = round((q.cpu.steps - start) * CYCLES / TICK)
+        return struct.unpack(f'<{BLOCK}i', q.mem.read(SCRATCH, 4 * BLOCK))
+
+    def cost():
+        return int(next(x for x in q.say('FXS') if 'cpu=' in x).split('cpu=')[1].split('/')[0])
+
+    q.run('hyperrig_options_turn')
+    baseline = cost()
+    full = 1 << 30
+    pattern = [-full, full - 128, -1, 0, 1, sample, -sample, 127] * (BLOCK // 8)
+    plain = run('idle', pattern)
+    q.say('HRSET peak')
+    metered = run('meter', pattern)
+    read = q.say('HRSET peak')
+    row('zero trim preserves every sample and the meters report full scale when armed',
+        list(plain) == list(metered) == pattern and read == ['HRSET peak=8388608,8388608'], read)
+    row('the next peak reading starts at zero', q.say('HRSET peak') == ['HRSET peak=0,0'])
+    blocks, previous = [sample] * BLOCK, sample
+    for gain in (-6, 6):
+        q.say(f'HRSET trim={gain}')
+        ramp = run(f'ramp {gain}', blocks)
+        q.say('HRSET peak')
+        steady = run(f'gain {gain}', blocks)
+        expected = sample * round(UNITY * 10 ** (gain / 20)) // UNITY
+        row(f'{gain} dB reaches its new gain in one block without a step',
+            all(0 <= (b - a) * gain for a, b in zip(ramp, ramp[1:])) and abs(ramp[0] - previous) < sample // 30
+            and abs(ramp[-1] - expected) < sample // 30 and max(abs(x - expected) for x in steady) <= 128,
+            [ramp[0], ramp[-1], steady[0], expected])
+        previous = expected
+        peak = q.say('HRSET peak')
+        row(f'{gain} dB reads raw and trimmed peaks in converter units', peak == [f'HRSET peak={sample >> 7},{expected >> 7}'], peak)
+    clipped = run('clip', [-full, full - 128] * (BLOCK // 2))
+    row('a hot signal clips on both sides without wrapping', min(clipped[::2]) >= -full and max(clipped[::2]) <= -full + 128
+        and min(clipped[1::2]) >= full - 128 and max(clipped[1::2]) < full, clipped[:2])
+    counted = cost() - baseline
+    q.say('HRSET trim=0')
+    row('firmware reserves room for input gain and frees it at zero trim', cost() == baseline
+        and max(ticks.values()) <= counted and ticks['idle'] < 20, [ticks, counted])
+    print('   input trim ticks', json.dumps(ticks), 'reserved', counted, flush=True)
+
+    # The audio task with no capture must feed the meter through the actual input hook.
+    q.say('HRSET trim=6')
+    q.frame(blocks)
+    q.say('HRSET peak')
+    q.frame(blocks)
+    reading = q.say('HRSET peak')
+    row('the audio task trims the input without a capture', reading == [f'HRSET peak={sample >> 7},{previous >> 7}'], reading)
 
 
 def lowpass(build, row, noise, tone, plain):
@@ -414,18 +508,18 @@ def lowpass(build, row, noise, tone, plain):
 
     # --- console ---
     start = said('HRSET')
-    row('HRSET says at the start: no preset at the press, no low-pass', start == (0, 0), start)
+    row('HRSET defaults to release, no low-pass and zero trim', start == (0, 0, 0), start)
     took = [said(f'HRSET lpf={hz}') for hz in STEPS] + [said('HRSET lpf=0')]
-    row('HRSET lpf= takes 3 to 12 kHz in steps of 500 Hz, and 0 for off, and says it back', took == [(0, hz) for hz in STEPS] + [(0, 0)], took)
+    row('HRSET lpf= takes 3 to 12 kHz in steps of 500 Hz, and 0 for off, and says it back', took == [(0, hz, 0) for hz in STEPS] + [(0, 0, 0)], took)
     press = [said('HRSET press=1'), said('HRSET lpf=6500'), said('HRSET press=0'), said('HRSET lpf=0')]
-    row('HRSET press= takes 1 and 0; each of the two is set by itself', press == [(1, 0), (1, 6500), (0, 6500), (0, 0)], press)
+    row('HRSET press= takes 1 and 0; each of the two is set by itself', press == [(1, 0, 0), (1, 6500, 0), (0, 6500, 0), (0, 0, 0)], press)
     corpus = ['HRSET press=0', 'HRSET press=1', 'HRSET lpf=0', *(f'HRSET lpf={hz}' for hz in STEPS), 'HRSET lpf=2500', 'HRSET lpf=12500', 'HRSET lpf=3100',
               'HRSET lpf=3050', 'HRSET lpf=30000', 'HRSET lpf=65536', 'HRSET lpf=03000', 'HRSET lpf=00', 'HRSET lpf=', 'HRSET lpf=-3000', 'HRSET lpf=3000 ',
               'HRSET lpf=3e3', 'HRSET lpf=6000 press=1', 'HRSET press=2', 'HRSET press=01', 'HRSET press=', 'HRSET press=1 ', 'HRSET press=on', 'HRSET press',
               'HRSET x', 'HRSET PRESS=1', 'HRSET LPF=3000', 'HRSET =1', 'HRSET press=1 lpf=6000']
     took = []
     for line in corpus:
-        base = (0 if line == 'HRSET press=1' else 1, 4500 if line == 'HRSET lpf=9500' else 9500)      # what this line does not set
+        base = (0 if line == 'HRSET press=1' else 1, 4500 if line == 'HRSET lpf=9500' else 9500, 0)      # what this line does not set
         said(f'HRSET press={base[0]}')
         said(f'HRSET lpf={base[1]}')
         took.append(said(line) != base)
@@ -606,7 +700,7 @@ def lowpass(build, row, noise, tone, plain):
         heard += struct.unpack(f'<{BLOCK}i', k3.mem.read(SCRATCH, 4 * BLOCK))
     down = db(level(heard[-BLOCK * 16:], 12000) / level(flat(tones[-16:]), 12000))
     row('another run reads them when the console asks first, and at the first turn of the control scan the low-pass is there',
-        asked == (1, 6000) and said('HRSET', k3) == (1, 6000) and abs(down - butter_db(6000, 12000)) < 0.1, [asked, round(down, 2)])
+        asked == (1, 6000, 0) and said('HRSET', k3) == (1, 6000, 0) and abs(down - butter_db(6000, 12000)) < 0.1, [asked, round(down, 2)])
     k4 = scenes.Pedal(build)
     k4.at[k4.where['settings_store_record_store']] = lambda a: 0
     k4.at[k4.where['mode_and_settings_record_scan']] = lambda a: 0
@@ -617,13 +711,14 @@ def lowpass(build, row, noise, tone, plain):
     row('GSAVE keeps a change of them', result == 0 and again.get(ord('S')) == bytes([1, 45]), [result, (again.get(ord('S')) or b'').hex()])
     seen = {}
     for name, section in (('a byte of other bits and a frequency that is none of its steps', b'S\x02\x00\xfe\x1f'), ('a byte alone', b'S\x01\x00\x01'),
-                          ('three bytes', b'S\x03\x00\x01\x50\x07'), ('a frequency over the top', b'S\x02\x00\x00\x7d')):
+                          ('three bytes', b'S\x03\x00\x01\x50\x07'), ('a frequency over the top', b'S\x02\x00\x00\x7d'),
+                          ('trim below range', b'S\x03\x00\x01\x50\xe1'), ('trim above range', b'S\x03\x00\x01\x50\x0d')):
         k5 = scenes.Pedal(build)
         k5.stored = record_of(b'HRS1\x01' + section)
         seen[name] = said('HRSET', k5)
-    row('a section S is taken as far as it is known: the first bit, and a frequency only when it is one of the steps',
-        seen == {'a byte of other bits and a frequency that is none of its steps': (0, 0), 'a byte alone': (1, 0), 'three bytes': (1, 8000),
-                 'a frequency over the top': (0, 0)}, seen)
+    row('section S reads older layouts and ignores individual settings outside their ranges',
+        seen == {'a byte of other bits and a frequency that is none of its steps': (0, 0, 0), 'a byte alone': (1, 0, 0), 'three bytes': (1, 8000, 7),
+                 'a frequency over the top': (0, 0, 0), 'trim below range': (1, 8000, 0), 'trim above range': (1, 8000, 0)}, seen)
 
 
 def main(argv=None):

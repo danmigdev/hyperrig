@@ -82,8 +82,9 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
   // The parts wished for the pedal's start (mini/product/features.c, HRFEAT): bit 1 USB audio on, bit 2 Bluetooth off.
   pedal.features = {want: 0, now: 0, can: 3};
   pedal.music = 0;                          // whether music plays over Bluetooth, as BTAUDIO says it (mini/product/hyperrig.c)
-  // HyperRig's own settings for every preset (mini/product/options.c, HRSET): a preset at the press, the input's low-pass in Hz.
-  pedal.hrset = {press: 0, lpf: 0};
+  // Global pedal settings, including input trim in dB. Peak reads are transient.
+  pedal.hrset = {press: 0, lpf: 0, trim: 0};
+  pedal.inputPeak = [0, 0];
   pedal.ramps = "00".repeat(18);           // the ramps of A, B and C (mini/product/ramp.c)
   pedal.pairs = "00".repeat(12);           // A+B and B+C in Custom (mini/product/pairs.c)
   pedal.tiles = "";                         // the stage view's rows, the editor's bytes (mini/product/own.c); "" for none
@@ -396,7 +397,12 @@ __GLOBALS__  const pedal = {amp: 1, ampeq: [0, 0, 0, 0, 0, 0], gain: [0, 0], bpm
       const s = pedal.hrset, m = /^(press|lpf)=(0|[1-9]\d*)$/.exec(a.length === 1 ? a[0] : "");
       if (m && m[1] === "press" && +m[2] <= 1) s.press = +m[2];
       else if (m && m[1] === "lpf" && (+m[2] === 0 || +m[2] >= 3000 && +m[2] <= 12000 && +m[2] % 500 === 0)) s.lpf = +m[2];
-      return [`HRSET press=${s.press} lpf=${s.lpf}`];
+      else if (a.length === 1 && a[0] === "peak") return ["HRSET peak=" + pedal.inputPeak.join(",")];
+      else if (a.length === 1 && /^trim=(0|-?[1-9]\d?)$/.test(a[0])) {
+        const db = +a[0].slice(5);
+        if (db >= -30 && db <= 12) s.trim = db;
+      }
+      return ["HRSET press=" + s.press + " lpf=" + s.lpf + " trim=" + s.trim];
     }
     if (word === "HRFEAT" && __IDENTITY__) {
       const f = pedal.features;
@@ -2193,7 +2199,7 @@ def backup(page, output):
         const ir = k => { const d = new Uint8Array(2048); for (let i = 0; i < d.length; i++) d[i] = (i * k) & 255; return d; };
         p.caps = {0: {data: nam(3), trim: -2.5, name: "Clean amp"}, 9: {data: new Uint8Array(4892), trim: 0, name: "Broken"}, 14: {data: nam(7), trim: 0, name: "Lead amp"}}; p.cap = p.caps[0]; p.cap_slot = 0;
         p.irs = {0: {n: 1024, data: ir(5), gain: -300, fs: 48, name: "Cab one"}, 7: {n: 1024, data: ir(9), gain: 0, fs: 24, name: "Cab last"}}; p.ir_slot = 0; p.ir = p.irs[0];
-        p.fsa[2][1] = [7, 3, 255]; p.press_bits = [1, 0, 1, 1]; p.leds[1] = ["ff0000", "200000"]; p.light.bright = "60"; p.hrset = {press: 1, lpf: 6500}; })()""")
+        p.fsa[2][1] = [7, 3, 255]; p.press_bits = [1, 0, 1, 1]; p.leds[1] = ["ff0000", "200000"]; p.light.bright = "60"; p.hrset = {press: 1, lpf: 6500, trim: -6}; })()""")
     for line, word in (('GEQ 2 5', 'GEQ'), ('HPF 80', 'HPF'), ('LIM 1 -6 250', 'LIM '), ('SPILL 0', 'SPILL')):
         cdp.evaluate(f'window.__set = false; void Pedal.cmd("{word.strip()}", "{word}").then(() => Pedal.cmd("{line}", "{word}")).then(() => {{ window.__set = true; }})')
         page.wait('window.__set === true && ' + quiet, line, 15)
@@ -2219,7 +2225,7 @@ def backup(page, output):
     settings = doc['backup']['settings']
     require(settings['eq'] == [0, 0, 5, 0, 0] and settings['high_pass_hz'] == 80 and settings['limiter'] == {'on': True, 'threshold': -6, 'release': 250} and settings['tails'] is False and
             settings['switches'][2][1] == [7, 3, 255] and settings['press'] == [1, 0, 1, 1] and settings['switch_lights'][1] == ['ff0000', '200000'] and settings['light']['bright'] == '60' and
-            settings['low_pass_hz'] == 6500 and settings['presets_on_press'] is True and len(settings) == 14, f'the settings in the file: {settings}')      # two more from 1.3.0: HRSET's
+            settings['low_pass_hz'] == 6500 and settings['presets_on_press'] is True and settings['input_trim_db'] == -6 and len(settings) == 15, f'the settings in the file: {settings}')
 
     # ---- and back, on a pedal that went on: a preset gone, one changed, one more; captures, cabs and settings likewise
     def spoil():
@@ -2227,7 +2233,7 @@ def backup(page, output):
             delete s[{slots[1]}]; delete p.presets[{slots[1]}]; s[{slots[0]}].chain.Q = []; s[{slots[0]}].chain.P = []; s[{slots[0]}].scenes = "1" + "0".repeat(s[{slots[0]}].scenes.length - 1); p.presets[{slots[0]}] = "Spoilt";
             p.caps[0] = {{...p.caps[0], trim: 1}}; delete p.caps[14]; const d = p.caps[0].data.slice(); d[100] ^= 1; p.caps[5] = {{data: d, trim: 0, name: "Newer amp"}}; p.cap = p.caps[0]; p.cap_slot = 0;
             p.irs[7] = {{...p.irs[0], name: "Other cab"}}; p.irs[2] = {{...p.irs[0], name: "Newer cab"}}; p.globals.geq = [1, 1, 1, 1, 1]; p.globals.hpf = 0; p.globals.lim = {{on: 0, thr: -10, rel: 100}}; p.globals.spill = 1;
-            p.fsa[2][1] = [0, 0, 255]; p.press_bits = [1, 1, 1, 1]; p.leds[1] = null; p.light.bright = "100"; p.hrset = {{press: 0, lpf: 0}}; window.__spoilt = false; void loadPresets().then(() => {{ window.__spoilt = true; }}); }})()""")
+            p.fsa[2][1] = [0, 0, 255]; p.press_bits = [1, 1, 1, 1]; p.leds[1] = null; p.light.bright = "100"; p.hrset = {{press: 0, lpf: 0, trim: 0}}; window.__spoilt = false; void loadPresets().then(() => {{ window.__spoilt = true; }}); }})()""")
         page.wait('window.__spoilt === true && ' + quiet, 'a pedal that went on', 20)
     spoil()
     n, kept_before = count(), cdp.evaluate('__pedal.saved_settings')
@@ -4083,6 +4089,9 @@ def guitars(page, output):
     page.wait('!document.getElementById("hrGtrBtn").hidden && !!document.getElementById("hrGtrBtn").offsetParent', 'the button GUITAR')
     out['row'] = cdp.evaluate('(b => [b.previousElementSibling && b.previousElementSibling.id, b.nextElementSibling && b.nextElementSibling.id, b.innerText.trim()])(document.getElementById("hrGtrBtn"))')
     require(out['row'][:2] == ['tunerBtn', 'fswBtn'] and out['row'][2].upper() == 'GUITAR', f"the button in the main row: {out['row']}")
+    require(cdp.evaluate('document.querySelectorAll("#app > .hr-tools > button").length === 4 && !!document.querySelector(".board .perf #stSw") && '
+                         '!document.querySelector("#stageBtn svg, #stSw svg") && !document.getElementById("fswDots").offsetWidth'),
+            'the device toolbar and the preset controls should be separate')
     require(not cdp.evaluate('!!document.querySelector("#settings #hrGtr")'), 'the guitars are still in the settings')
     open_window()
     out['window'] = cdp.evaluate('({use: [...document.querySelectorAll("#hrGtrm .hrgtruse button")].map(b => [b.textContent, b.getAttribute("aria-checked")]), '

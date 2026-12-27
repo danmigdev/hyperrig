@@ -1,8 +1,8 @@
 {
   "title": "HyperRig guide",
-  "tagline": "A guide to HyperRig on the M-VAVE TANK-MINI: installation, the editor, playing, connections and recovery.",
-  "edition": "For HyperRig 1.4.0",
-  "edition_short": "1.4.0",
+  "tagline": "Installation, editing, playing and recovery for the M-VAVE TANK-MINI and Raspberry Pi with Pisound.",
+  "edition": "For HyperRig 1.5.0",
+  "edition_short": "1.5.0",
   "about": "HyperRig is independently maintained, for noncommercial use, and is not affiliated with M-VAVE, with UltraRig's author or with TONE3000. The pictures show the program with a simulated pedal.",
   "sections": [
     {

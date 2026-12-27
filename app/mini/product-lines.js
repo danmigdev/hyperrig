@@ -16,7 +16,11 @@
   const say = line => (typeof hrPiService === "function" ? hrPiService(line) : Promise.reject(new Error("no Raspberry Pi")));
   const where = () => (typeof hrPiPlace === "function" ? hrPiPlace() : "");
   const linked = () => typeof S !== "undefined" && S.connected && !S.connecting;
-  const nameOf = k => L.names[k - 1] || "Line " + k;
+  const nameOf = k => L.names[k - 1] || (k === 1 ? "Guitar" : "Voice");
+  function routing() {
+    if (typeof hrPiRouting === "function" && (hrPiSetupOk() || (L.lines > 1 && hrPiBothActive()))) return hrPiRouting();
+    return { active: L.lines > 1 ? "both" : "guitar", view: L.lines > 1 ? "both" : "guitar", levels: [] };
+  }
   const slotName = n => (n >= 0 ? Math.floor(n / 3) + 1 + "ABC"[n % 3] : "");
   const el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
 
@@ -105,9 +109,11 @@
   }
   function show() {
     switchMake(); stripMake();
-    const two = !!where() && linked() && L.lines > 1 && L.place === where();
+    const config = routing();
+    const two = !!where() && linked() && L.lines > 1 && L.place === where() && config.active === "both";
+    const live = typeof hrTwinLive === "function" && hrTwinLive();
     if (sw) {
-      sw.hidden = !two;
+      sw.hidden = !two || live || config.view !== "both";
       for (const b of sw.querySelectorAll("button")) {
         const k = +b.dataset.line, me = k === L.line;
         b.replaceChildren(el("b", {}, String(k)), el("span", {}, nameOf(k)));
@@ -116,7 +122,7 @@
       }
     }
     if (strip) {
-      strip.hidden = !two || L.old || (typeof hrTwinLive === "function" && hrTwinLive());
+      strip.hidden = !two || L.old || live || config.view !== "both";
       if (!strip.hidden) stripDraw();
     }
   }
@@ -172,7 +178,8 @@
         L.place = at;
       }
       L.ticks++;
-      if (L.lines > 1 && !L.old) {
+      if (typeof hrPiSyncSetup === "function") await hrPiSyncSetup();
+      if (L.lines > 1 && !L.old && routing().active === "both" && !(typeof hrTwinLive === "function" && hrTwinLive())) {
         let look = null;
         try { look = lookParse(await say("HRPI look " + (3 - L.line))); } catch (e) {
           if (/does not take/.test(e.message || "")) L.old = true;      // a Pi of before the look: the switch only
@@ -189,6 +196,6 @@
   /* the lines or their names changed in the settings (product-pi.js) */
   globalThis.hrLinesAgain = () => { L.again = true; L.drawn = ""; void tick(); };
   /* for product-twin.js: what this page knows of the lines, and the strip and the switch drawn again */
-  globalThis.hrLinesNow = () => ({ lines: L.lines, line: L.line, names: L.names.slice(), place: L.place });
+  globalThis.hrLinesNow = () => ({ lines: L.lines, line: L.line, names: L.names.slice(), place: L.place, ...routing() });
   globalThis.hrLinesShow = () => show();
 })();

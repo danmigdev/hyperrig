@@ -29,7 +29,14 @@ const FAKE = `${PORTS};(() => {
   const ask = line => new Promise(done => { const n = next++; waiting.set(n, done); simOut(JSON.stringify({ serial: n, line })); });
   /* the pedal misses the first command after the port is opened, as it does now and then */
   const serialPort = HrFakePorts.fakeSerialPort({ answer: ask, lose: 1 });
-  Object.defineProperty(navigator, "serial", { value: { getPorts: async () => present ? [serialPort] : [], addEventListener() {} } });
+  Object.defineProperty(navigator, "serial", { value: {
+    getPorts: async () => present ? [serialPort] : [],
+    async requestPort() {
+      if (!present) throw new DOMException("No port selected", "NotFoundError");
+      return serialPort;
+    },
+    addEventListener() {},
+  } });
   window.__sim = {
     ports(list) {
       for (const map of [inputs, outputs]) for (const [k, p] of map) if (!list.some(x => x.id === p.id.slice(2))) { p.state = "disconnected"; map.delete(k); if (p.onstatechange) p.onstatechange({ port: p }); }

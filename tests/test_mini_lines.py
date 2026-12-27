@@ -29,6 +29,104 @@ def looks(answers):
     return json.loads(done.stdout)
 
 
+class Instruments(unittest.TestCase):
+    def run_js(self, source):
+        run = subprocess.run(['node', '-e', 'const assert = require("node:assert/strict");' + source],
+                             capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_device_label_tracks_connection_not_last_choice(self):
+        initial = next(new for old, new in editor.PRODUCT_PAGE if old.startswith('<span class="alpha">'))
+        self.assertIn('></span>', initial)
+        fn = next(new for old, new in editor.PRODUCT_PAGE if old == 'function connUi(on) {')
+        self.run_js(fn + """
+        }
+        let DEMO = false, remembered = "pi";
+        const el = {textContent:""}, document = {querySelector: () => el};
+        const hrPiPlace = () => remembered, pedalName = () => "TANK-MINI";
+        connUi(false); assert.equal(el.textContent, "");
+        connUi(true); assert.equal(el.textContent, "RASPBERRY PI");
+        connUi(false); assert.equal(el.textContent, "");
+        remembered = ""; connUi(true); assert.equal(el.textContent, "TANK-MINI");
+        connUi(false); assert.equal(el.textContent, "");
+        DEMO = true; connUi(true); assert.equal(el.textContent, "");
+        """)
+
+    def test_independent_activation_and_display(self):
+        self.run_js(PI[PI.index('  const sound = { is:'):PI.index('  /* the lines\' names:')] + """
+        const document = {getElementById: () => null};
+        sound.is = {lines: {count: 2, line: 1, out: "mix"}};
+        assert.equal(hrPiSetupOk(), false);
+        assert.equal(hrPiRouting().active, "both");
+        const read = mode => applySetup(sound.is, setupParse("HRPI setup "+mode+" out=split input=left lines=2 g=-6,0 v=-2,1"));
+        read("both");
+        hrLinesView("voice");
+        assert.equal(hrPiBothActive(), true);
+        assert.equal(hrPiRouting().view, "voice");
+        assert.deepEqual(hrPiRouting().levels, [{db: -6, mute: false}, {db: -2, mute: true}]);
+        assert.equal(otherActive(), false);
+        read("guitar");
+        assert.equal(hrPiRouting().view, "guitar");
+        assert.equal(hrPiBothActive(), false);
+        read("voice"); assert.equal(otherActive(), true);
+        sound.is.lines.line = 2;
+        assert.equal(otherActive(), false);
+        read("shared"); assert.equal(hrPiRouting().view, "guitar");
+        assert.equal(otherActive(), true);
+        assert.equal(setupParse("HRPI ERR invalid"), null);
+        """)
+
+
+class OnePreset(unittest.TestCase):
+    def test_input_branches_and_preset_layout(self):
+        ui = (ROOT / 'app/mini/product-ui.js').read_text(encoding='utf-8')
+        copies = (ROOT / 'app/mini/product-copies.js').read_text(encoding='utf-8')
+        # Exercise the editor's view and the actual copy planner without opening a device.
+        source = """
+        const assert = require("node:assert/strict");
+        const PQ = ["P", "Q"];
+        const S = {ampPresent: false, types: {boost: {id: 1}}};
+        const ampIdx = segs => segs.findIndex(x => x.k === "amp");
+        """ + ui[ui.index("function hrView("):ui.index("function hrMeet(")] + """
+        const document = { readyState: "loading", addEventListener() {} };
+        """ + copies.replace("const begin = () => {", "globalThis.plan = {CC, entries, layAll}; const begin = () => {") + """
+        const { CC, entries, layAll } = plan;
+        const amp = {k: "amp"}, fx = {k: "fx", id: 0};
+        const split = {k: "grp", bank: "Q", ord: 0, A: [1], B: [2], mix: [1, -3], xo: 0, eq: 1};
+        const serial = [amp, fx, split];
+        for (let id = 0; id < 12; id++) CC.vids.set(id, {c: 0, it: {type: "boost"}});
+        assert.equal(hrView(serial), serial); // cable
+        globalThis.hrPiSplitInput = () => true;
+        const view = hrView(serial);
+        assert.equal(view[1].ord, -1);
+        assert.deepEqual(view[1].A, []);
+        assert.deepEqual(view[1].B, []);
+        assert.deepEqual(view.slice(2), [fx, split]);
+        assert.deepEqual(entries(view), entries(serial)); // no empty group written
+        assert.deepEqual(hrView([split, amp, fx]), [amp, split, fx]); // hidden amp
+        assert.deepEqual(hrView([split, amp, split]), [split, amp, split]);
+        S.ampPresent = true;
+        assert.equal(hrView([amp, split])[0].bank, "P");
+        assert.deepEqual(hrView([split, amp]), [split, amp]);
+        S.ampPresent = false;
+        const pair = hrView([amp]);
+        pair[1].B.push("new-amp");
+        pair[1].A.push("new-amp");
+        const amps = layAll(entries(pair));
+        assert.equal(amps[0].amp, null);
+        assert.deepEqual(amps[0].Q[0].items.map(x => x.lane), [1, 2]);
+        assert.ok(amps[1].amp && amps[2].amp);
+        const long = {...split, A: [0,1,2,3,4,5], B: [6,7,8,9,10,11]};
+        const chain = layAll(entries([amp, long]));
+        assert.deepEqual(chain.map(c => c.Q.length), [1, 6, 6]);
+        globalThis.hrPiSplitInput = () => false;
+        assert.equal(hrView(serial), serial);
+        assert.deepEqual(serial, [amp, fx, split]);
+        """
+        done = subprocess.run(['node', '-'], input=source, capture_output=True, encoding='utf-8', timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 class TwoLines(unittest.TestCase):
     def test_the_page_has_the_files_after_the_copies(self):
         self.assertIn('product-lines.js', editor.PRODUCT_FILES)

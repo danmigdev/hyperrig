@@ -115,18 +115,41 @@ function otherLine(place, line) {
 }
 /* A page's chain as it draws it, for the other page (product-twin.js): what it may be, and nothing else. */
 const TWIN_HTML = 1536 * 1024;
+const between = (n, low, high) => Number.isInteger(n) && low <= n && n <= high;
+const twinView = value => ["both", "guitar", "voice"].includes(value) ? value : null;
+/* Only forward controls from a known row and slot. Numeric arguments are indices into
+ * the receiving editor's own library or scene list, never arbitrary selectors. */
+function twinAction(a) {
+  if (!a || !between(a.line, 1, 2) || !between(a.slot, -1, 29)) return null;
+  const { line, slot, op, index } = a;
+  if (["save", "discard", "links", "keep", "clear", "library", "details"].includes(op)) return { line, slot, op };
+  if ((op === "bank" && between(index, 0, 9)) || (op === "preset" && between(index, 0, 29)) ||
+      (op === "scene" && between(index, 0, 7)) || (op === "add" && between(index, 0, 255))) return { line, slot, op, index };
+  return null;
+}
 function twinChain(text) {
   if (typeof text !== "string" || text.length > TWIN_HTML + 4096) return null;
   let said;
   try { said = JSON.parse(text); } catch (e) { return null; }
   if (!said || typeof said !== "object" || Array.isArray(said) || (said.line !== 1 && said.line !== 2)) return null;
   const short = (value, most) => (typeof value === "string" ? value.slice(0, most) : "");
-  return { line: said.line, linked: said.linked === true, name: short(said.name, 40), preset: short(said.preset, 80), scene: short(said.scene, 80),
+  const sent = { line: said.line, linked: said.linked === true, name: short(said.name, 40), preset: short(said.preset, 80), scene: short(said.scene, 80),
     look: short(said.look, 200), html: short(said.html, TWIN_HTML), say: short(said.say, 200), fresh: said.fresh === true,
     width: Number.isInteger(said.width) && said.width > 0 && said.width < 20000 ? said.width : 0 };
+  const c = said.controls;
+  if (c && between(c.bank, 0, 9) && between(c.slot, -1, 29) && Array.isArray(c.slots) && c.slots.length === 3 && Array.isArray(c.scenes)) {
+    sent.controls = {
+      bank: c.bank, slot: c.slot, title: short(c.title, 80), slots: c.slots.map(v => short(v, 80)),
+      scene: between(c.scene, 0, 7) ? c.scene : -1,
+      scenes: c.scenes.slice(0, 8).map(v => typeof v === "string" ? short(v, 80) : null),
+      dirty: c.dirty === true, save: c.save === true, discard: c.discard === true, links: c.links === true,
+      live: short(c.live, 160), warning: short(c.warning, 160)
+    };
+  }
+  return sent;
 }
 /* The block a page is asked to select when the other page brings it into view: a block's id of the page, or none. */
-const twinPick = id => (id === "amp" || (Number.isInteger(id) && id >= 0 && id < 100000) ? id : null);
+const twinPick = id => (id === "amp" || id === "input" || (Number.isInteger(id) && id >= 0 && id < 100000) ? id : null);
 
 /* The page's own diagnostic lines, as it posts them; anything else is dropped. */
 function logRows(text) {
@@ -136,4 +159,4 @@ function logRows(text) {
   return Array.isArray(rows) ? rows.filter(r => r && typeof r === "object").map(r => JSON.stringify(r)) : [];
 }
 
-module.exports = { SCHEME, ORIGIN, START, INSTALLER, INSTALL, PEDAL, POLICY, INSTALLER_POLICY, STEPS, otherLine, twinChain, twinPick, originOf, isInstaller, fits, zoomOf, zoomBy, zoomShown, isPedal, pedals, portLabel, isAirPedal, airPedals, isEditor, fileOf, ownPage, mayLoad, mayOpen, mayVisit, maySave, saveName, mayUse, typeOf, placeOf, logRows };
+module.exports = { SCHEME, ORIGIN, START, INSTALLER, INSTALL, PEDAL, POLICY, INSTALLER_POLICY, STEPS, otherLine, twinChain, twinPick, twinAction, twinView, originOf, isInstaller, fits, zoomOf, zoomBy, zoomShown, isPedal, pedals, portLabel, isAirPedal, airPedals, isEditor, fileOf, ownPage, mayLoad, mayOpen, mayVisit, maySave, saveName, mayUse, typeOf, placeOf, logRows };

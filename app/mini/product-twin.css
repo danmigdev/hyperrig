@@ -1,28 +1,120 @@
-/* Both lines of a Raspberry Pi in the desktop program (product-twin.js): this line's name over its chain, and the other line's chain
- * drawn as the editor draws one, in a shadow root that has the page's styles too (the .hrtw-card rules apply there). */
-.hrtw { display: block; flex: none; }
+/* The same row layout applies to the live board and its sibling's shadow root.
+ * The native preset drawer, scene tools and performance controls remain available. */
+.hrtw { display: block; min-width: 0; flex: none; }
 .hrtw[hidden] { display: none; }
-.hrtw-own, .hrtw-tag { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--text); white-space: nowrap; }
-.hrtw-own { margin-right: 12px; }
-.hrtw-own b, .hrtw-tag b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; letter-spacing: 0; }
-.hrtw-own b { background: var(--gold); color: #1d2024; }
-.hrtw-tag b { background: rgba(255,255,255,.16); color: var(--text); }
+body.hrtw-desk #app { grid-template-columns: minmax(0, 1fr); }
+body.hrtw-desk #app .side {
+  position: fixed; left: 0; top: var(--sidetop, 57px); bottom: 0; width: min(94vw, 336px); z-index: 34; padding: 12px;
+  transform: translateX(-105%); visibility: hidden; box-sizing: border-box;
+}
+body.hrtw-desk #app .side.open { transform: none; visibility: visible; }
+body.hrtw-desk #app .side .side-card { box-shadow: var(--shadow) !important; }
+body.hrtw-desk:not(.hrtw-details) :is(#bhead, #saveBar, .board > .perf) { display: none !important; }
+body.hrtw-desk #editor { --hrtw-accent: #63e0f5; border-left: 4px solid var(--hrtw-accent) !important; }
+body.hrtw-desk[data-hrtw-line="2"] #editor { --hrtw-accent: #f5bc63; }
+body.hrtw-desk #editor[data-id]:not([data-id=""])::before {
+  content: attr(data-hrtw-title); display: block; margin-bottom: 10px; color: var(--hrtw-accent); font: 700 14px/1.2 var(--ft);
+}
 
-.hrtw-card { cursor: pointer; }
-.hrtw-hd { display: flex; align-items: center; gap: 12px; min-height: 30px; margin: 0 0 8px; padding: 0 4px; font-size: 13px; color: var(--dim); }
-.hrtw-pre { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hrtw-scene { padding: 2px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; font-size: 11px; white-space: nowrap; }
-.hrtw-hd .grow { flex: 1; }
-.hrtw-board { transition: border-color .15s, opacity .15s; opacity: .92; }
-.hrtw-card:hover .hrtw-board { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); opacity: 1; }
-.hrtw-chain .add, .hrtw-chain .gplus, .hrtw-chain .vbplus, .hrtw-chain .rmlane { visibility: hidden; }
-/* The chain's last "+" keeps its place while hidden: the wire goes on through it, drawn as the wire after it (one line, two in stereo).
- * A branch's "+" needs none: the branch's wire runs behind it. */
-.hrtw-chain .cell.tail > .add { position: relative; }
-.hrtw-chain .cell.tail > .add::before { content: ""; visibility: visible; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px;
-  background: linear-gradient(90deg, #3a4048, #4a5059); }
-.hrtw-chain .cell.tail > .add:has(+ .wire.st2)::before { height: 23px; margin-top: -11.5px;
-  background: linear-gradient(var(--rig), var(--rig)) top / 100% 3px no-repeat, linear-gradient(var(--rig), var(--rig)) bottom / 100% 3px no-repeat; }
-.hrtw-chain .blk, .hrtw-chain .amp { cursor: pointer; }
+.board.hrtw-row {
+  --accent: #63e0f5; --divider: #284342; --base: #102828; --quiet: #b1c8cc; --deep: #0a1e1f; --control: #173333;
+  display: grid; min-width: 0; grid-template-columns: clamp(204px, 19vw, 268px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(150px, 1fr); padding: 0 !important; background: var(--deep) !important;
+  border: 1px solid var(--divider) !important; border-left: 4px solid var(--accent) !important; border-radius: 0 !important;
+  color: var(--text); overflow: visible;
+}
+.board.hrtw-row[data-line="2"] { --accent: #f5bc63; }
+.board.hrtw-row:has(> .hrtw-mixer) { grid-template-columns: clamp(204px, 19vw, 268px) minmax(0, 1fr) clamp(104px, 10vw, 126px); }
+.hrtw-row > :is(#saveBar, .perf, .hr-links-live, .hr-links-warning, .hrtw-live) { grid-column: 1 / -1; margin: 0; padding: 10px 16px; }
+.hrtw-row > :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) {
+  font: 500 13px/1.2 var(--ft); color: var(--quiet); box-sizing: border-box; min-width: 0;
+}
+.hrtw-row :is(.hrtw-name, .hrtw-slot, .hrtw-bank, .hrtw-header, .hrtw-header label, .hrtw-live) {
+  display: flex; align-items: center; gap: 9px;
+}
+.hrtw-row .hrtw-text { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hrtw-icon, .hrtw-icon svg { display: block; width: 17px; height: 17px; flex: none; }
+.hrtw-row :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) :is(button, select) {
+  background: var(--control); border: 1px solid #355354; border-radius: 4px; color: var(--text);
+  min-height: 36px !important; padding: 4px 10px !important; white-space: nowrap;
+  font: 600 13px/1.2 var(--ft) !important; cursor: pointer; min-width: 0;
+}
+.hrtw-row :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.hrtw-row :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) :is(button, select):hover:not(:disabled) { border-color: var(--accent); }
+.hrtw-row :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) button:disabled { cursor: default; opacity: .48; }
+.hrtw-row :is(.hrtw-library, .hrtw-header, .hrtw-mixer, .hrtw-live) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.hrtw-row .hrtw-library {
+  grid-column: 1; grid-row: 1 / 3; background: var(--base); border-right: 1px solid var(--divider);
+  padding: clamp(10px, 1.25vw, 16px); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 9px;
+}
+.hrtw-name .hrtw-icon, .hrtw-name svg { width: 24px; height: 24px; color: var(--accent); }
+.hrtw-name .hrtw-text, .hrtw-title .hrtw-text, .hrtw-row strong {
+  font: 850 25px/1.1 var(--fd); letter-spacing: .035em; color: var(--accent); text-transform: uppercase;
+}
+.hrtw-name > span:last-child { font-size: 12px; font-weight: 600; margin-left: auto; white-space: nowrap; }
+.hrtw-row .hrtw-library .hrtw-bank { gap: 6px; }
+.hrtw-row .hrtw-library .hrtw-bank button, .hrtw-row .hrtw-library .hrtw-bank select {
+  border: none !important; min-height: 24px !important; color: var(--quiet); padding: 2px 5px !important;
+}
+.board.hrtw-row .hrtw-library .hrtw-bank select { background: var(--base) !important; border: 0 !important; margin-right: auto; }
+.hrtw-row .hrtw-library .hrtw-bank button:hover { color: var(--accent); }
+.hrtw-row .hrtw-library .hrtw-slot { width: 100%; justify-content: flex-start; font-size: 14px !important; border-color: transparent; }
+.hrtw-row .hrtw-slot strong { font-size: 17px; }
+.hrtw-row .hrtw-slot + .hrtw-slot { margin-top: 5px; }
+.hrtw-row .hrtw-library .hrtw-slot[aria-pressed=true], .hrtw-row .hrtw-header .hrtw-save:enabled,
+.hrtw-row .hrtw-mixer button[aria-pressed=true] { background: var(--accent); color: #061b1e; }
+.hrtw-slot[aria-pressed=true] strong { color: inherit; }
+.hrtw-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; margin-left: auto; }
+
+.hrtw-row .hrtw-header {
+  grid-column: 2 / -1; grid-row: 1; background: var(--base); border-bottom: 1px solid var(--divider);
+  padding: 10px clamp(10px, 1.4vw, 18px); min-height: 56px;
+}
+.hrtw-row .hrtw-header button.hrtw-title {
+  justify-content: flex-start; background: none; border-color: transparent; flex: 1 1 0; padding: 0 !important;
+}
+.hrtw-title .hrtw-text, .hrtw-title strong { font-size: 22px; }
+.hrtw-title .hrtw-text { color: var(--text); }
+.hrtw-title .hrtw-dot { color: var(--accent); margin: 0; }
+.hrtw-row .hrtw-header label { gap: 6px; }
+.board.hrtw-row .hrtw-header select { max-width: clamp(100px, 12vw, 170px); background: var(--control) !important; border: 1px solid #355354 !important; }
+.hrtw-row .hrtw-header button:is(.hrtw-more, .hrtw-discard) { border-color: transparent; background: none; padding: 0 5px !important; }
+.hrtw-row .hrtw-header button.hrtw-more { font-size: 19px !important; }
+.hrtw-row .hrtw-mixer {
+  grid-column: 3; grid-row: 2; border-left: 1px solid var(--divider); padding: 10px 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; text-align: center; gap: 7px;
+}
+.hrtw-mixer strong { font-size: 18px; }
+.hrtw-mixer output { font-weight: 700; font-size: 14px; color: var(--text); }
+.hrtw-mixer input[type=range] { cursor: pointer; width: 100%; accent-color: var(--accent); margin: 0; padding: 0; min-height: 24px; }
+.hrtw-live { border-top: 1px solid var(--divider); }
+.hrtw-live .hrtw-text { margin-right: auto; }
+.hrtw-live[role=alert] .hrtw-text { color: var(--amber); white-space: normal; }
+
+.hrtw-row > .chain {
+  grid-column: 2; grid-row: 2; align-self: stretch; margin: 0; min-width: 0; overflow-x: auto;
+  align-content: center; padding: 6px 0; scrollbar-color: #466563 transparent;
+}
+.hrtw-row > .chain:not(.compact) {
+  --bw: clamp(82px, 7vw, 100px); --bh: clamp(98px, 8.5vw, 118px); --gapw: clamp(18px, 2.45vw, 36px);
+  --ampw: 158px; --amph: 108px; --ampt: 40px; --ampm: 28px; --amps: 13px; --addw: 36px; --jackw: 44px;
+}
+.hrtw-row .chain :is(.blk, .amp).sel { outline: 2px solid var(--accent) !important; outline-offset: 5px; }
+.hrtw-row .chain .jack { color: var(--accent); }
+.hrtw-row .chain .jack div { border: 4px solid var(--accent) !important; background: var(--deep) !important; box-shadow: inset 0 0 0 3px #1e393a !important; }
+.hrtw-row .chain .gap:not(.st2) .gw { background: color-mix(in srgb, var(--accent) 60%, var(--divider)); }
+.hrtw-chain :is(.vbplus, .rmlane) { visibility: hidden; }
+.hrtw-chain :is(.add, .blk, .amp) { cursor: pointer; }
 .hrtw-chain select { pointer-events: none; }
+@media (max-width: 1060px) {
+  .hrtw-row .hrtw-header { gap: 6px; }
+  .hrtw-header label span { display: none; }
+  .hrtw-row .hrtw-header :is(button, select) { padding: 4px 7px !important; }
+}
+@media (max-width: 920px) {
+  .hrtw-row .hrtw-header :is(.hrtw-save .hrtw-text, .hr-links-open .hrtw-icon) { display: none; }
+  .hrtw-row .hrtw-title .hrtw-text, .hrtw-row .hrtw-title strong { font-size: 19px; }
+}

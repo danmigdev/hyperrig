@@ -31,9 +31,13 @@ A capture must be of architecture A2. The program asks TONE3000 for something on
 
 A capture that keeps knobs of its amp (a parametric one, of three channels) shows them in place of Gain, Bass, Mid, Treble and Presence, by their names and numbers; presets and scenes keep them.
 
-## The input level of a capture
+## Calibrating a capture
 
-In the amp's block, **Calibrate** listens to the guitar for as long as you play your loudest chords, then suggests the input trim for that capture. Nothing is changed until you press the button that sets it, and it stops by itself after three minutes.
+Use the input controls to set the level entering the chain. **Capture trim** adjusts the level reaching one NAM model after the effects ahead of it. It defaults to 0 dB. A capture in the library keeps its own trim wherever you use it.
+
+Open the **AMP** block and expand **Calibration** below the tone controls. Play or sing at your loudest level and adjust **Capture trim** until the meter reaches the green zone. You can also press **Calibrate…** and choose **Show the suggestion** after ten seconds. HyperRig listens for up to three minutes and applies the suggested trim only when you confirm it.
+
+Close **Calibration** to keep working with Gain, EQ and Volume. Opening and closing the section leaves the sound unchanged.
 
 For several guitars there are [guitar profiles](guitar-profiles.md): each guitar is measured once, and every preset then meets it at the level the presets were made for.
 

@@ -1,6 +1,6 @@
 # Android app
 
-The Android app is the editor over Bluetooth, for a pedal that already has HyperRig. From 1.1.0 on, the app, the firmware and the Windows program of one version are released together: use the app of the release your pedal has.
+The Android editor connects to a TANK-MINI over Bluetooth or a [Raspberry Pi with Pisound](raspberry-pi.md) over the local network. Install HyperRig on the device first. Use the Android app from the same release.
 
 ## What it does, and what it does not
 

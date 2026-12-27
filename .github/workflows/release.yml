@@ -308,8 +308,11 @@ jobs:
           HYPERRIG_CHECK_SLOW: '2'          # a runner is slower than a desk: the checks' waits are longer, their results the same
         run: |
           if [ -n "$TONE3000_PUBLISHABLE_KEY" ]; then printf '%s\n' "$TONE3000_PUBLISHABLE_KEY" > build/tone3000-key.txt; fi
+          rpi=()
+          if [ -f build/release-parts/rpi/hyperrig-rpi.tar.gz ]; then rpi=(--rpi build/release-parts/rpi/hyperrig-rpi.tar.gz); fi
           python -B tools/run_checks.py --firmware build/release-parts/firmware \
-            --editor build/release-parts/editor --loader build/release-parts/loader --tone3000-key build/tone3000-key.txt --only desktop_editor desktop_installer
+            --editor build/release-parts/editor --loader build/release-parts/loader --tone3000-key build/tone3000-key.txt \
+            "${rpi[@]}" --only desktop_editor desktop_installer
       - name: Keep the passes for the next run
         if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

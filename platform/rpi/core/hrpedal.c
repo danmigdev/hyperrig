@@ -145,7 +145,9 @@ static int flash_file = -1;
 /* The library's stretches of the flash: the capture slots 8 to 14, then the capture slots 0 to 7 and the eight IR slots (between
  * them two sectors of the presets). The copies of one line share one library, the first copy's (hr_pedal_library): for them
  * these stretches are that copy's flash and its file. library_of is the pedal whose library this one has, -1 for its own. */
-enum { LIBRARY_A = 0xCF000u, LIBRARY_A_END = 0xDD000u, LIBRARY_B = 0xDF000u, LIBRARY_B_END = 0xFF000u };
+/* The last IR has only one sector. The next sector (0xFE000) holds the pedal's
+ * own global settings. Sharing it lets two GSAVE cursors program the same page. */
+enum { LIBRARY_A = 0xCF000u, LIBRARY_A_END = 0xDD000u, LIBRARY_B = 0xDF000u, LIBRARY_B_END = 0xFE000u };
 static int library_of = -1;
 static struct { uint8_t *flash; int file; } owners[HR_PEDAL_PEDALS];
 static int in_use;
@@ -761,6 +763,8 @@ int hr_pedal_use(int pedal)
  * not heard either. */
 static struct chain {
     int how, inner, right_due, held, held_stereo, stage, first_ran, first_ran_now;
+    int input_bank;                                     /* 1 = P, 2 = Q, 0 = ordinary input */
+    uint32_t previous_gain;
     int32_t left[HR_PEDAL_FRAMES], right[HR_PEDAL_FRAMES], held_left[HR_PEDAL_FRAMES], held_right[HR_PEDAL_FRAMES];
 } chains[HR_PEDAL_PEDALS];
 
@@ -779,7 +783,21 @@ static struct chain {
  * the line (hr_pedal_lane). A block's object is 480 bytes at STAND_TABLE + 480 its id: its type at 0, its rows from 70, two bytes
  * each. A copy that played nested is not played in the line's series (hr_pedal_nested) until a block in which the copy that
  * owns it ran its banks without coming to it. */
-enum { STAND_TABLE = 0x1C31140u, STAND_OBJECT = 480u, STAND_ROWS = 70u, STAND_TYPE = 4, STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23 };
+#ifdef HR_PEDAL_CHAIN_TABLE
+enum { STAND_TABLE = HR_PEDAL_CHAIN_TABLE, STAND_STATE = HR_PEDAL_CHAIN_STAGE, STAND_RIGHT_AT = HR_PEDAL_CHAIN_RIGHT_AT };
+#define STAND_IMAGE 1
+#define HR_SPLIT_INPUT 1
+enum { CUT = HR_PEDAL_CHAIN_CUT, PROFILE_RUN = HR_PEDAL_CHAIN_PROFILE_RUN, PROFILE_HOLD = HR_PEDAL_CHAIN_PROFILE_HOLD };
+#else
+/* Older translations had no routing symbols. Keep their fixed addresses only for the known image. */
+enum { STAND_TABLE = 0x1C31140u, STAND_STATE = 0x1C37CD0u, STAND_RIGHT_AT = 0x1C1F078u };
+#define STAND_IMAGE (HR_PEDAL_CHAIN_RIGHT == 0x1C390E4u)
+#if STAND_IMAGE && HR_PEDAL_SETTINGS == 0x1C1E9E0u && HR_PEDAL_HIGH_PASS == 0x1C26BD8u && HR_PEDAL_STATE == 0x1C2B7B0u
+#define HR_SPLIT_INPUT 1
+enum { CUT = 0x1C3E394u, PROFILE_RUN = 0x1C3EBA8u, PROFILE_HOLD = 0x1C3EB94u };
+#endif
+#endif
+enum { STAND_OBJECT = 480u, STAND_ROWS = 70u, STAND_TYPE = 4, STAND_LOW = -15, STAND_HZ = 4300, STAND_MOST = 23 };
 static int lane_of[HR_PEDAL_PEDALS], lane_at[HR_PEDAL_PEDALS], lane_pedals[HR_PEDAL_PEDALS][HR_PEDAL_PEDALS], lane_count[HR_PEDAL_PEDALS];
 static int nested_by[HR_PEDAL_PEDALS] = { [0 ... HR_PEDAL_PEDALS - 1] = -1 };
 static unsigned long nested_when[HR_PEDAL_PEDALS], blocks_of[HR_PEDAL_PEDALS];
@@ -875,11 +893,98 @@ int hr_pedal_held(int32_t *left, int32_t *right)
 }
 
 #ifdef HR_PEDAL_CHAIN_RIGHT
-/* Where the application keeps, in the image these were read in (its second bank's right side at 0x1C390E4): its stage's state
- * (byte 9: the bank in hand can be in stereo; byte 14 + the stage: how many blocks a bank has, their ids from 348 + 10 the
- * stage), and the word that says where the block in hand has its right side. With another image nested copies are off. */
-enum { STAND_STATE = 0x1C37CD0u, STAND_RIGHT_AT = 0x1C1F078u, STAND_IR = 7, STAND_IR_WORD = 288u, STAND_MARK = 0x4852534Eu };
-#define STAND_IMAGE (HR_PEDAL_CHAIN_RIGHT == 0x1C390E4u)
+/* STAND_STATE holds the stereo flag at byte 9, the block count at 14 + stage and ids from 348 + 10 * stage.
+ * STAND_RIGHT_AT points to the word holding the current block's right side. */
+enum { STAND_IR = 7, STAND_IR_WORD = 288u, STAND_MARK = 0x4852534Eu };
+
+/* The input split belongs to one preset. Only a split directly at IN takes the two jacks. An AMP (even bypassed)
+ * or a serial block before a split means both inputs have already met. The object order is the same one copy_latency
+ * reads. Recheck it every block so a recall by MIDI does not need an editor. */
+#ifdef HR_SPLIT_INPUT
+static int input_bank(void)
+{
+    const unsigned bank = LD8U(STAND_STATE + 14u) ? 0u : 1u;
+    if (bank && LD8U(HR_PEDAL_SETTINGS + 3u))
+        return 0;
+    if (bank && !LD8U(STAND_STATE + 15u))
+        return -1;                                     /* empty copy, possibly followed by the actual first block */
+    const unsigned id = LD8U(STAND_STATE + 348u + 10u * bank);
+    return id < PLACES && LD8U(STAND_TABLE + STAND_OBJECT * id + 4u) ? (int)bank + 1 : 0;
+}
+
+/* The application has a single converter input. Run its input filters for the right jack just before it does the
+ * left one. Share the controls and coefficient glides, keeping only the sample histories separate. The state locations
+ * below belong to this translation (as do the split's stack slots). See hrfast.c, lowpass.c and profiles.c. */
+enum { PATTERN = HR_PEDAL_STATE + 9752u };
+struct input_history {
+    unsigned long next_block;
+    uint8_t high[2][20], pattern[HR_PEDAL_FRAMES * 4], low[20], profile[20], hold;
+};
+static struct input_history right_history[HR_PEDAL_PEDALS];
+
+static void input_filters(struct chain *k, const int32_t *right)
+{
+    struct input_history *h = &right_history[in_use];
+    struct hr_cpu f = {0};
+    uint8_t high[2018], cut[73], profile[20], pattern[HR_PEDAL_FRAMES * 4 + 8];  /* struct cut and lowpass_live */
+    const uint32_t setting = LD32(HR_PEDAL_STATE + 660u), hold = LD8U(PROFILE_HOLD);
+    const uint32_t at = HR_PEDAL_OUT;                    /* scratch until the output callback */
+    if (h->next_block != blocks_of[in_use])             /* coming back from mono or a shared chain */
+        memset(h, 0, sizeof *h);
+    h->next_block = blocks_of[in_use] + 1;
+    k->previous_gain = LD32(HR_PEDAL_SETTINGS + 76u);
+    for (unsigned i = 0; i < HR_PEDAL_FRAMES; ++i)
+        ST32(at + 4u * i, (uint32_t)right[i] << 7);
+    f.sp = HR_PEDAL_BETWEEN_STACK;
+    f.rets = HR_PEDAL_BETWEEN_RETURN;
+    memcpy(high, HR_AT(HR_PEDAL_HIGH_PASS), sizeof high);
+    for (unsigned j = 0; j < 2; ++j)
+        memcpy(HR_AT(HR_PEDAL_HIGH_PASS + 12u + j * 32u), h->high[j], sizeof h->high[j]);
+    f.r[0] = at;
+    f_switched_high_pass_switch(&f);
+    for (unsigned j = 0; j < 2; ++j)
+        memcpy(h->high[j], HR_AT(HR_PEDAL_HIGH_PASS + 12u + j * 32u), sizeof h->high[j]);
+    memcpy(HR_AT(HR_PEDAL_HIGH_PASS), high, sizeof high);
+    ST32(HR_PEDAL_STATE + 660u, setting);
+    if (LD8U(HR_PEDAL_SETTINGS + 4u)) {
+        memcpy(pattern, HR_AT(PATTERN), sizeof pattern);
+        memcpy(HR_AT(PATTERN), h->pattern, sizeof h->pattern);
+        f.r[0] = at;
+        f_pattern_removal_removal(&f);
+        memcpy(h->pattern, HR_AT(PATTERN), sizeof h->pattern);
+        memcpy(HR_AT(PATTERN), pattern, sizeof pattern);
+    }
+    memcpy(cut, HR_AT(CUT), sizeof cut);
+    memcpy(profile, HR_AT(PROFILE_RUN), sizeof profile);
+    memcpy(HR_AT(CUT + 20u), h->low, sizeof h->low);
+    memcpy(HR_AT(PROFILE_RUN), h->profile, sizeof h->profile);
+    ST8(PROFILE_HOLD, h->hold);
+    f.r[0] = at;
+    f.r[1] = 65536u;                                    /* the actual gain follows from the left input */
+    f_hyperrig_profile_input(&f);
+    memcpy(h->low, HR_AT(CUT + 20u), sizeof h->low);
+    memcpy(h->profile, HR_AT(PROFILE_RUN), sizeof h->profile);
+    h->hold = LD8U(PROFILE_HOLD);
+    memcpy(HR_AT(CUT), cut, sizeof cut);
+    memcpy(HR_AT(PROFILE_RUN), profile, sizeof profile);
+    ST8(PROFILE_HOLD, hold);
+    memcpy(k->right, HR_AT(at), sizeof k->right);
+}
+
+/* Both branches follow the same input trim (Q16, ramped over one block) and bypass fade. The audio task's
+ * stage call has the fade direction at sp + 72. Its converter scale is 16 times the effects' scale. */
+static void input_gain(struct chain *k, uint32_t sp)
+{
+    const int32_t gain = (int32_t)LD32(HR_PEDAL_SETTINGS + 76u), from = (int32_t)k->previous_gain;
+    const int fade = (int)LD32(HR_PEDAL_SETTINGS + 148u), out = LD32(sp + 72u) != 0;
+    for (int i = 0; i < HR_PEDAL_FRAMES; ++i) {
+        const int32_t g = from * HR_PEDAL_FRAMES + (gain - from) * (i + 1);
+        const int32_t v = (int32_t)(((int64_t)k->right[i] * g) >> 27);
+        const int level = fade + (out ? -i - 1 : i + 1);
+        k->right[i] = level >= 1024 ? v : level <= 0 ? 0 : (int32_t)(((int64_t)v * level) >> 10);
+    }
+}
+#endif
 
 static int group_first(unsigned type)
 {
@@ -985,6 +1090,10 @@ void f_dsp_stage_stage(struct hr_cpu *c)
     const uint32_t stage = c->r[0], samples = c->r[1], count = c->r[2];
     const int stereo = fed_stereo(k);
     uint32_t i;
+#ifdef HR_SPLIT_INPUT
+    if (stage == 0 && k->input_bank)
+        input_gain(k, c->sp);
+#endif
     if (stage == 0 && k->how != HR_PEDAL_FED_NONE && count == HR_PEDAL_FRAMES)
         for (i = 0; i < HR_PEDAL_FRAMES; ++i)
             ST32(samples + 4u * i, (uint32_t)(stereo ? k->left[i] : (int32_t)(((int64_t)k->left[i] + k->right[i]) >> 1)));
@@ -1032,7 +1141,21 @@ static void right_in(struct chain *k)
 
 void f_dsp_stage_stereo_prepare(struct hr_cpu *c)
 {
-    right_in(&chains[in_use]);
+    struct chain *k = &chains[in_use];
+#ifdef HR_SPLIT_INPUT
+    /* At this call the stage has copied the input into A and B. The logical branch pointers at sp + 96 and + 108
+     * account for the swap made to compensate latency. Replace only B, before crossover and any branch effects.
+     * Each branch starts mono and may generate stereo of its own. */
+    if (k->input_bank && k->input_bank == k->stage + 1 && c->r[1] == 0 && c->r[14] == HR_PEDAL_FRAMES) {
+        const uint32_t b = LD32(c->sp + 108u), width = LD8U(STAND_STATE + 9u);
+        memcpy(HR_AT(b), k->right, sizeof k->right);
+        ST8(STAND_STATE + 9u, 0);
+        f_dsp_stage_stereo_prepare_translated(c);
+        ST8(STAND_STATE + 9u, width);
+        return;
+    }
+#endif
+    right_in(k);
     f_dsp_stage_stereo_prepare_translated(c);
 }
 
@@ -1087,6 +1210,39 @@ void f_biquad_chain_process(struct hr_cpu *c)
     k->held = 1;
 }
 #endif
+
+int hr_pedal_has_split_input(void)
+{
+#ifdef HR_SPLIT_INPUT
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int hr_pedal_input_block(const int32_t *in, const int32_t *second, int32_t *left, int32_t *right)
+{
+    int32_t mix[HR_PEDAL_FRAMES];
+    int bank = 0;
+    hr_pedal_feed(HR_PEDAL_FED_NONE, NULL, NULL);       /* this copy may have followed another one in a previous preset */
+#ifdef HR_SPLIT_INPUT
+    if (second && hr_memory && !fault && (bank = input_bank()) > 0) {
+        struct chain *k = &chains[in_use];
+        k->input_bank = bank;
+        input_filters(k, second);
+        hr_pedal_block(in, left, right);
+        k->input_bank = 0;
+        return 1;
+    }
+#endif
+    if (second) {                                       /* two empty branches meet at unity, before any shared effects */
+        for (int i = 0; i < HR_PEDAL_FRAMES; ++i)
+            mix[i] = (in[i] + second[i]) >> 1;
+        in = mix;
+    }
+    hr_pedal_block(in, left, right);
+    return bank >= 0;
+}
 
 int hr_pedal_in_use(void)
 {

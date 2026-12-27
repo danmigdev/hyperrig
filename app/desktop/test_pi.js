@@ -155,6 +155,19 @@ function service(key, sockets) {
   assert.deepEqual(await pi.find({ socketOf: () => { throw new Error("no socket"); } }), []);
 
   /* a line for the service itself: a visit beside the editor's, which says that it does not want the console */
+  assert.equal(pi.asks("HRPI sound input=stereo"), true);
+  assert.equal(pi.asks("HRPI sound input=stereo input=right"), false);
+  for (const q of ["inputpeak", "inputtrim", "inputtrim -30", "inputtrim -1", "inputtrim 0", "inputtrim 12"])
+    assert.equal(pi.asks("HRPI " + q), true, q);
+  for (const q of ["inputpeak 1", "inputtrim -31", "inputtrim 13", "inputtrim 1.2", "inputtrim -0", "inputtrim 1 1", "inputtrim 0\nHRPI clear 1"])
+    assert.equal(pi.asks("HRPI " + q), false, q);
+  for (const q of ["setup", "setup guitar", "setup both", "setup voice", "setup shared", "setup out=mix", "level 1 -30 0", "level 2 0 1",
+    "slots 1", "target 2 29", "action 1 0 -1", "action 2 1 7 28 -1 0 0:amp:-1:1 12:eq:3:-12", "actions 2 12", "action 1 9 2 -", "keep 1", "recent 2", "protect 1 0", "clear 2"])
+    assert.equal(pi.asks("HRPI " + q), true, q);
+  for (const q of ["setup left", "setup voice both", "setup out=mono", "level 1 -31 0", "level 2 1 0", "level 0 0 0", "slots 3",
+    "target 2 30", "action 1 0 8", "action 2 1 7 0 1 2", "action 2 0 -1 1 0 1 1:a:7:1", "action 1 0 -1 1 0 1 204:amp:0:1",
+    "action 2 0 -1 1 0 1 1:eq:-1:2", "protect 2 2", "action 1 0 -1 1 0 1" + " 1:eq:0:1".repeat(9)])
+    assert.equal(pi.asks("HRPI " + q), false, q);
   for (const good of ["HRPI about", "HRPI midis", "HRPI sound", "HRPI midi", "HRPI sound input=left", "HRPI sound input=right", "HRPI midi off", "HRPI midi hw:pisound", "HRPI lines", "HRPI lines 2", "HRPI lines 1", "HRPI lines 2 out=split", "HRPI lines out=mix",
     "HRPI look 1", "HRPI look 2", "HRPI names", "HRPI name 1 Guitar", "HRPI name 2 Lead Vox", "HRPI name 2 -", "HRPI name 1 a", "HRPI name 1 Mic_2.b-c 16 let"]) assert.equal(pi.asks(good), true, good);
   for (const bad of ["HRPI look", "HRPI look 3", "HRPI look 1 2", "HRPI names 1", "HRPI name 1", "HRPI name 3 Bass", "HRPI name 1  Pad", "HRPI name 1 Pad ", "HRPI name 1 it's",

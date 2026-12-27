@@ -239,8 +239,11 @@
         out.push({ k: "fx", size: 1, pooled: POOLED.has(typeId(b.type)) ? 1 : 0, items: [{ ...b, lane: 0 }] });
         continue;
       }
+      /* A split must fit as a unit. Long parallel paths use the same nested copies as paths with an AMP. */
+      const all = [...s.A, ...s.B];
+      const large = all.length > BANK || all.filter(id => { const b = block(id); return b && POOLED.has(typeId(b.type)); }).length > POOLS;
       const branch = (ids, lane) => {
-        if (!ids.some(id => isAmpVid(id) || id === "new-amp")) return ids.map(id => ({ ...block(id), lane })).filter(x => x.type);
+        if (!large && !ids.some(id => isAmpVid(id) || id === "new-amp")) return ids.map(id => ({ ...block(id), lane })).filter(x => x.type);
         const list = entries(ids.map(id => ({ k: "fx", id })));      /* played by copies of its own: one block stands for it */
         return list.length ? [{ vid: null, type: STAND.type, it: null, lane, stand: { list } }] : [];
       };
@@ -787,7 +790,11 @@
         if (!onPi() || !S.types || !S.types.amp) return firstList.apply(this, arguments);
         const amp = S.types.amp;
         let opts = o;
-        if (o && o.amp && (S.ampPresent || (at && (at.t === "lane" || at.t === "newgrp"))))   /* another, or one in a branch */
+        if (o && o.amp && at && (at.t === "lane" || at.t === "newgrp")) {
+          /* Place the AMP directly in the branch. Adding a serial AMP first would also turn on the hidden main AMP. */
+          const loc = at;
+          opts = { ...o, amp: { fn: () => mutate(segs => placeNode(segs, "new-amp", loc), { sel: null }), disabled: false, note: "", title: "" } };
+        } else if (o && o.amp && S.ampPresent)
           opts = { ...o, amp: { fn: () => onPick("amp"), disabled: false, note: "", title: "" } };
         delete S.types.amp;
         try { return firstList.call(this, m, onPick, opts); } finally { S.types.amp = amp; }

@@ -1,18 +1,18 @@
 # HyperRig for Android
 
-Android 1.4.0 (`versionCode` 1040001) is an editor over BLE for a pedal that has HyperRig firmware 1.4.0.
+Android 1.5.0 (`versionCode` 1050001) edits a TANK-MINI over BLE or a Raspberry Pi over the local network. Both devices use HyperRig 1.5.0.
 The app plays no music and does not install firmware; USB transport is not supported. From 1.1.0 the app is part of the same
 release as the firmware and the Windows program. What was checked for it is documented below, separately from physical
 BLE/audio testing.
 
-The signed APK is [HyperRig-1.4.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.4.0/HyperRig-1.4.0-Android.apk),
-with `SHA256SUMS` and `provenance.json` in release `v1.4.0`, beside the Windows program and the firmware. The app 1.0.0, for
+The signed APK is [HyperRig-1.5.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.5.0/HyperRig-1.5.0-Android.apk),
+with `SHA256SUMS` and `provenance.json` in release `v1.5.0`, beside the Windows program and the firmware. The app 1.0.0, for
 firmware 0.9.0, stays in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
 
 ## Install and connect
 
 Android 7.0 (API 24) or newer is required, with an up-to-date Android System WebView. TONE3000 sign-in needs a browser supporting
-Android Custom Tabs. The pedal must already run HyperRig firmware 1.4.0; use the Windows installer for firmware installation, update or recovery.
+Android Custom Tabs. Install or update to HyperRig 1.5.0 with the Windows program first.
 
 1. Download the signed APK and compare it with `SHA256SUMS` from the same release. Open it using Android's normal installation flow.
 2. Turn Bluetooth on. Open HyperRig, tap Connect and grant the requested nearby-device permission. Android 11 and older may also request
@@ -30,7 +30,7 @@ belong to one release: the app's version and the editor's are the release's. Kee
 unchanged; Android-specific adaptations create new assets instead.
 
 Increase `version_code` for every distributed APK, including betas, even when the version name stays the same. 1.0.0 used
-1000001, 1.1.0 uses 1010001, 1.1.1 uses 1010101, 1.2.0 uses 1020001, 1.3.0 uses 1030001 and 1.4.0 uses 1040001; `--version-code` supplies an explicit later revision without changing the source configuration.
+1000001, 1.1.0 uses 1010001, 1.1.1 uses 1010101, 1.2.0 uses 1020001, 1.3.0 uses 1030001, 1.4.0 uses 1040001 and 1.5.0 uses 1050001. Use `--version-code` to supply a later revision without changing the source configuration.
 Codes must be integers from 1 to 2100000000. Do not reuse a code or lower it relative to an installed release.
 
 The APK contains `assets/public/android-build.json`, recording the app identity, original firmware/build identity, checked bundle hash,
@@ -110,7 +110,7 @@ Building or checking an APK does not publish it. Store distribution remains a se
 
 ## A Raspberry Pi with HyperRig
 
-In development for 1.5.0. The app reaches a Raspberry Pi with HyperRig (`platform/rpi`) over the phone's own network, with
+The app reaches a Raspberry Pi with HyperRig (`platform/rpi`) over the phone's own network, with
 nothing to type: Connect looks for a Pi first and takes the one that answers (the one used last when there are several), and
 goes to Bluetooth when none answers. The looking is the desktop program's: the app's own plugin (`PiFindPlugin`, with
 `ACCESS_NETWORK_STATE` to name the phone's networks) sends one datagram "HRPI?" to every machine of each network and to the

@@ -14,3 +14,18 @@ body:not(.ph) .calsteps li { font-size: 14px; }
 body:not(.ph) .calsteps li b { font-size: 15px; }
 body:not(.ph) :is(.calread .vals, .calres) { font-size: 14px; }
 .calread .bar i { transition: width .12s linear; }
+
+/* The capture's calibration follows the main amp knobs in the same panel. */
+#editor .ampctl { row-gap: 12px; }
+#editor #ampCalibration { width: 100%; border-top: 1px solid var(--line); }
+#ampCalibration > summary {
+  cursor: pointer; padding: 11px 0; color: var(--dim); font-size: 15px; font-weight: 650;
+  letter-spacing: .025em; line-height: 1.4;
+}
+#ampCalibration > summary::marker { color: var(--hrtw-accent, var(--rig)); }
+#ampCalibration > summary:focus-visible { outline: 2px solid var(--rig); outline-offset: 2px; }
+#ampCalibration > summary:hover, #ampCalibration[open] > summary { color: var(--text); }
+#editor #ampCalibration .anote { margin-top: 8px; color: var(--dim); }
+body.ph #editor.face #ampCalibration { border-color: color-mix(in srgb, var(--ink) 24%, transparent); }
+body.ph #editor.face #ampCalibration > summary { color: var(--ink); min-height: 44px; }
+body.ph #editor.face #ampCalibration > summary::marker, body.ph #editor.face #ampCalibration .anote { color: var(--ink2); }

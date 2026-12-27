@@ -73,7 +73,8 @@ const make = (answers, more = {}) => { const s = stage(answers); return { ...s, 
     const helper = path.join(folder, "try-ask.cmd");
     fs.writeFileSync(helper, helperText("win32"));
     for (const word of [WORD, "plain", "100% & more", "a^b", "!bang!", "\"quoted\"", "/?", "tr ailing "]) {
-      const out = childProcess.execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", helper, "hyperrig@pi's password:"], { env: { ...process.env, HR_PI_WORD: word }, encoding: "utf8" });
+      const prompt = "hyperrig@pi's password:";
+      const out = childProcess.execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", helper, prompt], { env: { ...process.env, HR_PI_WORD: word }, encoding: "utf8" });
       assert.equal(out, word + "\r\n", word);
     }
   } else {

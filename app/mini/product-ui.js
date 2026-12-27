@@ -60,8 +60,15 @@ const hrTogether = (a, b) => !!(a && b && HR_LEAD.has(a.id) && (a.os === 1 || a.
 /* The chain as the page shows it: an amp that is not there is before everything. Two splits that meet where it was stay two, with it between them. */
 function hrView(segs) {
   const a = ampIdx(segs);
-  if (S.ampPresent || a <= 0 || (segs[a - 1].k === "grp" && segs[a + 1] && segs[a + 1].k === "grp")) return segs;
-  return [segs[a], ...segs.slice(0, a), ...segs.slice(a + 1)];
+  if (!S.ampPresent && a > 0 && !(segs[a - 1].k === "grp" && segs[a + 1] && segs[a + 1].k === "grp"))
+    segs = [segs[a], ...segs.slice(0, a), ...segs.slice(a + 1)];
+  if (typeof hrPiSplitInput !== "function" || !hrPiSplitInput()) return segs;
+  /* The two jacks are editable even in a blank preset. An empty group is only a pair of drop targets.
+   * Pi entries() skips it until a block is added. Existing serial effects stay after the merge. */
+  const i = !S.ampPresent && segs[0] && segs[0].k === "amp" ? 1 : 0;
+  if (segs[i] && segs[i].k === "grp") return segs;
+  const empty = { k: "grp", bank: i ? "Q" : "P", ord: -1, A: [], B: [], mix: [0, 0], xo: 0, eq: 1 };
+  return [...segs.slice(0, i), empty, ...segs.slice(i)];
 }
 
 /* Where the two sections of a list of parts {n, split} can meet: the place with the least cost, or -1. only: the one place it may be. */
@@ -732,6 +739,16 @@ async function hrOtherBuild(b, mine) {
     const ask = navigator.serial.requestPort.bind(navigator.serial);
     Object.defineProperty(navigator.serial, "requestPort", { configurable: true, value: () => ask({ filters: [{ usbVendorId: 0x4c4a, usbProductId: 0x5155 }, { usbVendorId: 0x3654 }] }) });
   }
+  // Keep the live buttons and their shortcuts outside each preset, including on a Pi with two chains.
+  // The profile script inserts Guitar before Footswitches. The LED updater still writes to fswDots.
+  const app = document.getElementById("app"), tools = document.createElement("div");
+  tools.className = "hr-tools";
+  tools.setAttribute("role", "group");
+  tools.setAttribute("aria-label", "Device controls");
+  for (const id of ["tunerBtn", "fswBtn", "stageBtn"]) tools.append(document.getElementById(id));
+  app.prepend(tools);
+  document.querySelectorAll('#stageBtn svg, #stSw .stsw-hp, #tabbar [data-tab="stage"] svg').forEach(icon => icon.remove());
+
   // The choice of what the switches do is between the drawing of the pedal and the switches.
   const choiceAt = document.getElementById("fsQuick"), colsAt = document.getElementById("fsCols");
   if (choiceAt && colsAt) colsAt.before(choiceAt);

@@ -2,8 +2,10 @@
 
 HyperRig also runs on a Raspberry Pi 4 with a Blokas Pisound: the pedal's own firmware, with its presets, its effects, its captures and its cab IRs, played through the Pisound and edited with the same Windows program and Android app, over your network instead of a cable.
 
-::: note In development
-This is new in 1.5.0 and not released yet. It was built, installed and tried on a Raspberry Pi 4 with a Pisound, with the editor and the Android app connected, and a guitar was played through it and heard on that Pi, with one line. The sound is on as soon as the Pi has started: the first time, turn your amplifier or headphones and the Pisound's volume knob down first.
+::: note New in 1.5.0
+Development builds were tried on a Raspberry Pi 4 with a Pisound, with the Windows editor and Android app connected separately and a guitar played through one line. Audio starts automatically. Turn down your amplifier or headphones and the Pisound volume knob before first use.
+
+Use the Windows program and Pi package from the same release. Save any live preset edits before updating. Restarting the service reloads the last saved sound.
 :::
 
 ## What you need
@@ -33,38 +35,60 @@ The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspbe
 
 | Setting | What it does |
 |---|---|
-| **Lines** | One instrument or two (below). |
-| **Instrument on** | Which of the Pisound's two inputs your guitar is plugged into: left or right. |
-| **MIDI device** | The MIDI device the Pi hears and sends to: the Pisound's MIDI in and out, or a USB MIDI controller plugged into the Pi. |
+| **Active inputs** | Choose **Guitar only**, **Voice only**, **Guitar + voice** or **Stereo · one rig**. |
+| **Guitar input** or **Voice input** | Pick the physical jack. With both instruments active the other one takes the remaining jack. |
+| **Outputs** | Choose **Stereo mix** for both instruments together or **Separate mono outputs** for guitar on the left and voice on the right. |
+| **MIDI device** | Use the Pisound MIDI ports or a USB MIDI controller connected to the Pi. |
 
-The Pi keeps these settings and has them again when it starts. HyperRig's own path takes about 2.4 milliseconds from the input to the output; the Pisound adds its own.
+The Pi remembers the inputs, output routing, levels and mute settings across preset changes and restarts. On older software the editor offers the previous routing controls. Update both the Windows program and HyperRig on the Pi to use the new options.
 
-## Two instruments
+## Set the input level
 
-The Pisound has two inputs. With **Lines** on **Two**, the Pi runs two HyperRigs at once: one for each input, a guitar and a microphone for example, each with its own chain, presets and captures.
+Select **Input** at the start of the Guitar or Voice chain. **Input trim** changes the level before the filters, gate and effects, even with no amp in the chain. Start at 0 dB. The Pi remembers each instrument's trim across preset changes and restarts. If you swap the jacks, the settings follow the instruments. In **Stereo · one rig**, the same trim applies to both sides.
 
-| Setting | What it does |
-|---|---|
-| **Lines** | One: one instrument. Two: line 1 takes the input chosen under **Line 1 on**, line 2 the other one. Choosing **One** in line 2's editor brings that editor to line 1. |
-| **Outputs** | Both lines on both: the two lines are added into both outputs. Line 1 left, line 2 right: each line has an output of its own (the left side of a stereo effect). |
-| **Edit line 2** | The editor connects to the other line. It finds line 2 on its own too, as the same Pi with `:5157` after its name. |
-| **Line 1 name**, **Line 2 name** | A name for each line, Guitar and Mic for example, kept on the Pi: the editor shows it in its switch of the lines and over each line's chain. |
+1. Watch **Raw** as you play or sing at your loudest. If it shows **CLIP**, turn down the audio interface's gain first. Digital trim cannot repair clipping at the converter.
+2. Select **Calibrate** and play or sing for five seconds. The editor suggests a trim between −30 and +12 dB to bring the loudest peak close to −12 dBFS. Select **Apply** to accept it, or turn the knob yourself.
+3. Check **Trimmed** for the result. In stereo the meters show the louder peak from either side. Double-click the knob to return to 0 dB.
 
-### Both chains in view
+The high-pass and low-pass filters are the same controls as in Sound settings. The gate uses the active guitar profile. Choose a profile to enable its gate. Use **Save global settings** to keep changes to filters and the gate. Trim saves automatically.
 
-With two lines the editor shows both chains, line 1 above line 2, each with its line's name and its preset over it.
+Click the meters at the top to change the current preset's input and output gains. **Capture trim** in an AMP block adjusts the level reaching just that capture after the preceding effects. Neither setting changes the input trim. If the editor asks for an update in the Input panel, install the matching Pi service from the new desktop build.
 
-In the Windows program both lines are live. The program edits each line with an editor of its own, in the same window, so the two chains look the same and follow their lines at once, whatever changes them: MIDI, or a vocal preset that a guitar preset calls up. Click any block of either chain and it is selected straight away, with its knobs below it; the presets and scenes beside it are then that line's. Nothing reconnects, and changes you have not saved stay with their line until you save them; when you close the program it asks about both lines. The switch of the two lines in the header, beside the device, and **Edit line 2** in the settings do the same as a click.
+## Two instruments with separate presets
 
-A line that another editor holds, a phone for example, is shown as a strip under the chain instead: its name, its preset, its blocks in their order with their splits, dark when they are off, read every two seconds without taking it from that editor.
+Choose **Guitar + voice** above the chain or in the Raspberry Pi settings. In Windows, set **View** to **Both chains**. Guitar occupies the upper row and Voice the lower one. Each row has its own bank, three slots, scene selector, level and mute. Click any block to edit it in the panel below.
 
-In the Android app the line it edits is the chain as always, and the other line is that strip. Tap the strip to edit that line, or tap one of its blocks to edit it with that block selected; the app connects to the other line, which takes a moment. Changes you have not saved stay on the Pi, playing as they are, but the app no longer has them to remind you of when you come back: it asks before it switches, so you can save first.
+- Choose **Guitar** or **Voice** in **View** to concentrate on one instrument. Both keep playing and following links.
+- Choose **Guitar only** or **Voice only** in **Active inputs** to silence the other instrument and suspend links. Voice always opens the vocal library, including when it uses the left jack.
+- With **Separate mono outputs**, each instrument sends the left side of its processed sound to its assigned mixer channel. Use **Stereo mix** to hear both sides of stereo effects.
+- Give the two instruments different MIDI channels for independent control. The Pisound shares input gain between its two jacks. A microphone may need its own preamplifier.
 
-The Pisound has one gain knob for both inputs, and no phantom power: a microphone needs a preamplifier of its own. MIDI goes to both lines, so give each line its own MIDI channel in its MIDI settings.
+A second editor holding one of the connections can prevent simultaneous editing. Release that connection to use both rows in Windows. On a phone the other chain is a summary. Tap it to change which library you edit.
 
-### A vocal preset for each guitar preset
+### Saving and switching
 
-The two lines keep their own presets, so one vocal preset can serve many guitar presets. A guitar preset can call up a preset of line 2 by itself: in the editor connected to line 1, open the preset's menu and choose **Vocal preset**. A scene's menu has the same choice. When that preset or scene is engaged, from the editor, MIDI or anything else, line 2 loads the vocal preset you chose; a preset or scene with none leaves line 2 as it is. The Pi keeps these links and follows them with no editor open.
+Guitar 1A and Voice 1A are different sounds. Each library has ten banks of three slots. Browsing a bank leaves the sound playing. Selecting a slot recalls that instrument alone unless you assigned a link. Each slot contains its own chain and up to eight scenes, subject to available space. Scenes share the block order.
+
+Use **Save rig** on Guitar or **Save preset** on Voice to write changes for that row. The other row keeps its edits. Save changes before loading a different sound on the same row. The Pi stores links separately, indexed by source slot and optional scene.
+
+### Links in either direction
+
+1. Save both sounds. With both instruments active, click **Links** on the source row. Choose the whole rig or preset, or one of its saved scenes.
+2. Select the destination sound and optionally a scene. Select **Only act if this sound is already playing** to skip the link when the other instrument is on a different sound.
+3. Use **Add action** to enable or bypass a block or set a parameter. A link can contain up to eight actions.
+4. Click **Save link**, then select the source sound or scene to try it. **Remove link** restores independent selection.
+
+A direct recall runs only the link for that selection. The Pi selects the destination sound if needed, selects its requested scene and applies the actions. A linked recall never runs a second link. The Pi can run the links with the editor closed. Existing guitar-to-voice recalls work as simple links.
+
+**Clear** restores the affected block values. **Keep in scene** adopts them as local edits. Save that row to make them permanent. Neither command switches back to the previous preset. A linked recall that would discard edits reported by the editor is skipped.
+
+Check links after replacing a saved slot or rearranging blocks. The Pi checks the destination slot, scene, block position, effect type and parameter range. It cannot distinguish two instances of the same effect after a swap or recognize a replacement with an identical layout.
+
+## Two inputs in one preset
+
+Choose **Stereo · one rig** to share one guitar rig and its scenes across the two inputs. The left input feeds **A** and the right input feeds **B** in a split at the start of the chain. Add blocks on either branch. Blocks after the join process the mixed signal. Save once for both branches and the shared blocks.
+
+An empty branch passes its input through. With both empty, the inputs mix equally before the chain. A split farther down the chain works as usual. Choosing **Guitar only** feeds one jack through the saved chain, including both branches. **Mono/Stereo** below the chain sets the output separately.
 
 ## MIDI
 

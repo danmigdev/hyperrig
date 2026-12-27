@@ -1,3 +1,26 @@
+/* The input setup affects playback. View only controls which chains are drawn. */
+#hrPiSource { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin: 0; color: var(--dim); font-size: 13px; }
+#hrPiSource[hidden], #hrPiSource [hidden], #hrPiSound [hidden] { display: none !important; }
+#hrPiSource label { display: flex; align-items: center; gap: 8px; }
+#hrPiSource select { cursor: pointer; color: var(--text); }
+#hrPiSource select:focus-visible { outline: 2px solid var(--gold2); outline-offset: 2px; }
+#hrPiSource select:disabled { opacity: .65; cursor: wait; }
+#hrPiSource .hrmsay { margin: 0; }
+#chain .hr-shared-jack:not(.hr-input), #chain .hr-input-gap.gap,
+#chain .hr-input-gap .vwk, #chain .hr-input-gap.vwire:not(:has(.vbmore)) { display: none !important; }
+#chain .hr-input-split .lane2 > .lane-tag { display: inline-flex; gap: 7px; align-items: center; color: var(--gold2); text-transform: uppercase; background: var(--panel); }
+#chain .hr-input-split .lane-tag::before { content: ""; flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 5px solid var(--rig); background: var(--bg); }
+body:not(.ph) #chain .hr-input-split .lane2 { padding-left: 108px; }
+body:not(.ph) #chain .hr-input-split .lane2 > .lane-tag { top: 50% !important; transform: translateY(-50%); padding: 5px; max-width: 94px; }
+body:not(.ph) #chain .hr-input-split .lane2::before { left: 0; }
+body.ph #hrPiSource { gap: 8px; order: -1; margin: 4px 0 8px; }
+body.ph #hrPiSource label { min-width: 0; flex: 1 1 130px; }
+body.ph #hrPiSource select { flex: 1; min-width: 0; font-size: 13px; min-height: 44px; }
+body.ph #hrPiSource label > span { position: absolute; clip-path: inset(50%); }
+body.ph #chain .hr-input-gap.vwire { background: none; height: 32px; }
+body.ph #chain .hr-input-split .lane2 { padding-top: 36px; }
+body.ph #chain .hr-input-split .lane2 > .lane-tag { top: 0 !important; left: 50% !important; transform: translateX(-50%); max-width: 100%; white-space: nowrap; }
+
 /* The two lines of a Raspberry Pi (product-lines.js): the header's switch, and the other line's chain as a strip under the chain. */
 .hrlsw { display: inline-flex; align-items: stretch; margin-right: 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; overflow: hidden; flex: none; }
 .hrlsw[hidden] { display: none; }

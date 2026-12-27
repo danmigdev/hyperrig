@@ -145,6 +145,8 @@ L01c01fd6:
     r0 = r9
     call hyperrig_level_input
 Lhr_level_no_input:
+    r0 = r9
+    call hyperrig_input_trim
 .endif
     r6 = [r8+976]
     r0 = b[r8+52] (u)

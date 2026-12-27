@@ -1,7 +1,7 @@
 # HyperRig
 
-Firmware, editor and installer for the **M-VAVE TANK-MINI**, independently maintained and
-based on UltraRig.
+HyperRig runs on **M-VAVE TANK-MINI** and **Raspberry Pi 4 with Pisound**. Both use the same
+audio application and editor. HyperRig is independently maintained and based on UltraRig.
 
 [Guide](https://danmigdev.github.io/hyperrig/) | [Install it](https://danmigdev.github.io/hyperrig/first-run.html) |
 [What is new](docs/CHANGES.md) | [Downloads](https://github.com/danmigdev/hyperrig/releases) |
@@ -43,21 +43,27 @@ How each of these is used is in the [guide](https://danmigdev.github.io/hyperrig
 
 ### Windows and the pedal's firmware
 
-1. Download [HyperRig-1.4.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.4.0/HyperRig-1.4.0-Windows-x64.zip)
+1. Download [HyperRig-1.5.0-Windows-x64.zip](https://github.com/danmigdev/hyperrig/releases/download/v1.5.0/HyperRig-1.5.0-Windows-x64.zip)
    and extract the whole of it.
 2. Start `HyperRig.exe` and connect the pedal by USB, straight to the computer.
 3. Follow the guide's [first run](https://danmigdev.github.io/hyperrig/first-run.html).
 
+### Raspberry Pi
+
+Use the same Windows program and choose **Install HyperRig on a Raspberry Pi**. The Pi service
+is included. Follow the [Pisound setup guide](docs/guide/raspberry-pi.md). Save any live
+preset changes before restarting the service.
+
 ### Android
 
-The Android app is the editor over Bluetooth for a pedal that has HyperRig 1.4.0: update the pedal with the
-Windows program first. Download [HyperRig-1.4.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.4.0/HyperRig-1.4.0-Android.apk);
-what it does and does not is in the guide's [Android app](https://danmigdev.github.io/hyperrig/android.html), and how
+The Android editor connects to the pedal over Bluetooth or the Pi over the local network.
+Use the version matching your device. Download [HyperRig-1.5.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.5.0/HyperRig-1.5.0-Android.apk).
+Read about the [Android app](https://danmigdev.github.io/hyperrig/android.html) and how
 it is built and what was checked in the [Android guide](app/android/README.md).
 
 Everything of a version is in one release:
-[release v1.4.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.4.0) has the program, the app, the
-firmware by itself, the guide to read without a network, `SHA256SUMS` and `provenance.json`. Earlier ones stay where
+[release v1.5.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.5.0) has the program, the app, the
+pedal firmware, the Pi package, the offline guide, `SHA256SUMS` and `provenance.json`. Earlier ones stay where
 they were: firmware and program 0.9.0 in [v0.9.0](https://github.com/danmigdev/hyperrig/releases/tag/v0.9.0), the
 Android app 1.0.0 for that firmware in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
 

@@ -1,10 +1,13 @@
-# HyperRig for the M-VAVE TANK-MINI: notice
+# HyperRig for the M-VAVE TANK-MINI and Raspberry Pi
 
-HyperRig is an independent firmware, editor and installer for the M-VAVE TANK-MINI. It is
-not affiliated with, endorsed by or supported by M-VAVE, Sinco, JieLi, the author of
-UltraRig, TONE3000 or Patchstorage. Their names and marks are theirs and are used only to say what
-HyperRig works with or comes from. Installing it replaces the firmware of the pedal, at the
-risk of the person who does it. It comes without any warranty.
+HyperRig includes pedal firmware, a service for Raspberry Pi with Blokas Pisound, and a shared
+editor. The Windows program can install the software for either device. The Pi service runs
+the pedal application translated to C and uses the Pi's sound and MIDI interfaces.
+
+HyperRig is independent of M-VAVE, Sinco, JieLi, Raspberry Pi, Blokas, the author of UltraRig,
+TONE3000 and Patchstorage. Their names and marks belong to them. Installing the pedal firmware
+replaces the firmware on the TANK-MINI. Installing the Pi service changes audio and system
+settings on the Pi. Installation is at your own risk. HyperRig comes without any warranty.
 
 It contains no firmware, software, capture or impulse response of M-VAVE or Sinco.
 
@@ -28,12 +31,15 @@ crcmod, PyInstaller, jl-uboot-tool and `wl82loader.bin` are **not** in HyperRig.
 
 The other parts keep their own licences, which the terms above do not replace or restrict.
 
-## What is in it
+## Components across the release
+
+Each download contains the parts for its platform. The Pi archive contains the service,
+the application's memory image, a setup script, the package manifest and notices.
 
 | Part | Where | Whose, and the licence | Text |
 |---|---|---|---|
-| UltraRig, changed | Firmware; the editor's page and its capture converter | Manuel Aguirre, 2026; PolyForm Noncommercial 1.0.0 | `LICENSE.md`, `ultrarig/NOTICE.md` |
-| HyperRig's own code | Firmware, loader, editor, installer, desktop program | The HyperRig project, 2026; PolyForm Noncommercial 1.0.0 | `LICENSE.md` |
+| UltraRig, changed | Firmware, translated Pi application, editor page and capture converter | Manuel Aguirre, 2026, PolyForm Noncommercial 1.0.0 | `LICENSE.md`, `ultrarig/NOTICE.md` |
+| HyperRig's own code | Firmware, loader, editor, installer, desktop program and Pi service | The HyperRig project, 2026, PolyForm Noncommercial 1.0.0 | `LICENSE.md` |
 | JieLi AC79 / WL82 SDK | Firmware | Zhuhai Jieli Technology Co., Ltd.; Apache License 2.0 | `ac79-sdk-LICENSE.txt` |
 | FreeRTOS V9.0.0, in the SDK's libraries | Firmware | Real Time Engineers Ltd., 2016; GNU GPL v2 with the FreeRTOS exception | http://www.freertos.org/a00114.html |
 | micro-ecc, in the SDK's libraries | Firmware | Kenneth MacKay; BSD 2-Clause, by the SDK's record | `ac79-sdk-LICENSE.txt` is the SDK's own; the notice of micro-ecc is in its source, https://github.com/kmackay/micro-ecc |
@@ -63,5 +69,12 @@ The limits of the harmonizer's listening were set with the solos and the notes o
 
 ## Privacy
 
-The program sends nothing over the network, except to TONE3000 when the person opens Browse
-TONE3000 in it, and to Patchstorage when they open Browse Patchstorage. It has no telemetry and sends no report by itself.
+The desktop editor can automatically look for HyperRig devices on local networks and connect
+to a Raspberry Pi. Discovery broadcasts `HRPI?` over UDP on port 5155 by default. The Pi replies
+with its host name, version, console port and whether it requires a key. The editor exchanges
+commands, settings and preset data with the Pi. By default the service accepts local editors
+without a key. The editing connection is unencrypted. Use a trusted network.
+
+The Windows installer uses SCP and SSH to copy and install the Pi package when requested.
+The editor contacts TONE3000 or Patchstorage when you use their browsing features.
+HyperRig has no telemetry and sends no automatic reports.

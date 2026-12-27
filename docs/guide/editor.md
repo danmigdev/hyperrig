@@ -11,7 +11,8 @@ The editor is the main window of the program. It finds the pedal by itself over 
 - **The preset's name and its scenes**, above the chain ([scenes](scenes.md)).
 - **The line of the saving**, under the name: whether the preset is saved, **Undo**, **Redo** and **Save**.
 - **The chain**, in the middle: the blocks from the input to the output ([chains and blocks](chains.md)).
-- **Under the chain:** mono or stereo, the tempo with **Tap**, **Tuner**, **Guitar** ([guitar profiles](guitar-profiles.md)), **Footswitches** ([footswitches](footswitches.md)) and **Stage** ([stage view](stage-view.md)).
+- **The toolbar above the presets** has **Tuner**, **Guitar** ([guitar profiles](guitar-profiles.md)), **Footswitches** ([footswitches](footswitches.md)) and **Stage** ([stage view](stage-view.md)).
+- **Under the chain** you can choose **Mono** or **Stereo** and set the tempo with **Tap**.
 - **The chosen block**, below: its knobs, its path and its switch.
 
 **Ctrl +** and **Ctrl -** make everything larger and smaller.

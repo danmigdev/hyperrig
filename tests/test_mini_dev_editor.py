@@ -541,20 +541,44 @@ for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
         self.assertIn('else if (t === 22 || t === 23) {', self.files['editor/web/product-stage.js'].decode('utf-8'))
         self.assertIn('RAMP', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')
 
+    @unittest.skipUnless(editor.BASE.is_dir(), 'requires the v4 editor')
+    def test_serial_connector_stays_level_when_stereo_pauses(self):
+        page = editor.files_of({'area_sha256': 'a' * 64, 'record_sha256': 'b' * 64, 'source_files': 1,
+                                'product': {'version': '1.5.0', 'build_id': 'a' * 16}})['editor/web/index.html'].decode()
+        draw = page[page.index('function stDeco(root, segs)'):page.index('function stGrpDeco(')]
+        node(draw + r'''
+const assert = require("node:assert/strict"), S = {chain: {Q: [{id: 1}, {id: 2}]}};
+const stHas = () => true, stWalk = (root, visit) => root.forEach(visit), el = (_, cls) => cls;
+let outv;
+const stView = () => ({blk: {1: {outv}, 2: {outv: 0}}});
+for (outv of [0, 1, 2]) {
+  const classes = new Set(["gap"]), children = [];
+  const gap = {dataset: {si: 1}, appendChild: n => children.push(n),
+    classList: {contains: k => classes.has(k), toggle(k, on) { if (on) classes.add(k); }}};
+  stDeco([gap], [{k: "fx", id: 1}, {k: "fx", id: 2}]);
+  assert.equal(classes.has("stbend"), false);
+  assert.equal(classes.has("st2"), outv === 1);
+  assert.deepEqual(children, outv === 1 ? ["gw2"] : []);
+}
+''', {})
+
     def test_hyperrigs_own_settings_are_permitted_to_this_build(self):
         node(HEAD + r'''
 HyperRigMini.acceptPong(input.pong,'usb-cdc');
 assert.equal(allowed('HRSET'),true,'a read, as other reads');
-const right=['HRSET press=0','HRSET press=1','HRSET lpf=0','HRSET lpf=3000','HRSET lpf=6500','HRSET lpf=12000'];
+const right=['HRSET press=0','HRSET press=1','HRSET lpf=0','HRSET lpf=3000','HRSET lpf=6500','HRSET lpf=12000',
+  'HRSET peak','HRSET trim=0','HRSET trim=-30','HRSET trim=12','HRSET trim=-1'];
 for(const c of right) assert.equal(allowed(c),false,'before HRID: '+c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 0123456789abcdef banks=3']);
 for(const c of right) assert.equal(allowed(c),true,c);
+for(const c of ['HRSET trim=-31','HRSET trim=13','HRSET trim=-0','HRSET trim=02','HRSET trim=1.5','HRSET peak 1'])
+  assert.equal(allowed(c),false,c);
 for(const c of ['HRSET press=2','HRSET press=01','HRSET press=','HRSET lpf=2500','HRSET lpf=12500','HRSET lpf=3100','HRSET lpf=03000','HRSET lpf=','HRSET lpf=6000 press=1','HRSET x','HRSET press=1 ','HRSET  press=1'])
   assert.equal(allowed(c),false,c);
 HyperRigMini.acceptBuild(['HRID 1 0.2.0-dev.1 ffffffffffffffff banks=3']);
 for(const c of right) assert.equal(allowed(c),false,'another build: '+c);
 ''', self.payload())
-        for text in ('<script src="product-options.js"></script>', 'TILES =|GTR =|HRSET \\S|', 'hrSetLines()', 'await hrSetSay("")'):
+        for text in ('<script src="product-options.js"></script>', 'TILES =|GTR =|HRSET (?:press|lpf|trim)=|', 'hrSetLines()', 'await hrSetSay("")'):
             self.assertIn(text, self.page)
         self.assertIn('HRSET', editor.families_of({'product': {'version': '0.6.0'}})['ble-nus'], 'over Bluetooth as well')
         self.assertIn('if (typeof hrPressRow === "function") hrPressRow(el);', self.files['editor/web/product-ui.js'].decode('utf-8'))

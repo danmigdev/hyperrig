@@ -79,6 +79,71 @@ class BothLinesLive(unittest.TestCase):
         done = subprocess.run(['node', 'app/desktop/test_rules.js'], cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_solo_view_waits_for_the_requested_editor_and_bank_never_takes_focus(self):
+        source = """
+        const assert = require("node:assert/strict");
+        const rules = require("./app/desktop/rules.js");
+        const PAGE_CTX = {twin: false}, TWIN_CTX = {twin: true};
+        const twin = {line: 1, shown: false, ready: false, choice: "both"};
+        const received = [];
+        const otherContents = ctx => ({executeJavaScript: async src => received.push([ctx.twin, src])});
+        function twinShow(on) { twin.shown = on; }
+        """ + part(MAIN, 'function twinView(ctx)', 'async function twinCanLeave') + part(
+            MAIN, 'async function twinAnswer(', '\nasync function answer(') + """
+        const send = async (ctx, op, data) => (await twinAnswer(op, {method: "POST", text: async () => JSON.stringify(data)}, ctx)).status;
+        (async () => {
+          assert.equal(await send(PAGE_CTX, "view", {view:"voice"}), 204);
+          assert.equal(twin.shown, false);
+          await send(TWIN_CTX, "chain", {line:2, linked:false});
+          assert.equal(twin.shown, false);
+          await send(TWIN_CTX, "chain", {line:2, linked:true});
+          assert.equal(twin.shown, true);
+          assert.ok(received.at(-1)[1].includes('hrTwinReceiveView("voice")'));
+          assert.equal(await send(TWIN_CTX, "view", {view:"both"}), 204);
+          assert.equal(twin.shown, true);
+          const toGuitar = (op, index) => send(TWIN_CTX, "go", {action: {line:1, slot:0, op, index}});
+          assert.equal(await toGuitar("bank", 9), 204);
+          assert.ok(received.at(-1)[1].includes("hrTwinAct("));
+          assert.equal(twin.shown, true);
+          assert.equal(await toGuitar("scene", 8), 400);
+          assert.equal(twin.shown, true);
+          assert.equal(await toGuitar("scene", 7), 204);
+          assert.equal(twin.shown, false);
+          assert.equal(await send(PAGE_CTX, "view", {view:"voice"}), 204);
+          assert.equal(twin.shown, true);
+          assert.equal(await send(TWIN_CTX, "view", {view:"guitar"}), 204);
+          assert.equal(twin.shown, false);
+          assert.equal(twin.ready, true);
+        })().catch(e => { console.error(e); process.exitCode = 1; });
+        """
+        done = subprocess.run(['node', '-'], cwd=ROOT, input=source, capture_output=True, encoding='utf-8', timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_row_actions_reuse_the_owner_controls_and_reject_stale_slots(self):
+        source = """
+        const assert = require("node:assert/strict");
+        const location = {protocol: "hyperrig:"};
+        const S = {connected:true, snaps:[1, 0], snap:0, snapNames:["Verse"]};
+        const actions = [], hrLinesNow = () => ({line:2}), curPreset = 6, bank = 0, plist = [];
+        const presetName = () => "Mic", edCount = () => 1;
+        globalThis.hrPiActions = () => true;
+        globalThis.hrPiBothActive = () => true;
+        globalThis.hrLinksButton = () => {};
+        globalThis.hrLinksOpen = n => actions.push("links " + n);
+        const document = { readyState: "loading", addEventListener() {}, getElementById: () => ({}),
+          querySelector: selector => selector.startsWith(".board") ? null : ({click: () => actions.push(selector)}) };
+        const setTimeout = () => 0;
+        """ + TWIN + """
+        const act = (op, index, line=2, slot=6) => hrTwinAct({line, slot, op, index});
+        act("bank", 5); act("preset", 2); act("scene", 0); act("save"); act("links");
+        act("save", null, 2, 5); act("links", null, 1); act("discard", null, 1);
+        S.connected = false; act("save");
+        assert.deepEqual(actions, ['#banks [data-bank="5"]', '#pList [data-preset="2"] .n',
+          '#snaps [data-snap="0"]', '#saveGo', 'links 6']);
+        """
+        done = subprocess.run(['node', '-'], cwd=ROOT, input=source, capture_output=True, encoding='utf-8', timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

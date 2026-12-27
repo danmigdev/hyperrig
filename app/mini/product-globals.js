@@ -98,6 +98,22 @@ async function hrPollCommand(line, until, timeout) {
   }
 }
 
+/* Keep the amp controls first in the tab order. Only draw and announce the capture meter when it is visible. */
+function hrCaptureCalibration(ed, meter) {
+  const panel = $("ampCalibration");
+  panel.append(ed.querySelector(".anote"));
+  panel.parentElement.append(panel);
+  if (meter) meter.el.setAttribute("aria-describedby", "trimRead");
+  const refresh = () => {
+    if (!panel.isConnected) return;
+    TMv.k = panel.open ? meter : null;
+    TMv.txt = TMv.zone = "";
+    if (TMv.k) { tmDraw(); tmKick(); }
+  };
+  panel.ontoggle = refresh;
+  refresh();
+}
+
 /* The calibration: the suggestion comes from the loudest of all readings, so one step is enough; the page's second one, a held note, has no part in it. While
  * the pedal listens the bar is the level of the input. What the pedal found for another capture is not for this one. */
 function hrCalOther(c) {
@@ -119,15 +135,15 @@ function hrCal() {
   $("calX").textContent = done ? "Close" : "Cancel";
   document.querySelector("#calm .calread").hidden = done;
   if (!done) {
-    res.textContent = !c || c.win < 1 ? "Listening: the first reading takes three seconds." : c.suggest == null ? "Nothing is heard yet. Check the cable and the guitar's volume." : "Keep playing, and play your loudest.";
+    res.textContent = !c || c.win < 1 ? "The first reading takes three seconds." : c.suggest == null ? "Nothing is heard yet. Check the cable and input level." : "Keep playing or singing at your loudest level.";
     return;
   }
   const f = Cal.fin;
   if (!f) { res.textContent = "The pedal did not answer. Try again."; return; }
   if (f.suggest == null) { res.innerHTML = '<span class="warn">No sound was heard.</span> Check the cable and the guitar\'s volume, then try again.'; return; }
   const now = f.trim || 0, same = Math.abs(f.suggest - now) < 0.25;
-  res.innerHTML = `<div class="big">Input trim ${dB(f.suggest)} dB</div>` + (same ? "That is what it is now: nothing to change." : `Now it is ${dB(now)} dB.`) +
-    ` Your loudest chord comes in at ${dB(f.hold + f.gain)} dB${f.gain ? `, with the input gain of ${dB(f.gain)} dB` : ""}; ${S.model ? `"${esc(S.model)}"` : "this capture"} is meant for ${dB(f.target)} dB.` +
+  res.innerHTML = `<div class="big">Capture trim ${dB(f.suggest)} dB</div>` + (same ? "That is what it is now: nothing to change." : `Now it is ${dB(now)} dB.`) +
+    ` Your peak was ${dB(f.hold + f.gain)} dB${f.gain ? `, with the preset input gain of ${dB(f.gain)} dB` : ""}. The target for ${S.model ? `"${esc(S.model)}"` : "this capture"} is ${dB(f.target)} dB.` +
     (f.clamped ? ' <span class="warn">The trim goes no further: change the input gain too.</span>' : "");
   Cal.sugg = Math.round(f.suggest * 2);
   $("calApply").textContent = `Set it to ${dB(f.suggest)} dB`;

@@ -127,10 +127,16 @@ which is not part of this project's work.
     translation of before the main task the service runs the parts of HyperRig's turn that need none of the pedal's
     hardware instead (`lift_base_pedal.py`, `TURN`).
   - **The service's own lines** begin with `HRPI ` and are not the pedal's: `HRPI sound [card=hw:NAME]
-    [input=left|right]` (it refuses on, off and mute), `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
+    [input=left|right|stereo]` (it refuses on, off and mute), `HRPI cards`, `HRPI midi [hw:NAME|off]`, `HRPI midis`, `HRPI about`, `HRPI pair`. One line answers each. A
     connection that answers the greeting with `HRPS` in place of `HRPI` asks only those, and is taken while an editor has
     the console: the desktop program reads and sets the Pi's sound that way. What takes long (the lists of devices, the
     opening of a MIDI device, the writing of the settings' file) is done by a thread of its own, not the sound's.
+  - **Input trim.** When `HRPI about` advertises `inputtrim=1`, the connected line accepts `HRPI inputtrim [DB]`
+    and answers `HRPI inputtrim DB`. Omit DB to read it. Integer dB from −30 through +12 are saved per instrument
+    in `inputtrim1` and `inputtrim2`, default 0. Both channels of a shared stereo rig follow line 1.
+    Gain ramps over one block before the first copy and clamps to signed 24-bit samples. `HRPI inputpeak`
+    answers `HRPI inputpeak RAW TRIMMED` with peak magnitudes from 0 to 8388608 since the previous read,
+    taking the maximum over both sides in stereo. Each read resets both holds for that line.
   - **Another device.** `HRPI pair`, from an editor that is in, opens a minute and gives a code of six digits; a device that
     answers the greeting with `HRPC CODE` in that minute is given the key, once (three wrong codes end the minute). A phone
     then needs neither the 64 digits of the key nor the desktop program's copy of it. The key goes over the network that
@@ -292,6 +298,19 @@ a budget of ticks a block; the Pi's budget is four times the pedal's (`audio_tas
 of twelve effects (three reverbs among them, 240 KB) ran with the longest block at 818 microseconds of 2,667. What stays: at
 most four reverbs of the kind that keep a large state (a number of the application's own), and sixteen places.
 
+## Two inputs in one preset
+
+When `HRPI about` includes `splitinput=1`, use `HRPI lines 1` and `HRPI sound input=stereo` to feed the two
+branches of a leading split independently. Left feeds A and right feeds B before crossover and effects. The normal
+split mixer feeds the shared blocks. Without a leading split the inputs are averaged before the chain and the editor
+shows empty targets for the first two branches. The service remembers the input in its settings. The preset stores
+the normal split. Either `input=left` or `input=right` feeds the whole chain from one jack again.
+
+The input hook in `hrpedal.c` depends on the translated application's filter state and stage layout. Check both
+banks after a new translation. From the repository root on Linux, set `PEDAL` to the absolute path of the translated
+application and run `make -C platform/rpi OUT="$PWD/build/pc-split-input" PEDAL="$PEDAL" split-input-check`.
+This runs the audio path on generated signals without opening a sound card.
+
 ## Two lines
 
 The service runs one pedal, or two: a guitar and a microphone, say, each with a chain, presets, flash and console of its own.
@@ -301,9 +320,31 @@ pointer). Line 1 takes the input that the settings name, line 2 the other. Their
 line 1's left side goes to the left output and line 2's to the right (`HRPI lines 2 out=split`). Line 2's console is on
 the two ports behind line 1's (5157, and 5158 for a web view): the finder answers once for each line, and the same key lets
 an editor in. Its flash is a file beside line 1's (`flash-2.bin`). Line 2's pedal starts the first time it is asked for and
-stays in memory when the service goes back to one line. MIDI that comes in goes to both pedals, whose own MIDI settings
-(their channels) say what each does with it; what both send goes out. The editor's Raspberry Pi settings have **Lines**,
-**Outputs** and **Edit line 2** (the same Pi on the other port, with the key the editor has).
+stays in memory when the service goes back to one line. MIDI goes to each active instrument on its configured channel.
+
+With `setup=1` in `HRPI about`, read `HRPI setup` to learn what actually plays. The console count in `HRPI lines`
+can stay at two while one instrument is silent. This preserves independent editing sessions. Use the following
+settings instead of closing a console to disable an input.
+
+- `HRPI setup guitar`, `voice` or `both` selects instruments. `HRPI setup shared` selects the stereo input on one rig.
+- `HRPI setup out=split` sends guitar to L and voice to R. `HRPI setup out=mix` sums stereo outputs.
+- `HRPI level L DB MUTE` sets line 1 or 2 to an integer trim from −30 through 0 dB and a mute flag of 0 or 1.
+  The service ramps gain over one block and persists the setting independently of presets.
+
+With `actions=1`, the commands in [hr_actions.h](tools/hr_actions.h) read and write links in either direction.
+The source is a slot and optional scene. Simple guitar-to-voice recalls retain the legacy format. Other rules
+use `action1` records in the settings file. A link can change up to eight controls after a sound and optional
+scene recall. The editor marks unsaved edits with `HRPI protect`. Choose `HRPI keep` or `HRPI clear` for temporary
+changes before saving. Changing a view in Windows has no effect on service activation.
+
+Target inspection understands saved preset formats 5–7. Block addresses include position and effect type.
+Recheck rules after changing slot contents or rearranging the chain. For very long chains the editor can target
+only the prefix of the block list that fits in the service reply. MIDI changes are detected by polling the current
+selection, so repeating the same MIDI program or scene without a state change does not retrigger a link.
+
+Run `make -C platform/rpi OUT="$PWD/build/pc-split-input" PEDAL="$PEDAL" instruments-check actions-check`
+with a native Linux build without ALSA for generated audio and loopback tests. See the [editor guide](../../docs/guide/raspberry-pi.md)
+for the controls and saving behavior.
 
 Checked: on a PC, pedal 0's output was the same to the bit with and without a pedal 1 beside it that played another chain
 on another tone and was given console lines between the blocks. On the Raspberry Pi 4, with the outputs silent: two lines,

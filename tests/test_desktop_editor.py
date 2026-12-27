@@ -106,8 +106,8 @@ def test_the_pi_is_reached_only_when_it_was_named_and_only_by_this_process():
     assert MAIN.index('if (!chosen) return new Response("", { status: 404 });') < MAIN.index('if (what === "service")')
     assert 'if (!pi.asks(said.line)) return json(' in service and 'await pi.ask(chosen.place, chosen.key, said.line)' in service
     asks = link[link.index('const ASKS'):link.index('const asks')]
-    assert '/^HRPI sound(?: input=(?:left|right))?$/' in asks and not any(word in asks for word in ('mute', 'on|off', 'card=', 'cards'))
-    assert page.count('"HRPI sound ') == 1 and '"HRPI sound input=" + b.dataset.hrpiinput' in page
+    assert '/^HRPI sound(?: input=(?:left|right|stereo))?$/' in asks and not any(word in asks for word in ('mute', 'on|off', 'card=', 'cards'))
+    assert page.count('"HRPI sound ') == 1 and '"HRPI sound input=" + side' in page
     assert 'hrpisound' not in page and 'hrPiCard' not in page and 'HRPI cards' not in page
     # one line asked for by line 2's editor: the editor goes to line 1 first, since the Pi closes line 2's console with the line
     lines = page[page.index('for (const b of section.querySelectorAll("[data-hrpilines]")) b.onclick'):page.index('for (const b of section.querySelectorAll("[data-hrpiout]")) b.onclick')]
@@ -287,9 +287,13 @@ def test_icons():
     assert desktop.icon_pictures() == pictures, 'the same every time'
 
 
-def test_text_for_the_person():
-    text = desktop.README.format(version='0.2.0-dev.1')
-    assert 'TANK-MINI' in text and 'TANK MINI' not in text and 'nothing over the network' in text and 'not signed' in text
+@pytest.mark.parametrize('pedal, pi', [(False, False), (True, False), (False, True), (True, True)])
+def test_text_for_the_person(pedal, pi):
+    text = desktop.readme('0.2.0-dev.1', pedal, pi)
+    assert 'TANK-MINI' in text and 'Raspberry Pi' in text and 'not signed' in text
+    assert 'HRPI?' in text and 'UDP port 5155' in text and 'unencrypted' in text and 'nothing over the network' not in text
+    assert ('Install HyperRig on a Raspberry Pi' in text) == pi
+    assert ('Pedal > Install, update or restore' in text) == pedal
     assert '{' not in text and text.isascii()
 
 

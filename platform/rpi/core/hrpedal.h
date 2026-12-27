@@ -90,6 +90,11 @@ int hr_pedal_switch_on(const char *image);
 
 /* One block: 128 samples in (whole numbers of 24 bits), 128 out for each of the two outputs. */
 void hr_pedal_block(const int32_t *in, int32_t *left, int32_t *right);
+/* At the head of a line, a pair of physical inputs feeds branches A and B of a leading split. Without a leading split
+ * the two inputs meet before the first block. A null second input is the ordinary mono path. Returns zero only
+ * when both jacks should also be passed to the next copy because this one contains no blocks. */
+int hr_pedal_input_block(const int32_t *in, const int32_t *second, int32_t *left, int32_t *right);
+int hr_pedal_has_split_input(void);
 
 int hr_pedal_type(const char *name);                    /* the application's number of an effect of its list, or -1 */
 const char *hr_pedal_name(unsigned index);              /* the names of the list, 0 behind the last */

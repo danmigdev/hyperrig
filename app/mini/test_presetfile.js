@@ -121,6 +121,8 @@ assert.deepStrictEqual(needs(only(preset([], { amp: { present: false, capture: {
   // HyperRig's own settings: the low-pass off or one of its steps, a preset at the press yes or no
   assert.deepStrictEqual([0, 3000, 12000, 2500, 12500, 3250, "6000", -3000].map(v => lines(settingsOf({ low_pass_hz: v }))), [["HRSET lpf=0"], ["HRSET lpf=3000"], ["HRSET lpf=12000"], [], [], [], [], []]);
   assert.deepStrictEqual([true, false, 1, "true", null].map(v => lines(settingsOf({ presets_on_press: v }))), [["HRSET press=1"], ["HRSET press=0"], [], [], []]);
+  assert.deepStrictEqual([-30, 0, 12, -31, 13, 1.5, "6", null].map(v => lines(settingsOf({ input_trim_db: v }))),
+    [["HRSET trim=-30"], ["HRSET trim=0"], ["HRSET trim=12"], [], [], [], [], []]);
   assert.ok(sent.every(x => /^[A-Z]+ [ -~]+$/.test(x) && x.length < 80));
 }
 

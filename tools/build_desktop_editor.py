@@ -1,4 +1,4 @@
-"""Build the desktop program of HyperRig for the TANK-MINI, editor and installer, for Windows. No device is opened.
+"""Build the HyperRig Windows editor for TANK-MINI and Raspberry Pi. No device is opened.
 
 The program is Electron, pinned by the checksum of its official release, with app/desktop and the files of an editor bundle
 (tools/build_mini_dev_editor.py). Every file of the bundle is listed by SHA-256 in the program's manifest and checked again
@@ -11,7 +11,7 @@ HyperRig's loader as the stock firmware is given it. The firmware must be the on
 
 Usage, from the repository root:
     python -B tools/build_desktop_editor.py --bundle build/hyperrig-mini-product-editor-NN --output build/hyperrig-desktop-NN [--zip]
-        [--firmware build/product-NN --loader build/mini-stage-NN] [--patchstorage-platform NUMBER]
+        [--firmware build/product-NN --loader build/mini-stage-NN] [--rpi build/hyperrig-rpi.tar.gz] [--patchstorage-platform NUMBER]
     python -B tools/build_desktop_editor.py --check build/hyperrig-desktop-NN
 The release of Electron is read from build/electron-cache; its address is in ELECTRON below.
 """
@@ -320,7 +320,7 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
     files[inside + 'manifest.json'] = editor.encoded(manifest)
     files[inside + 'package.json'] = editor.encoded({'name': 'hyperrig', 'productName': 'HyperRig', 'version': version, 'main': 'main.js', 'private': True,
                                                      'description': 'HyperRig'})
-    files['README.txt'] = (README_INSTALLER if firmware else README).format(version=product['version']).replace('\n', '\r\n').encode('utf-8')
+    files['README.txt'] = readme(product['version'], bool(firmware), bool(rpi)).replace('\n', '\r\n').encode('utf-8')
     if installer_preview:
         files['README.txt'] = (f"HyperRig installer preview {version}\r\nPedal firmware {manifest['firmware']}\r\n"
                                f"Loader {manifest['firmware_carried']['loader']}\r\n\r\n").encode() + files['README.txt']
@@ -346,51 +346,48 @@ def build(bundle, output, platform='win32-x64', make_zip=False, key=None, firmwa
     return check(output)
 
 
-README = '''HyperRig {version} - editor for the M-VAVE TANK-MINI
+def readme(version, pedal_installer, pi_installer):
+    """Include installation steps only for the packages this build carries."""
+    text = f'''HyperRig {version} for M-VAVE TANK-MINI and Raspberry Pi
 
-Start HyperRig.exe. Connect the pedal with a USB cable: the editor finds it by itself.
-The pedal must run HyperRig {version}; with another HyperRig the editor only reads.
+Extract the whole folder and start HyperRig.exe. The program is not signed, so Windows
+may ask before it starts. Use the matching HyperRig build on your device for editing.
 
-It is not signed: Windows may ask before it starts the first time.
-It sends nothing over the network, unless you press Browse TONE3000 or Browse
-Patchstorage: then it talks to that service and to nobody else. What it writes down about a session stays in
-%APPDATA%\\HyperRig\\logs on this computer.
-
-To remove it, delete this folder and %APPDATA%\\HyperRig.
-
-The folder presets has HyperRig's presets to start with, Clean, Crunch and Lead, and its own cab
-IR: Try from files... in the editor plays them.
-
-Questions and problems: https://github.com/danmigdev/hyperrig/issues
-Not affiliated with M-VAVE. Licences are in the folder licenses.
+TANK-MINI
+Connect the pedal directly to the computer by USB. The editor finds it automatically.
 '''
+    if pedal_installer:
+        text += '''For a pedal with M-VAVE firmware 011, choose Pedal > Install, update or restore.
+The installer backs up the pedal first. Keep power and USB connected throughout.
+Keep the backups in %APPDATA%\\HyperRig\\pedals to restore the original firmware.
+'''
+    text += '''
+Raspberry Pi
+Connect the Pi and this computer to the same trusted network. The editor normally
+prefers a USB pedal. Use the device menu to switch between available devices.
+'''
+    if pi_installer:
+        text += '''For a Raspberry Pi 4 with Blokas Pisound and 64-bit Raspberry Pi OS Lite, enable SSH
+and choose Install HyperRig on a Raspberry Pi in the connection dialog. Installation
+uses SCP and SSH, needs sudo access and changes audio and system settings on the Pi.
+Turn down your amplifier or headphones first. Audio starts with the service.
+'''
+    return text + '''
+Network and local files
+The editor can broadcast HRPI? on local networks (UDP port 5155) and automatically
+connect to a Pi. The default Pi service accepts editors without a key. Editing traffic
+is unencrypted. Browse TONE3000 and Browse Patchstorage contact those services.
+There is no telemetry. Session logs stay in %APPDATA%\\HyperRig\\logs on this computer.
 
+The presets folder contains Clean, Crunch, Lead and a cab IR. Use Try from files...
+in the editor to hear them.
 
-README_INSTALLER = '''HyperRig {version} for the M-VAVE TANK-MINI
+To remove the Windows program, delete this folder. Keep %APPDATA%\\HyperRig while
+you still need its settings or pedal backups.
 
-Start HyperRig.exe and connect the pedal with a USB cable, straight to the computer.
-
- - A pedal with M-VAVE's firmware 011: Pedal > Install, update or restore. The pedal
-   is saved on this computer first, whole, and can be put back as it was at any time.
- - A pedal with HyperRig {version}: the editor finds it by itself.
-
-No administrator rights, no download mode, no switch to hold. Leave the cable and the power
-alone while the pedal is written: it takes about a minute.
-
-It is not signed: Windows may ask before it starts the first time.
-It sends nothing over the network, unless you press Browse TONE3000 or Browse
-Patchstorage: then it talks to that service and to nobody else. What it writes down about a session stays in
-%APPDATA%\\HyperRig\\logs on this computer, and the copies of your pedal in
-%APPDATA%\\HyperRig\\pedals: keep them, they are the way back to the original firmware.
-
-To remove it, delete this folder; delete %APPDATA%\\HyperRig only when you do not need those
-copies any more.
-
-The folder presets has HyperRig's presets to start with, Clean, Crunch and Lead, and its own cab
-IR: Try from files... in the editor plays them.
-
-Questions and problems: https://github.com/danmigdev/hyperrig/issues
-Not affiliated with M-VAVE. Licences are in the folder licenses.
+Guide and setup instructions at https://danmigdev.github.io/hyperrig/
+Questions and problems at https://github.com/danmigdev/hyperrig/issues
+HyperRig is independent of M-VAVE. Licences are in the licenses folder.
 '''
 
 

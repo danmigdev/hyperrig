@@ -1,8 +1,25 @@
 # Changes
 
-What is new in each release of HyperRig for the TANK-MINI. To update a pedal that has an older
+What is new in each release of HyperRig. To update a pedal that has an older
 HyperRig, start the new program and connect the pedal: it offers **Update now**, and the presets
 stay ([installation guide](../INSTALLATION.md#update)).
+
+## 1.5.0
+
+- **One editor for TANK-MINI and Raspberry Pi.** The same release supplies the pedal firmware
+  and a service for a [Raspberry Pi 4 with Pisound](guide/raspberry-pi.md). Both use the same
+  audio application. The Windows program includes both installers. The editor connects to the
+  Pi over the local network.
+- **Input controls.** Both devices offer pre-filter input trim, peak meters, high-pass
+  and low-pass filters, guitar profiles and a profile gate. Calibrate measures five seconds
+  and waits for you to apply the suggestion. Use Save global settings on TANK-MINI.
+  The Pi saves trim automatically for each instrument.
+- **Editor toolbar.** Tuner, Guitar, Footswitches and Stage sit above the presets.
+  Serial connections stay straight when stereo processing pauses.
+- **Capture calibration.** Expand Calibration in the amp block to adjust the level reaching
+  a specific capture. Gain, tone and volume remain visible. Stored capture trims are preserved.
+- **Pi routing.** Use one stereo rig or separate Guitar and Voice chains. The Windows editor
+  can display both chains together. Save live preset changes before updating the service.
 
 ## 1.4.0
 

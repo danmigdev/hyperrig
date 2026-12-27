@@ -4,6 +4,18 @@ A preset is a chain of blocks from the input to the output: effects, the amp, a 
 
 ![A chain of seven blocks: noise gate, compressor, the amp, a cab IR, chorus, delay and plate reverb](images/chain.png "A chain, with the preset's name, its scenes and the line of the saving above it. Simulated pedal.")
 
+## Set the input level
+
+Select **Input** at the start of the chain on TANK-MINI or Raspberry Pi. **Input trim** adjusts the signal before the filters and effects, even with no amp loaded. Start at 0 dB. The **Raw** and **Trimmed** meters show the level on either side of the control.
+
+Press **Calibrate** and play your loudest notes for five seconds. Press **Apply** to accept the suggestion for a peak near −12 dBFS. If **Raw** clips, lower the signal entering the device and measure again. Digital trim cannot repair clipping at the converter.
+
+On TANK-MINI, choose **Save global settings** to keep the trim across restarts. The pedal has one mono input. On the [Raspberry Pi](raspberry-pi.md), each instrument's trim saves automatically. Both devices keep the setting across preset changes. Use [guitar profiles](guitar-profiles.md) to compensate for differences between guitars.
+
+## Editor controls
+
+The desktop toolbar above the presets contains **Tuner**, **Guitar**, **Footswitches** and **Stage**. **Mono/Stereo**, **Tempo** and **Tap** stay with the preset. On the pedal, stereo changes the output routing. Both paths of a split still receive the same mono input.
+
 ## Add a block
 
 Press **+** in the chain. The list is in groups: Dynamics, Drive, Distortion / Fuzz, Amp, Acoustic, Cab / IR, EQ, Modulation, Pitch, Delay and Reverb. Its head says how much of the pedal's time is free now.
@@ -42,7 +54,9 @@ A **Cab IR** block plays an impulse response from the pedal's library. **Low cut
 
 ## Mono and stereo
 
-**Mono** and **Stereo** are under the chain, beside the headphones symbol. Of a chain of more than 10 blocks without the amp, the last ten are in stereo in the headphones; the first ones are mono. The editor says when a block becomes mono.
+On the Raspberry Pi, **Active inputs** lets you use [separate guitar and voice presets](raspberry-pi.md#two-instruments-with-separate-presets) or [edit left and right in one preset](raspberry-pi.md#two-inputs-in-one-preset).
+
+Choose **Mono** or **Stereo** under the chain. For chains longer than ten blocks without an amp, only the last ten blocks can run in stereo. The editor indicates when a block becomes mono.
 
 Some blocks are one sound in stereo: the acoustic block, the harmonizer, Octaver, Swell, Reverse Delay, Vintage Delay, Ensemble, Pitch Glide, Ambience and Dual Delay. The global EQ has one channel: in stereo it makes the sound mono.
 

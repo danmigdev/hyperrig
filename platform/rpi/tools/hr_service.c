@@ -2,7 +2,7 @@
  * an editor (core/hrpedal.c, core/hrkey.c).
  *
  *     hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE]
- *                [--settings FILE] [--card DEVICE] [--input left|right] [--mute] [--midi DEVICE]
+ *                [--settings FILE] [--card DEVICE] [--input left|right|stereo] [--mute] [--midi DEVICE]
  *
  * IMAGE is base-image.bin of the folder that tools/lift_base_pedal.py wrote.
  *
@@ -16,19 +16,24 @@
  * datagram "HRPI?" to the same port (UDP) is answered with "HRPI! KEYED PORT VERSION NAME".
  *
  * The service's own lines. A line that begins with "HRPI " is not the pedal's: the service answers it, with one line.
- *     HRPI sound [card=DEVICE] [input=left|right]
- *                      the sound card, and which of its two inputs is the instrument (line 1's); said without a word it only
+ *     HRPI sound [card=DEVICE] [input=left|right|stereo]
+ *                      one input, or both into a single chain's first split (left to A, right to B). With no options it only
  *                      answers. "HRPI sound on card=DEVICE input=SIDE playing=0|1 [why=TEXT]" ("mute" for "on" in a run with
  *                      --mute). The sound is never turned off: "on", "off" and "mute" are refused.
  *     HRPI cards       the sound cards with an input and an output: "HRPI cards DEVICE|NAME;DEVICE|NAME"
+ *     HRPI setup [guitar|voice|both|shared|out=mix|out=split]   active instruments, independent of editor focus
+ *     HRPI inputtrim [DB]   this line's input gain (-30..12 dB), before any filters or blocks: "HRPI inputtrim DB"
+ *     HRPI inputpeak        "HRPI inputpeak RAW TRIMMED", the two peak magnitudes (0..8388608) since the previous read
+ *     HRPI level LINE DB MUTE     a line's output trim (-30..0 dB) and mute (0 or 1), after the chain
  *     HRPI midi [DEVICE|off]   the MIDI device that the pedal hears, and sends its own MIDI to when the device has an output:
  *                      "HRPI midi DEVICE|off open=0|1 bytes=N out=0|1 sent=N [why=TEXT]", bytes that came in and went out
  *     HRPI midis       the devices with a MIDI input, as the cards are listed
- *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N"
+ *     HRPI about       "HRPI about version=V blocks=N late=N again=N longest=MICROSECONDS lines=N [splitinput=1] setup=1 actions=1 inputtrim=1"
  *     HRPI lines [1|2] [out=mix|split]   one line or two, and how two come out: "HRPI lines N out=mix|split line=K [why=TEXT]",
  *                      K the line whose console asks (1 or 2)
  *     HRPI links, HRPI link PRESET SCENE|-1 VOICE|-1, HRPI voices   the preset of line 2 that a preset or scene of line 1 calls
- *                      up, and line 2's presets (below, "line 2's preset that a preset or a scene of line 1 calls up")
+ *                      up, and line 2's presets (the original editor's commands)
+ *     HRPI slots, target, actions, action, recent, keep, clear, protect    links in either direction (hr_actions.h)
  *     HRPI copies [N]  the copies of the pedal's application that are the line's chain, one behind the other, 1 to "most" (below,
  *                      "the copies of a line"): "HRPI copies N most=M ticks=T amp=A [why=TEXT]", T the time the copies share for
  *                      their effects in the application's ticks, A what an AMP that plays takes of it
@@ -86,6 +91,7 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <math.h>
 #include <net/if.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -111,8 +117,10 @@
 #include "hrnam.h"
 #include "hrpedal.h"
 #include "hrws.h"
+#include "../../../firmware/ultrarig/mini/product/input.h"
 
 enum { LINE = 1024, BLOCK_NS = 2666667, FAR_BEHIND = 64, RATE = 48000, FRAMES = HR_PEDAL_FRAMES, NAME = 48, TURN_NS = 10000000 };
+_Static_assert((int)FRAMES == (int)HR_INPUT_FRAMES, "Input ramp must span one audio block");
 
 /* The lines. Lane k is line k + 1. A line's chain is one or more copies of the pedal's application one behind the other (core/
  * hrpedal.h, copies in series): copy 0 is the line's own pedal (k), the others are pedals of their own, made when they are
@@ -156,6 +164,28 @@ static int hex_bytes(const char *text, uint8_t *to, size_t count);
 static unsigned midi_kept(const uint8_t *bytes, unsigned count, uint8_t *out);
 #endif
 static int lanes_on = 1, split;                         /* the lanes that run; their outputs added (0), or one to each side (1) */
+/* Keep each instrument on its own pedal and flash. The two editor connections can stay open when just one
+ * instrument plays. The editor's visible row is deliberately not a setting of the service. */
+static int solo;                                        /* 0 = all available, 1 = guitar, 2 = voice */
+static int active(int k) { return k < lanes_on && (!solo || solo == k + 1); }
+static int both_active(void) { return active(0) && active(1); }
+/* The input follows the instrument when the jacks are swapped. It is independent of every preset and capture. */
+static struct input_stage {
+    int db, gain, previous;                             /* Q16 gains, zero previous only at startup */
+    int raw_peak, trimmed_peak;
+} inputs[LANES] = { { .gain = 65536 }, { .gain = 65536 } };
+static void set_input_trim(int k, int db)
+{
+    inputs[k].db = db;
+    inputs[k].gain = hr_input_gain(db);
+}
+static int trim_db[LANES], muted[LANES], level[LANES] = { 65536, 65536 };
+static void set_level(int k, int db, int mute)
+{
+    trim_db[k] = db;
+    muted[k] = mute;
+    level[k] = mute ? 0 : (int)lround(65536.0 * pow(10.0, db / 20.0));
+}
 static char lanes_says[200];                            /* why line 2 is not there when it was asked for */
 enum { LINE_NAME = 17 };
 static char line_names[LANES][LINE_NAME];               /* the names the lines were given ("HRPI name"; name1=, name2=), "" none */
@@ -204,7 +234,17 @@ static int device_named(const char *text)
 /* --- the sound --- */
 enum { SOUND_ON, SOUND_MUTE };                         /* the sound is always on; muted only in a run started with --mute */
 static const char *const SOUND_WORD[] = { "on", "mute" };
-static int sound = SOUND_ON, input_channel;
+enum { INPUT_LEFT, INPUT_RIGHT, INPUT_STEREO };
+static const char *const INPUT_WORD[] = { "left", "right", "stereo" };
+static int sound = SOUND_ON, input_mode = INPUT_LEFT;
+
+static int input_of(const char *text)
+{
+    for (int i = INPUT_LEFT; i <= INPUT_STEREO; ++i)
+        if (!strcmp(text, INPUT_WORD[i]) && (i != INPUT_STEREO || hr_pedal_has_split_input()))
+            return i;
+    return -1;
+}
 static char card_name[NAME] = "hw:pisound";
 static char sound_says[200];                            /* why the card that is asked for is not in use */
 static const long long CARD_AGAIN_NS = 2000000000LL;     /* while no card plays, it is tried again this often */
@@ -212,47 +252,97 @@ static unsigned long blocks, late, again;               /* blocks made; blocks t
 static unsigned long again_at[8];                       /* after how many blocks the card began again, the first eight times */
 static double longest_us;
 
-/* A block of a line: its copies one behind the other, each fed by the one before it inside (what it held behind its second
- * bank, or its output where it did not get there), the last one's output the line's. */
+/* Keep the converter's signed 24-bit range at the pedal's input. Meter both sides before any stereo summing. */
+static int32_t input_sample(struct input_stage *s, int32_t raw, int gain)
+{
+    int32_t sample = gain == HR_INPUT_UNITY ? raw : hr_input_sample(raw, gain);
+    if (abs(raw) > s->raw_peak)
+        s->raw_peak = abs(raw);
+    if (abs(sample) > s->trimmed_peak)
+        s->trimmed_peak = abs(sample);
+    return sample;
+}
+
+/* Apply the saved gain from the first frame, then ramp changes over a block, once for the whole line. */
+static void input_block(int k, const int32_t *first, const int32_t *second, int32_t *a, int32_t *b)
+{
+    struct input_stage *s = &inputs[k];
+    const int from = s->previous ? s->previous : s->gain;
+    for (int i = 0; i < FRAMES; ++i) {
+        const int gain = hr_input_ramp(from, s->gain, i);
+        a[i] = input_sample(s, first[i], gain);
+        if (second)
+            b[i] = input_sample(s, second[i], gain);
+    }
+    s->previous = s->gain;
+}
+
 /* A line's block: its copies in series, each fed by the one before; a copy that plays nested (a branch of a split in another
  * copy, core/hrpedal.c) is left out. The global EQ is the last copy's of the series, which a preset can change. */
-static void lane_block(int k, const int32_t *in, int32_t *left, int32_t *right)
+static void lane_block(int k, const int32_t *in, const int32_t *second, int32_t *left, int32_t *right)
 {
     const struct lane *l = &lanes[k];
+    int32_t a[FRAMES], b[FRAMES];
     int32_t held_left[FRAMES], held_right[FRAMES], card[FRAMES];
-    int c, i, held, last = l->copies - 1;
+    int c, i, held = -1, last = l->copies - 1;
+    input_block(k, in, second, a, b);
     while (last > 0 && hr_pedal_nested(l->pedal[last]))
         --last;
-    hr_pedal_use(l->pedal[0]);
-    hr_pedal_inner(last != 0);
-    hr_pedal_block(in, left, right);
-    held = hr_pedal_held(held_left, held_right);
-    for (c = 1; c < l->copies; ++c) {
-        if (hr_pedal_nested(l->pedal[c]))
+    for (c = 0; c < l->copies; ++c) {
+        if (c && hr_pedal_nested(l->pedal[c]))
             continue;
-        if (held)
-            for (i = 0; i < FRAMES; ++i) {
-                held_left[i] = left[i] * 8;             /* 24 bits up to the application's scale */
-                held_right[i] = right[i] * 8;
-            }
-        memcpy(card, left, sizeof card);               /* what its own input sees (its meters): the copy before's output */
         hr_pedal_use(l->pedal[c]);
         hr_pedal_inner(c != last);
-        hr_pedal_feed(HR_PEDAL_FED_LINE, held_left, held_right);
-        hr_pedal_block(card, left, right);
+        if (!c || second) {                            /* deleting blocks can leave empty copies in front of the split */
+            if (hr_pedal_input_block(a, second ? b : NULL, left, right))
+                second = NULL;
+        } else {
+            if (held)
+                for (i = 0; i < FRAMES; ++i) {
+                    held_left[i] = left[i] * 8;         /* 24 bits up to the application's scale */
+                    held_right[i] = right[i] * 8;
+                }
+            memcpy(card, left, sizeof card);           /* what its own input sees (its meters): the copy before's output */
+            hr_pedal_feed(HR_PEDAL_FED_LINE, held_left, held_right);
+            hr_pedal_block(card, left, right);
+        }
         held = hr_pedal_held(held_left, held_right);
     }
 }
 
-static void one_block(const int32_t *first, const int32_t *second, int32_t *left, int32_t *right)
+/* Ramp the trim over one audio block. Keep unity samples bit-for-bit unchanged. */
+static void output_level(int k, int32_t *left, int32_t *right)
 {
+    static int gain[LANES] = { -1, -1 };
+    /* Honour a saved mute even on the first frame after boot. */
+    const int to = level[k], from = gain[k] < 0 ? to : gain[k];
+    if (from != 65536 || to != 65536)
+        for (int i = 0; i < FRAMES; ++i) {
+            const int g = from + (to - from) * (i + 1) / FRAMES;
+            left[i] = (int32_t)(((int64_t)left[i] * g) >> 16);
+            right[i] = (int32_t)(((int64_t)right[i] * g) >> 16);
+        }
+    gain[k] = to;
+}
+
+static void one_block(const int32_t *in_left, const int32_t *in_right, int32_t *left, int32_t *right)
+{
+    const int32_t *first = input_mode == INPUT_RIGHT ? in_right : in_left;
+    const int32_t *second = input_mode == INPUT_RIGHT ? in_left : in_right;
     long long from = now_ns();
     double took;
     int was = hr_pedal_use(0), i;
-    lane_block(0, first, left, right);
-    if (lanes_on > 1) {
+    if (active(0)) {
+        lane_block(0, first, input_mode == INPUT_STEREO ? second : NULL, left, right);
+        output_level(0, left, right);
+    } else {
+        memset(left, 0, FRAMES * sizeof *left);
+        memset(right, 0, FRAMES * sizeof *right);
+    }
+    if (active(1)) {
         int32_t left2[FRAMES], right2[FRAMES];
-        lane_block(1, second, left2, right2);
+        lane_block(1, second, NULL, left2, right2);
+        output_level(1, left2, right2);
         for (i = 0; i < FRAMES; ++i)
             if (split)
                 right[i] = left2[i];
@@ -260,7 +350,8 @@ static void one_block(const int32_t *first, const int32_t *second, int32_t *left
                 left[i] = added(left[i], left2[i]);
                 right[i] = added(right[i], right2[i]);
             }
-    }
+    } else if (split && input_mode != INPUT_STEREO)
+        memset(right, 0, FRAMES * sizeof *right);
     hr_pedal_use(was);
     took = (double)(now_ns() - from) / 1e3;
     if (took > longest_us)
@@ -360,8 +451,8 @@ static void card_block(void)
         return;
     }
     for (i = 0; i < FRAMES; ++i) {
-        in[i] = frames[2 * i + input_channel] >> 8;
-        other[i] = frames[2 * i + !input_channel] >> 8;   /* line 2's */
+        in[i] = frames[2 * i] >> 8;
+        other[i] = frames[2 * i + 1] >> 8;
     }
     one_block(in, other, left, right);
     for (i = 0; i < FRAMES; ++i) {
@@ -634,6 +725,8 @@ static void midi_turn(void)
     doing = text;
     for (i = 0; i < lanes_on; ++i) {                    /* each line's copies: its own MIDI channel says what it does with it */
         int c;
+        if (!active(i))
+            continue;
         for (c = 0; c < lanes[i].copies; ++c) {
             int was = hr_pedal_use(lanes[i].pedal[c]);
             hr_pedal_line(text, 0, 0);
@@ -650,23 +743,17 @@ static void midi_answer(char *to, size_t room)
              midi_says[0] ? " why=" : "", midi_says);
 }
 
-/* --- line 2's preset that a preset or a scene of line 1 calls up ---
- *
- * With two lines (a guitar on line 1, a voice on line 2, say) each has its own presets, and one preset of line 2 can serve many of
- * line 1. A preset of line 1, or one of its scenes, can name a preset of line 2: when that preset or scene is engaged on line 1,
- * by an editor, a switch or MIDI, line 2 loads the one it names (unless it is playing it already). The service looks at line 1
- * every VOICE_NS between two lines: its LVL says the preset (p=) and the scene (s=, -1 for none). When the preset changes, its own
- * link is followed (a preset that is loaded keeps the scene number of the one before, so that number says nothing then); when
- * the scene changes within a preset, that scene's. Kept in the settings (links=PRESET.SCENE>PRESET,...; SCENE -1 for the preset
- * itself).
+/* --- links between presets and scenes (hr_actions.h) ---
+ * The first editor's guitar-to-voice links are kept in the original settings format, links=PRESET.SCENE>PRESET,...
  *     HRPI links                          "HRPI links P.S>V,..." or "HRPI links -"
  *     HRPI link PRESET SCENE|-1 VOICE|-1  sets one (VOICE -1 takes it away), and answers as "HRPI links"
  *     HRPI voices                         line 2's presets: "HRPI voices N:NAME;..." or "HRPI voices -" */
-enum { PRESETS = 30, SCENES = 4, LINKS_MOST = 64 };
-static const long long VOICE_NS = 100000000;
+enum { PRESETS = 30, SCENES = 8, LINKS_MOST = 64, ACTION_ROOM = 400 };
 static signed char links[PRESETS][SCENES + 1];         /* [preset][scene + 1]: line 2's preset, or -1 */
-static int seen_preset = -2, seen_scene = -2;
-static long long voice_due;
+static int protected_edits[LANES];
+static void action_read(char *value);
+static void action_settings(char *to, size_t room);
+static void action_forget(int k, int preset, int scene);
 
 struct heard {
     char text[16384];
@@ -758,50 +845,13 @@ static int number_of(const char *text, long low, long high, int *out)
     return 0;
 }
 
-/* Between two lines: line 1's preset and scene, and line 2's preset when a link calls for another. */
-static void voice_turn(void)
-{
-    struct heard h;
-    const char *p, *s;
-    int preset, scene, want = -1;
-    if (lanes_on < 2 || now_ns() < voice_due || !links_count())
-        return;
-    voice_due = now_ns() + VOICE_NS;
-    doing = "the link of line 2's presets";
-    lane_ask(0, "LVL", &h);
-    p = strstr(h.text, " p=");
-    s = strstr(h.text, " s=");
-    if (p && s) {
-        preset = atoi(p + 3);
-        scene = atoi(s + 3);
-        if (preset >= 0 && preset < PRESETS) {
-            if (preset != seen_preset)                  /* a preset that comes keeps the scene number of before: its own link */
-                want = links[preset][0];
-            else if (scene != seen_scene && scene >= 0 && scene < SCENES)
-                want = links[preset][scene + 1];
-        }
-        seen_preset = preset;
-        seen_scene = scene;
-        if (want >= 0) {
-            lane_ask(1, "LVL", &h);
-            p = strstr(h.text, " p=");
-            if (!p || atoi(p + 3) != want) {
-                char line[16];
-                snprintf(line, sizeof line, "PLOAD %d", want);
-                lane_ask(1, line, &h);
-            }
-        }
-    }
-    doing = "";
-}
-
-/* Line 2's presets, from its PLIST: "N:NAME;..." (a ';' of a name is said as ','), or "-". */
-static void voices_text(char *to, size_t room)
+/* A line's presets, from its PLIST: "N:NAME;..." (a ';' of a name is said as ','), or "-". */
+static void slots_text(int k, char *to, size_t room)
 {
     struct heard h;
     char *line, *rest;
     size_t at = 0;
-    lane_ask(1, "PLIST", &h);
+    lane_ask(k, "PLIST", &h);
     to[0] = 0;
     for (line = strtok_r(h.text, "\r\n", &rest); line; line = strtok_r(0, "\r\n", &rest)) {
         int slot;
@@ -810,8 +860,8 @@ static void voices_text(char *to, size_t room)
             continue;
         *last = 0;
         for (c = first + 1; *c; ++c)
-            if (*c == ';')
-                *c = ',';
+            if (*c == ';' || *c < ' ' || *c > '~')
+                *c = *c == ';' ? ',' : '?';
         if (at + strlen(first + 1) + 8 < room)
             at += (size_t)snprintf(to + at, room - at, "%s%d:%s", at ? ";" : "", slot, first + 1);
     }
@@ -898,12 +948,15 @@ static void upload_line(int lane, const char *word, char *answer, size_t room)
 
 /* --- what is kept of the service's own settings --- */
 static const char *settings_file;
+static int old_settings;
 static int copies_kept[LANES] = { 1, 1 };               /* the copies each line had (copies=, copies2=): made again at the start */
 
 static void settings_read(void)
 {
     char row[2048];
+    int has_setup = 0;
     FILE *f = settings_file ? fopen(settings_file, "r") : 0;
+    old_settings = f != NULL;
     while (f && fgets(row, sizeof row, f)) {
         char *value = strchr(row, '=');
         row[strcspn(row, "\r\n")] = 0;
@@ -912,16 +965,37 @@ static void settings_read(void)
         *value++ = 0;
         if (!strcmp(row, "card") && device_named(value))
             strcpy(card_name, value);
-        else if (!strcmp(row, "input"))
-            input_channel = !strcmp(value, "right");
+        else if (!strcmp(row, "input") && input_of(value) >= 0)
+            input_mode = input_of(value);
         else if (!strcmp(row, "midi") && (device_named(value) || !strcmp(value, "off")))
             strcpy(midi_name, value);
         else if (!strcmp(row, "lines"))
             lanes_on = !strcmp(value, "2") ? 2 : 1;
         else if (!strcmp(row, "out"))
             split = !strcmp(value, "split");
+        else if (!strcmp(row, "solo")) {
+            has_setup = 1;
+            solo = !strcmp(value, "2") ? 2 : !strcmp(value, "1") ? 1 : 0;
+        }
+        else if (!strcmp(row, "inputtrim1") || !strcmp(row, "inputtrim2")) {
+            int db;
+            old_settings = 0;
+            if (!number_of(value, HR_INPUT_MIN, HR_INPUT_MAX, &db))
+                set_input_trim(row[9] - '1', db);
+        }
+        else if (!strcmp(row, "trim1") || !strcmp(row, "trim2")) {
+            int db, mute;
+            char *flag = strchr(value, ',');
+            if (flag) {
+                *flag++ = 0;
+                if (!number_of(value, -30, 0, &db) && !number_of(flag, 0, 1, &mute))
+                    set_level(row[4] - '1', db, mute);
+            }
+        }
         else if (!strcmp(row, "links"))
             links_read(value);
+        else if (!strcmp(row, "action1"))
+            action_read(value);
         else if (!strcmp(row, "copies") || !strcmp(row, "copies2"))
             copies_kept[row[6] == '2'] = atoi(value) >= 1 && atoi(value) <= COPIES_MOST ? atoi(value) : 1;
         else if (!strcmp(row, "cmidi") || !strcmp(row, "cmidi2"))
@@ -931,6 +1005,10 @@ static void settings_read(void)
         else if ((!strcmp(row, "name1") || !strcmp(row, "name2")) && line_name_ok(value))
             strcpy(line_names[row[4] == '2'], value);
     }
+    /* Before instrument selection, out=split only applied while both lines
+     * were running. A saved single line still played through both outputs. */
+    if (!has_setup && lanes_on == 1)
+        split = 0;
     if (f)
         fclose(f);
 }
@@ -943,8 +1021,12 @@ static void settings_text(char *to, size_t room)
     int k;
     size_t at;
     snprintf(to, room, "card=%s\ninput=%s\nmidi=%s\nlines=%d\nout=%s\nlinks=%s\ncopies=%d\ncopies2=%d\n", card_name,
-             input_channel ? "right" : "left", midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
+             INPUT_WORD[input_mode], midi_name, lanes_on, split ? "split" : "mix", kept, lanes[0].copies,
              lanes[1].started ? lanes[1].copies : copies_kept[1]);
+    at = strlen(to);
+    if (at < room)
+        snprintf(to + at, room - at, "solo=%d\ntrim1=%d,%d\ntrim2=%d,%d\ninputtrim1=%d\ninputtrim2=%d\n",
+                 solo, trim_db[0], muted[0], trim_db[1], muted[1], inputs[0].db, inputs[1].db);
     for (k = 0; k < LANES; ++k)                         /* the lines' names */
         if (line_names[k][0] && (at = strlen(to)) + LINE_NAME + 8 < room)
             snprintf(to + at, room - at, "name%d=%s\n", k + 1, line_names[k]);
@@ -957,6 +1039,7 @@ static void settings_text(char *to, size_t room)
             hr_key_hex(&lmidi[k].map[0][0], MAP_ENTRIES * MAP_BYTES, to + strlen(to));
             strcat(to, "\n");
         }
+    action_settings(to, room);
 }
 
 /* Written beside the file and put in its place whole, so that a Pi that loses its power keeps the old or the new. It waits for
@@ -1038,6 +1121,7 @@ static void let_go(struct visitor *v)
     v->framed = 0;
     v->web = 0;
     if (lanes[v->at].editor == v) {
+        protected_edits[v->at] = 0;
         lanes[v->at].editor = 0;
         lanes[v->at].waiting_from = lanes[v->at].waiting_count = 0;
     }
@@ -1091,6 +1175,32 @@ static void lane_close(int k)
     l->listener = l->web_listener = -1;
 }
 
+/* Older voices and copies read their owner's global settings. Preserve that
+ * starting point when their own sector is still erased. Never overwrite a
+ * private setting, or any of the preset, capture or IR slots. */
+static int open_line_flash(const char *file, int owner)
+{
+    enum { GLOBALS = 0xFE000, SIZE = 4096 };
+    const int inherit = old_settings && access(file, F_OK) == 0;
+    if (hr_pedal_flash(file))
+        return -1;
+    if (inherit) {
+        uint8_t sector[SIZE];
+        if (hr_pedal_flash_read(GLOBALS, sector, SIZE))
+            return -1;
+        for (int i = 0; i < SIZE; ++i)
+            if (sector[i] != 0xff)
+                return 0;
+        int was = hr_pedal_use(owner);
+        int result = hr_pedal_flash_read(GLOBALS, sector, SIZE);
+        hr_pedal_use(was);
+        if (result)
+            return -1;
+        return hr_pedal_flash_put(GLOBALS, sector, SIZE);
+    }
+    return 0;
+}
+
 /* One line or two. Line 2's pedal is switched on the first time (the card is started again behind it: it waited), and its
  * console's ports are opened; going back to one, its console is closed and its pedal waits in memory. */
 static void lanes_apply(int wanted)
@@ -1098,7 +1208,7 @@ static void lanes_apply(int wanted)
     lanes_says[0] = 0;
     if (wanted > 1 && !lanes[1].started) {
         int was = hr_pedal_use(1);
-        if (flash_2[0] && hr_pedal_flash(flash_2))
+        if (flash_2[0] && open_line_flash(flash_2, 0))
             snprintf(lanes_says, sizeof lanes_says, "line 2's flash cannot be had: %s", strerror(errno));
         else if (start_mode < 0 ? hr_pedal_switch_on(image) : hr_pedal_start(image, start_mode))
             snprintf(lanes_says, sizeof lanes_says, "line 2 does not start: %s", hr_pedal_fault() ? hr_pedal_fault() : "-");
@@ -1264,7 +1374,7 @@ static int copies_apply(int k, int wanted)
             size_t length = strlen(base), stem = length > 4 && !strcmp(base + length - 4, ".bin") ? length - 4 : length;
             snprintf(file, sizeof file, "%.*s-c%d%s", (int)stem, base, c, base + stem);
             fresh = access(file, F_OK) != 0;
-            if (hr_pedal_flash(file)) {
+            if (open_line_flash(file, l->pedal[0])) {
                 snprintf(copies_says, sizeof copies_says, "copy %d's flash cannot be had: %s", c, strerror(errno));
                 failed = 1;
             }
@@ -1308,6 +1418,8 @@ static int copies_apply(int k, int wanted)
  *     HRPI remap               each copy's share made again: "HRPI remap ok" */
 static const long long MIDI_NS = 200000000;
 static char type_name[TYPES_MOST][24];                  /* the application's numbers of its effects (FXT), for the map's blocks */
+enum { KNOB_ROWS = 7 };                                /* FXS and each effect of a preset store seven 16-bit values */
+static struct range { int valid, low, high; } knob_range[TYPES_MOST][KNOB_ROWS];
 
 static int hex_bytes(const char *text, uint8_t *to, size_t count)
 {
@@ -1324,21 +1436,30 @@ static void copy_ask(int k, int c, const char *line, struct heard *h)
     hr_pedal_use(was);
 }
 
-static int type_number(const char *name, size_t length)
+static void describe_types(void)
 {
-    int t;
     if (!type_name[1][0]) {                             /* asked once: FXT of the first line */
         struct heard h;
         const char *p;
+        int type = 0;
         lane_ask(0, "FXT", &h);
         for (p = h.text; (p = strstr(p, "FXT ")) != 0; p += 4) {     /* "FXT N NAME cost=...": an effect; its rows have a space more */
-            int n;
+            int n, low, high;
             char word[24];
-            if (p[4] != ' ' && sscanf(p + 4, "%d %23s", &n, word) == 2 && n > 0 && n < TYPES_MOST && word[0] >= 'a')
-                strcpy(type_name[n], word);
+            if (p[4] != ' ' && sscanf(p + 4, "%d %23s", &n, word) == 2 && n > 0 && n < TYPES_MOST && word[0] >= 'a') {
+                type = n;
+                strcpy(type_name[type], word);
+            } else if (p[4] == ' ' && type && sscanf(p + 4, "%d %23s %d..%d", &n, word, &low, &high) == 4 &&
+                       n >= 0 && n < KNOB_ROWS && strcmp(word, "ir_slot") && strcmp(word, "nam_slot"))
+                knob_range[type][n] = (struct range){ 1, low, high };
         }
     }
-    for (t = 1; t < TYPES_MOST; ++t)
+}
+
+static int type_number(const char *name, size_t length)
+{
+    describe_types();
+    for (int t = 1; t < TYPES_MOST; ++t)
         if (strlen(type_name[t]) == length && !strncmp(type_name[t], name, length))
             return t;
     return 0;
@@ -1382,6 +1503,7 @@ struct walk {
     char name[COPIES_MOST][CHAIN_MOST][24], bank[COPIES_MOST][CHAIN_MOST];
     int id[COPIES_MOST][CHAIN_MOST], on[COPIES_MOST][CHAIN_MOST], lane[COPIES_MOST][CHAIN_MOST], group[COPIES_MOST][CHAIN_MOST];
     int first_of[COPIES_MOST][CHAIN_MOST], count_of[COPIES_MOST][CHAIN_MOST];
+    int rows[COPIES_MOST][CHAIN_MOST][KNOB_ROWS];
     struct { int c, j; } at[ORDER_MOST];
 };
 
@@ -1393,16 +1515,15 @@ static void walk_put(struct walk *w, int c, int j)
     }
 }
 
+static void walk_order(int k, struct walk *w);
+
 static void chain_walk(int k, struct walk *w)
 {
     struct lane *l = &lanes[k];
     struct heard h;
-    int c, j, x, pass;
-    w->first = -1;
-    w->n = 0;
+    int c, j;
     for (c = 0; c < l->copies; ++c) {                   /* each copy's blocks: their types, banks, and the ones that stand for branches */
         const char *p;
-        w->nested[c] = w->stand_j[c] = -1;
         w->count[c] = 0;
         copy_ask(k, c, "FXS", &h);
         w->amps[c] = strstr(h.text, "FXS amp=1") != 0;
@@ -1410,7 +1531,7 @@ static void chain_walk(int k, struct walk *w)
         for (p = h.text; (p = strstr(p, "FX ")) != 0 && w->count[c] < CHAIN_MOST; p += 3) {
             const char *id = strstr(p, " id="), *name = id ? strchr(id + 4, ' ') : 0, *rows = strstr(p, " p="), *end = strchr(p, '\n'), *at;
             size_t length;
-            int r[4];
+            int *r;
             j = w->count[c];
             if (!name || (p[3] != 'P' && p[3] != 'Q'))
                 continue;
@@ -1426,14 +1547,34 @@ static void chain_walk(int k, struct walk *w)
             w->on[c][j] = !((at = strstr(name, " on=")) && at < end && at[4] == '0');
             w->lane[c][j] = (at = strstr(name, " l=")) && at < end ? atoi(at + 3) : 0;
             w->group[c][j] = (at = strstr(name, " g=")) && at < end ? atoi(at + 3) : -1;
+            r = w->rows[c][j];
+            memset(r, 0, sizeof w->rows[c][j]);
+            if (rows && rows < end)
+                sscanf(rows + 3, "%d,%d,%d,%d,%d,%d,%d", r, r + 1, r + 2, r + 3, r + 4, r + 5, r + 6);
+            w->count[c]++;
+        }
+    }
+    walk_order(k, w);
+}
+
+/* The same ordering for blocks queried live and those read without loading a preset. */
+static void walk_order(int k, struct walk *w)
+{
+    const struct lane *l = &lanes[k];
+    int c, j, x, pass;
+    w->first = -1;
+    w->n = 0;
+    for (c = 0; c < l->copies; ++c) {
+        w->nested[c] = w->stand_j[c] = -1;
+        for (j = 0; j < w->count[c]; ++j) {
+            const int *r = w->rows[c][j];
             w->first_of[c][j] = w->count_of[c][j] = 0;
-            if (rows && rows < end && !strcmp(w->name[c][j], "eq") && sscanf(rows + 3, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4
+            if (!strcmp(w->name[c][j], "eq")
                 && r[0] == STAND_LOW && r[3] == STAND_LOW && r[2] > STAND_HZ && r[2] <= STAND_HZ + STAND_MOST && r[1] + 16 >= 1
                 && c + r[1] + 16 + r[2] - STAND_HZ <= l->copies) {
                 w->first_of[c][j] = c + r[1] + 16;
                 w->count_of[c][j] = r[2] - STAND_HZ;
             }
-            w->count[c]++;
         }
     }
     for (c = 0; c < l->copies; ++c)
@@ -1604,6 +1745,12 @@ static unsigned midi_kept(const uint8_t *bytes, unsigned count, uint8_t *out)
 {
     int pedal = hr_pedal_in_use(), k, c;
     unsigned i = 0, n = 0;
+    if (!both_active())
+        for (k = 0; k < LANES; ++k)
+            if (!active(k))
+                for (c = 0; c < lanes[k].copies; ++c)
+                    if (lanes[k].pedal[c] == pedal)
+                        return 0;
     for (k = 0; k < LANES; ++k)
         for (c = 1; c < lanes[k].copies; ++c)
             if (lanes[k].pedal[c] == pedal) {
@@ -1687,7 +1834,7 @@ static struct {
     int kind;
     struct visitor *who;
     unsigned long visit;
-    char word[NAME], text[4096], answer[900], says[160];
+    char word[NAME], text[4096 + LANES * PRESETS * (SCENES + 1) * ACTION_ROOM], answer[900], says[160];
 #ifdef HR_ALSA
     snd_rawmidi_t *opened, *opened_out;
 #endif
@@ -1900,37 +2047,112 @@ static void look_text(int k, char *to, size_t room)
     snprintf(to, room, "HRPI look %d on=1 p=%d b=%s pn='%s'\n", k + 1, preset, items, name);
 }
 
+/* One input on each of two independent libraries, or both inputs to one rig. Leave an already opened
+ * second console in place so changing the setup doesn't lose its editor or its unsaved changes. */
+static void setup_answer(char *answer, size_t room, int set_trim)
+{
+    char *arg = strtok(NULL, " ");
+    const char *why = NULL;
+    if (set_trim) {
+        int k, db, mute;
+        char *value = strtok(NULL, " "), *flag = strtok(NULL, " ");
+        if (strtok(NULL, " ") || number_of(arg, 1, LANES, &k) || number_of(value, -30, 0, &db) || number_of(flag, 0, 1, &mute))
+            why = "level LINE DB MUTE";
+        else
+            set_level(k - 1, db, mute);
+    } else if (arg) {
+        if (strtok(NULL, " "))
+            why = "setup takes one option";
+        else if (!strcmp(arg, "out=mix") || !strcmp(arg, "out=split"))
+            split = arg[4] == 's';
+        else if (!strcmp(arg, "shared")) {
+            if (!hr_pedal_has_split_input())
+                why = "stereo input unavailable";
+            else {
+                solo = 1;
+                input_mode = INPUT_STEREO;
+            }
+        } else if (!strcmp(arg, "guitar") || !strcmp(arg, "voice") || !strcmp(arg, "both")) {
+            if (arg[0] != 'g' && lanes_on < 2)
+                lanes_apply(2);
+            if (arg[0] != 'g' && lanes_on < 2)
+                why = lanes_says[0] ? lanes_says : "voice unavailable";
+            else {
+                if (input_mode == INPUT_STEREO)
+                    input_mode = INPUT_LEFT;
+                solo = arg[0] == 'g' ? 1 : arg[0] == 'v' ? 2 : 0;
+            }
+        } else
+            why = "unknown setup";
+    }
+    if (why)
+        snprintf(answer, room, "HRPI ERR %s\n", why);
+    else {
+        if (arg)
+            keep_wanted = 1;
+        const char *mode = input_mode == INPUT_STEREO ? "shared" : both_active() ? "both" : solo == 2 ? "voice" : "guitar";
+        snprintf(answer, room, "HRPI setup %s out=%s input=%s lines=%d g=%d,%d v=%d,%d\n", mode, split ? "split" : "mix",
+                 INPUT_WORD[input_mode], lanes_on, trim_db[0], muted[0], trim_db[1], muted[1]);
+    }
+}
+
+#include "hr_actions.h"
+
 /* A line of the service's own: "HRPI " and what is asked. One line answers: at once, or when its errand is done. */
 static void service_line(struct visitor *v, char *text)
 {
     char answer[900], *word = strtok(text + 5, " ");
     if (!word)
         snprintf(answer, sizeof answer, "HRPI ERR nothing asked\n");
-    else if (!strcmp(word, "sound")) {
-        int side = input_channel, changed = 0, bad = 0;
+    else if (!strcmp(word, "setup") || !strcmp(word, "level"))
+        setup_answer(answer, sizeof answer, word[0] == 'l');
+    else if (!strcmp(word, "inputtrim")) {
+        const char *value = strtok(NULL, " ");
+        int db;
+        if (value && (strtok(NULL, " ") || number_of(value, HR_INPUT_MIN, HR_INPUT_MAX, &db)))
+            snprintf(answer, sizeof answer, "HRPI ERR inputtrim [-30..12]\n");
+        else {
+            if (value && db != inputs[v->at].db) {
+                set_input_trim(v->at, db);
+                keep_wanted = 1;
+            }
+            snprintf(answer, sizeof answer, "HRPI inputtrim %d\n", inputs[v->at].db);
+        }
+    } else if (!strcmp(word, "inputpeak")) {
+        struct input_stage *s = &inputs[v->at];
+        if (strtok(NULL, " "))
+            snprintf(answer, sizeof answer, "HRPI ERR inputpeak takes no arguments\n");
+        else {
+            snprintf(answer, sizeof answer, "HRPI inputpeak %d %d\n", s->raw_peak, s->trimmed_peak);
+            s->raw_peak = s->trimmed_peak = 0;
+        }
+    } else if (!strcmp(word, "sound")) {
+        int side = input_mode, changed = 0, bad = 0;
         char card[NAME];
         strcpy(card, card_name);
         while ((word = strtok(0, " ")) != 0) {
             changed = 1;
             if (!strncmp(word, "card=", 5) && device_named(word + 5))
                 strcpy(card, word + 5);
-            else if (!strcmp(word, "input=left") || !strcmp(word, "input=right"))
-                side = word[6] == 'r';
+            else if (!strncmp(word, "input=", 6) && input_of(word + 6) >= 0)
+                side = input_of(word + 6);
             else
                 bad = 1;
         }
         if (bad)
-            snprintf(answer, sizeof answer, "HRPI ERR sound [card=hw:NAME] [input=left|right]: the sound is always on\n");
+            snprintf(answer, sizeof answer, "HRPI ERR sound [card=hw:NAME] [input=left|right|stereo]: the sound is always on\n");
+        else if (side == INPUT_STEREO && (both_active() || solo == 2))
+            snprintf(answer, sizeof answer, "HRPI ERR stereo input needs one line\n");
         else {
             if (changed) {
                 int again_open = strcmp(card, card_name) || !playing();
-                input_channel = side;
+                input_mode = side;
                 strcpy(card_name, card);
                 if (again_open)
                     sound_apply();
                 keep_wanted = 1;
             }
-            snprintf(answer, sizeof answer, "HRPI sound %s card=%s input=%s playing=%d%s%s\n", SOUND_WORD[sound], card_name, input_channel ? "right" : "left", playing(),
+            snprintf(answer, sizeof answer, "HRPI sound %s card=%s input=%s playing=%d%s%s\n", SOUND_WORD[sound], card_name, INPUT_WORD[input_mode], playing(),
                      sound_says[0] ? " why=" : "", sound_says);
         }
     } else if (!strcmp(word, "midi")) {
@@ -1977,24 +2199,32 @@ static void service_line(struct visitor *v, char *text)
             snprintf(answer, sizeof answer, "HRPI pair %s %d %s\n", pairing.code, PAIR_SECONDS, where[0] ? where : "-");
         }
     } else if (!strcmp(word, "lines")) {
-        int want = lanes_on, side = split, bad = 0;
+        int want = lanes_on, side = split, bad = 0, explicit_count = 0;
         while ((word = strtok(0, " ")) != 0)
-            if (!strcmp(word, "1") || !strcmp(word, "2"))
+            if (!strcmp(word, "1") || !strcmp(word, "2")) {
+                explicit_count = 1;
                 want = word[0] - '0';
-            else if (!strcmp(word, "out=mix") || !strcmp(word, "out=split"))
+            } else if (!strcmp(word, "out=mix") || !strcmp(word, "out=split"))
                 side = word[4] == 's';
             else
                 bad = 1;
         if (bad)
             snprintf(answer, sizeof answer, "HRPI ERR lines [1|2] [out=mix|split]\n");
         else {
-            if (want != lanes_on || side != split) {
+            if (want != lanes_on || side != split || (explicit_count && solo)) {
                 split = side;
-                lanes_apply(want);
+                if (want != lanes_on)
+                    lanes_apply(want);
+                if (explicit_count)
+                    solo = 0;
+                if (both_active() && input_mode == INPUT_STEREO)
+                    input_mode = INPUT_LEFT;
                 keep_wanted = 1;
             }
             snprintf(answer, sizeof answer, "HRPI lines %d out=%s line=%d%s%s\n", lanes_on, split ? "split" : "mix", v->at + 1, lanes_says[0] ? " why=" : "", lanes_says);
         }
+    } else if (action_command(word, answer, sizeof answer)) {
+        /* Answer prepared by hr_actions.h. */
     } else if (!strcmp(word, "links") && !strtok(0, " ")) {
         char kept[800];
         links_text(kept, sizeof kept);
@@ -2007,6 +2237,7 @@ static void service_line(struct visitor *v, char *text)
         else if (link_set(preset, scene, voice))
             snprintf(answer, sizeof answer, "HRPI ERR no more than %d links\n", LINKS_MOST);
         else {
+            action_forget(0, preset, scene);
             keep_wanted = 1;
             links_text(kept, sizeof kept);
             snprintf(answer, sizeof answer, "HRPI links %s\n", kept);
@@ -2016,7 +2247,7 @@ static void service_line(struct visitor *v, char *text)
         if (lanes_on < 2)
             snprintf(answer, sizeof answer, "HRPI ERR one line: line 2 has no presets\n");
         else {
-            voices_text(list, sizeof list);
+            slots_text(1, list, sizeof list);
             snprintf(answer, sizeof answer, "HRPI voices %s\n", list);
         }
     } else if (!strcmp(word, "look")) {
@@ -2088,7 +2319,8 @@ static void service_line(struct visitor *v, char *text)
     } else if (!strcmp(word, "cbegin") || !strcmp(word, "cb") || !strcmp(word, "cend"))
         upload_line(v->at, word, answer, sizeof answer);
     else if (!strcmp(word, "about"))
-        snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu\n", version, blocks, late, again, longest_us, lines);
+        snprintf(answer, sizeof answer, "HRPI about version=%s blocks=%lu late=%lu again=%lu longest=%.0f lines=%lu%s setup=1 actions=1 inputtrim=1\n", version, blocks, late, again, longest_us, lines,
+                 hr_pedal_has_split_input() ? " splitinput=1" : "");
     else
         snprintf(answer, sizeof answer, "HRPI ERR no such line\n");
     say(v, answer);
@@ -2220,11 +2452,13 @@ static void copy_line(struct visitor *v, int copy, const char *text)
         int was = hr_pedal_use(l->pedal[copy < 0 ? 0 : copy]);
         between_us = 0;
         doing = text;
-        if (copy < 0)
-            hr_pedal_line(text, to_editor, l);
-        else {
+        if (copy < 0) {
+            if (!editing_command(v->at, copy, 1, text, to_editor, l))
+                hr_pedal_line(text, to_editor, l);
+        } else {
             l->voice[copy].fresh = 1;
-            hr_pedal_line(text, copy_said, &l->voice[copy]);
+            if (!editing_command(v->at, copy, v->line[1] == '*', text, copy_said, &l->voice[copy]))
+                hr_pedal_line(text, copy_said, &l->voice[copy]);
         }
         doing = "";
         hr_pedal_use(was);
@@ -2457,7 +2691,7 @@ int main(int argc, char **argv)
     long long due, turn_due = 0, card_due;
     if (argc < 2)
         return fprintf(stderr, "usage: hr_service IMAGE (--key FILE | --open) [--port N] [--web-port N] [--bind ADDRESS] [--mode M] [--flash FILE] [--settings FILE] "
-                               "[--card DEVICE [--input left|right] [--mute]] [--midi DEVICE]\n"), 2;
+                               "[--card DEVICE [--input left|right|stereo] [--mute]] [--midi DEVICE]\n"), 2;
     for (k = 2; k < argc; ++k)
         if (!strcmp(argv[k], "--open"))
             open_to_all = 1;
@@ -2489,6 +2723,8 @@ int main(int argc, char **argv)
             return fprintf(stderr, "%s is no option\n", argv[k]), 2;
     if (!key_file == !open_to_all)
         return fprintf(stderr, "say --key FILE, or --open for a trial on a network that is one's own\n"), 2;
+    if (input && input_of(input) < 0)
+        return fprintf(stderr, "unsupported input: %s\n", input), 2;
     if ((card && !device_named(card)) || (midi && !device_named(midi)))
         return fprintf(stderr, "a card or a MIDI device is named as ALSA names it: hw:NAME\n"), 2;
     if (key_file && hr_key_read(key_file, key))
@@ -2550,7 +2786,11 @@ int main(int argc, char **argv)
     if (mute)
         sound = SOUND_MUTE;
     if (input)
-        input_channel = !strcmp(input, "right");
+        input_mode = input_of(input);
+    if (input_mode == INPUT_STEREO)
+        solo = 1;
+    if (solo == 2)
+        lanes_on = 2;
     if (midi)
         strcpy(midi_name, midi);
     if (lanes_on > 1) {                                 /* line 2 as it was kept: its pedal starts before the card does */

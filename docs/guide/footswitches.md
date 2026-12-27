@@ -4,7 +4,7 @@ What A, B and C do is one choice in the editor: **Presets**, **Stomp**, **Scenes
 
 ## Choose what A, B and C do
 
-1. Press **Footswitches**, under the chain.
+1. Press **Footswitches** in the toolbar above the presets.
 2. Under **What do A, B and C do?**, choose **Presets**, **Stomp**, **Scenes** or **Custom**. Changes apply at once.
 3. Press **Save to pedal** to keep it.
 

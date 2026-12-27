@@ -36,10 +36,25 @@ body:not(.ph) .bhead .snaps button.snap .snl { font-size: 18px; }
 body:not(.ph) .bhead .snaps button.snap.named .snl, body:not(.ph) .bhead .snaps button.snap.vacio .snl { font: 700 12px/1 var(--ft); letter-spacing: .06em; }
 body:not(.ph) .bhead .snaps button.snap small, body:not(.ph) .bhead .snaps button.snap.vacio small { font-size: 12px !important; letter-spacing: .04em !important; }
 
-/* The row under the chain. */
+/* One toolbar above the preset list and all the chains. The phone uses its own navigation. */
+body:not(.ph) #app { grid-template-rows: auto minmax(0, 1fr); }
+.hr-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; grid-column: 1 / -1;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line);
+}
+.hr-tools > button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--hr-ctl); height: var(--hr-ctl); border-radius: var(--hr-r); padding: 0 16px;
+}
+.hr-tools > button:hover { color: var(--gold2); }
+.hr-tools > button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.hr-tools > button[hidden], .hr-tools #fswDots, body.ph .hr-tools { display: none; }
+.hr-tools .stageBtn .tx { display: inline; }
+body.ph #tabbar [data-tab="stage"]::before { content: ""; height: 22px; }
+
+/* Stereo and tempo belong to the preset. */
 body:not(.ph) .perf { gap: 10px; }
-body:not(.ph) .perf :is(.tap, .tunerBtn, .fswBtn, .stageBtn, .stsw) { height: var(--hr-bar); min-height: var(--hr-bar); border-radius: var(--hr-r); font-size: 16px !important; letter-spacing: .04em !important; }
-body:not(.ph) .perf .stageBtn { width: auto; min-width: var(--hr-bar); padding: 0 14px; }
+body:not(.ph) .perf :is(.tap, .stsw) { height: var(--hr-bar); min-height: var(--hr-bar); border-radius: var(--hr-r); font-size: 16px !important; letter-spacing: .04em !important; }
 body:not(.ph) .perf .tap { width: 84px; font-weight: 800; }
 body:not(.ph) .perf .bpm { height: var(--hr-bar); min-height: var(--hr-bar); width: 84px; font-size: 17px; font-weight: 600; }
 body:not(.ph) .perf .lbl { font-size: var(--hr-fl); letter-spacing: .08em; }
@@ -102,6 +117,7 @@ body:not(.ph) .top .brand { align-items: center; }
 .top .brand .rel { display: inline-flex !important; flex-direction: column; align-items: flex-start; gap: 3px; margin: 0 0 0 10px !important; vertical-align: middle; }
 .top .brand .rel span.alpha, .top .brand .rel span.relno { position: static !important; display: block !important; transform: none !important; margin: 0 !important; padding: 2px 6px !important; border-radius: 2px; line-height: 1.05 !important; white-space: nowrap; }
 .top .brand .rel span.alpha { font-size: 13px !important; }
+.top .brand .rel span.alpha:empty { display: none !important; }
 .top .brand .rel span.relno { font-size: 12px !important; background: none !important; color: var(--dim) !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
 
 /* The block that is selected, and windows. */

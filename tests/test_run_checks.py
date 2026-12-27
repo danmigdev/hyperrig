@@ -113,6 +113,19 @@ class Reuse(unittest.TestCase):
         both = rc.battery(given={'firmware': 'build/f', 'editor': 'build/e'}, bluetooth='build/f-bt')['program'].argv
         self.assertEqual(both[both.index('--firmware-bt') + 1], 'build/f-bt', 'the program of the checks carries both, as a release does')
 
+    def test_program_rebuild_uses_the_pi_package_when_supplied(self):
+        self.assertNotIn('--rpi', rc.battery()['program'].argv)
+        package = self.dir / 'hyperrig-rpi.tar.gz'
+        package.write_bytes(b'first package')
+        path = str(package.relative_to(ROOT))
+        with mock.patch.object(rc, 'Run', wraps=rc.Run) as run, mock.patch('builtins.print'):
+            self.assertEqual(rc.main(['--list', '--firmware', 'build/f', '--editor', 'build/e', '--rpi', path, '--only', 'desktop_editor']), 0)
+        program = run.call_args.args[0]['program']
+        self.assertEqual(program.argv[program.argv.index('--rpi') + 1], path)
+        deps = rc.inputs_of(program, {}, rc.Hashes())
+        package.write_bytes(b'updated package')
+        self.assertIn(rc.norm(package), rc.recheck(deps, rc.Hashes()))
+
     def test_only_the_bluetooth_firmware_is_excused_and_only_its_named_rows(self):
         rows = {n: v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()}
         self.assertTrue(all(n in rc.battery() and v['why'] and v['rows'] for n, v in rc.BLUETOOTH_FIRMWARE.items()))

@@ -1,10 +1,12 @@
 # HyperRig guide
 
-HyperRig is firmware, an editor and an installer for the M-VAVE TANK-MINI, independently maintained and based on UltraRig. This guide goes through it one task at a time, from the first installation to playing on a stage.
+HyperRig runs on the M-VAVE TANK-MINI and on a Raspberry Pi 4 with Pisound. It is independently maintained and based on UltraRig. The same editor works with both devices.
 
 ![The HyperRig editor: the presets at the left, the chain of blocks in the middle, and the knobs of the chosen block below](images/editor.png "The editor with a simulated pedal.")
 
 ## Where to start
+
+- For a Raspberry Pi, follow the [Pisound installation and setup guide](raspberry-pi.md).
 
 - **New to HyperRig:** follow the [first run](first-run.md), from the copy of your pedal and the installation to your first saved preset.
 - **HyperRig is on the pedal already:** see [updating](updating.md), then [the editor](editor.md) and [chains and blocks](chains.md).
@@ -35,6 +37,6 @@ Installing HyperRig replaces the firmware of the pedal, at your own risk and wit
 
 ## What this guide describes
 
-This guide is written for HyperRig 1.4.0 and ships with that release: from 1.3.0 on, each release has it as `HyperRig-<version>-guide.zip`, to be read without a network from its `index.html`. Where a thing came with a certain version, the page says so. The list of changes of every release is in the project's [change list](https://github.com/danmigdev/hyperrig/blob/main/docs/CHANGES.md).
+This guide covers HyperRig 1.5.0. Open `index.html` in the extracted guide archive to read it offline. The project's [change list](https://github.com/danmigdev/hyperrig/blob/main/docs/CHANGES.md) lists the changes in each version.
 
 The pictures and the short animations were made with the program itself and a **simulated pedal**. They show what the screen looks like; they are not a test of a pedal or of its sound. What was tried on a real pedal, and what was not, is in [platforms and what was tried](platforms.md).

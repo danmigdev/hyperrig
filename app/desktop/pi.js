@@ -156,8 +156,12 @@ function find({ socketOf = () => dgram.createSocket("udp4"), interfaces = os.net
 /* A line for the service itself (platform/rpi/tools/hr_service.c: "HRPI sound", "HRPI lines", ...), and its one line of
  * answer. A visit of its own beside the editor's link: it says that it does not want the pedal's console ("HRPS"), so it is
  * taken while an editor has it, and it ends with the answer. Only the lines of ASKS are sent, as they stand there. */
-const ASKS = [/^HRPI (?:about|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: input=(?:left|right))?$/,
+const ASKS = [/^HRPI (?:about|midis|midi|pair|links|voices)$/, /^HRPI link (?:[12]?[0-9]) (?:-1|[0-3]) (?:-1|[12]?[0-9])$/,/^HRPI sound(?: input=(?:left|right|stereo))?$/,
   /^HRPI midi (?:off|(?:hw|plughw):[A-Za-z0-9_,-]{1,32})$/, /^HRPI lines(?: [12])?(?: out=(?:mix|split))?$/,
+  /^HRPI setup(?: (?:guitar|voice|both|shared|out=mix|out=split))?$/, /^HRPI level [12] (?:0|-(?:[1-9]|[12][0-9]|30)) [01]$/,
+  /^HRPI inputtrim(?: (?:0|[1-9]|1[0-2]|-(?:[1-9]|[12][0-9]|30)))?$/, /^HRPI inputpeak$/,
+  /^HRPI (?:slots|recent|clear|keep) [12]$/, /^HRPI protect [12] [01]$/, /^HRPI (?:target|actions) [12] (?:[12]?[0-9])$/,
+  /^HRPI action [12] (?:[12]?[0-9]) (?:-1|[0-7])(?: (?:-|(?:[12]?[0-9]) (?:-1|[0-7]) [01](?: (?:0|[1-9][0-9]?|1[0-9]{2}|20[0-3]):[a-z0-9_]{1,23}:(?:-1:[01]|[0-6]:-?(?:0|[1-9][0-9]{0,4}))){0,8}))?$/,
   /^HRPI cbegin (?:[0-9]|1[0-4]) [1-9][0-9]{1,3} [!-&(-~](?:[ -&(-~]{0,21}[!-&(-~])?$/, /^HRPI cb (?:0|[1-9][0-9]{0,3}) (?:[0-9a-f]{2}){1,480}$/, /^HRPI cend [0-9a-f]{8}$/,
   /^HRPI (?:look [12]|names)$/, /^HRPI name [12] (?:-|[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,14}[A-Za-z0-9._-])?)$/];
 const asks = line => typeof line === "string" && ASKS.some(r => r.test(line));

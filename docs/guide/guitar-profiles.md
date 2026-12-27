@@ -10,11 +10,13 @@ There are up to four guitar profiles, and the one in use, or none. Each has:
 - a **low cut**, for a piezo or a bright guitar;
 - an **input gate**, for single coils that hum.
 
-The low cut and the gate take a little of the room for blocks, as the global EQ does; the offset takes none.
+**Profile gate** reduces pickup hum between notes. It closes when the signal stays below the chosen threshold. Raise the threshold just enough to silence the hum. If sustained notes fade too soon, lower it or choose **Off**. The setting follows the active guitar profile across presets.
+
+The low cut and the gate take a little of the room for blocks, as the global EQ does. The offset takes none.
 
 ## Set up your guitars
 
-1. Press **GUITAR**, in the row of **Tuner** and **Footswitches**. It shows the name of the guitar in use.
+1. Select **Input** at the start of the chain and click **Choose profile** or the active profile's name. You can also press **GUITAR** in the row with **Tuner** and **Footswitches**. The Input panel shows the current profile offset, global high-pass and low-pass filters and the profile gate on both devices.
 2. Give each guitar a name.
 3. Press **Measure** for the first guitar, and play your loudest chords for ten seconds, through a preset with an amp capture. Measure the guitar your presets were made with as the first one: the others are brought to it.
 4. Measure the other guitars the same way, and choose a low cut or a gate where one needs it.
@@ -35,4 +37,4 @@ Changes are heard at once. Closing with changes that are not saved asks.
 
 ## Profiles, or the input trim of a capture
 
-**Calibrate**, in the amp's block, sets the input trim of one capture ([captures and cab IRs](captures-and-irs.md)). A guitar profile is for every preset at once.
+Set [Input trim](chains.md#set-the-input-level) first. It applies before the filters on both devices. A guitar profile then compensates for the level of a particular guitar across presets. **Calibration** in the amp block adjusts the level reaching one capture after the preceding effects ([captures and cab IRs](captures-and-irs.md)).

@@ -25,6 +25,8 @@ async function hrBookSettings() {
   put("high_pass_hz", (nums(/^HPF hz=(\d+)/, await one("HPF")) || [])[0]);
   const own = typeof hrSetParse === "function" ? hrSetParse(await all("HRSET", "HRSET ").catch(() => [])) : null;      // HyperRig's own (product-options.js)
   put("low_pass_hz", own ? own.lpf : null);
+  const input = globalThis.hrInputDevice?.();
+  put("input_trim_db", globalThis.hrPiPlace?.() && input?.supported() ? await input.trim() : own?.trim);
   put("presets_on_press", own ? own.press === 1 : null);
   const bit = v => v === undefined ? undefined : v === 1;
   put("tails", bit((nums(/^SPILL ([01])/, await one("SPILL")) || [])[0]));
@@ -47,8 +49,13 @@ async function hrBookSettings() {
 }
 /* To the pedal, and kept there: each line answered, then the same settings read again. What is not as it should be is said. */
 async function hrBookSettingsPut(settings, note) {
-  await hrBookSettings();                       // the pedal says them first: what it has not said may not be set
+  const reported = await hrBookSettings();
   for (const line of HyperRigPresetFile.lines(settings)) {
+    if (line.startsWith("HRSET trim=")) {
+      if (reported.input_trim_db == null) continue;
+      // On a Pi the instrument owns its trim before all the copies of the firmware.
+      if (globalThis.hrPiPlace?.()) { await hrInputDevice().trim(settings.input_trim_db); continue; }
+    }
     const pre = line.startsWith("MIDI") ? "MIDI" : gdPre(line), r = reply(await Pedal.cmd(line, Array.isArray(pre) ? doneBy(...pre) : pre, 2500), pre);
     if (!r || /^ERR/.test(r)) note(`the setting "${line}" was not taken (${r || "no answer"})`);
   }

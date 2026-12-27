@@ -71,6 +71,14 @@ $(OUT)/obj/pedal-fast.o: core/hrfast.c $(PEDAL)/lifted.h | $(OUT)/obj
 $(OUT)/hr_pedal: tools/hr_pedal.c core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h core/hrnam.c core/hrnam.h core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
 	$(CC) $(CFLAGS) $(if $(FAST_CHECK),-DHR_FAST_CHECK=$(FAST_CHECK)) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ tools/hr_pedal.c core/hrpedal.c core/hrfft.c core/hrtune.c core/hrnam.c core/hrwav.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o -lm
 
+# Test the first split in both banks of the translated application, without a sound card.
+split-input-check: $(OUT)/hr_split_input_check
+	$< $(PEDAL)/base-image.bin P
+	$< $(PEDAL)/base-image.bin Q
+
+$(OUT)/hr_split_input_check: ../../tests/rpi_split_input.c core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h core/hrnam.c core/hrnam.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -D_DEFAULT_SOURCE -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ $(filter %.c %.o,$^) -lm
+
 # hr_fast_try: core/hrfast.c against the translation on made-up records, every call both ways (tools/hr_fast_try.c). With
 # PEDAL=FOLDER, like hr_pedal. Not part of `all`.
 fast-try: $(OUT)/hr_fast_try
@@ -92,12 +100,24 @@ $(OUT)/hr_main_try: tools/hr_main_try.c core/hrpedal.c core/hrpedal.h core/hrfft
 # pedal's sound through a sound card when it is built with ALSA=1 (the ALSA library, libasound2-dev). With PEDAL=FOLDER, like hr_pedal.
 service: $(OUT)/hr_service
 
+$(OUT)/hr_service $(OUT)/hr_instruments_check: ../../firmware/ultrarig/mini/product/input.h
+
+# Run on the build host with a native service and disposable flash files.
+actions-check: $(OUT)/hr_service
+	python3 ../../tests/rpi_actions.py $< $(PEDAL)/base-image.bin
+
+instruments-check: $(OUT)/hr_instruments_check
+	$< $(PEDAL)/base-image.bin
+
+$(OUT)/hr_instruments_check: ../../tests/rpi_instruments.c tools/hr_service.c tools/hr_actions.h core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h core/hrnam.c core/hrnam.h core/hrkey.c core/hrkey.h core/hrws.c core/hrws.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u -I$(PEDAL) -Icore -o $@ $(filter-out tools/hr_service.c,$(filter %.c %.o,$^)) -pthread -lm
+
 ifneq ($(ALSA),)
 SERVICE_CARD := -DHR_ALSA
 SERVICE_LIBRARIES := -lasound
 endif
 
-$(OUT)/hr_service: tools/hr_service.c core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h core/hrnam.c core/hrnam.h core/hrkey.c core/hrkey.h core/hrws.c core/hrws.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
+$(OUT)/hr_service: tools/hr_service.c tools/hr_actions.h core/hrpedal.c core/hrpedal.h core/hrfft.c core/hrfft.h core/hrtune.c core/hrtune.h core/hrnam.c core/hrnam.h core/hrkey.c core/hrkey.h core/hrws.c core/hrws.h $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DHR_MEMORY_DIRECT -DHR_MEMORY_BASE=0u $(SERVICE_CARD) -I$(PEDAL) -Icore -o $@ tools/hr_service.c core/hrpedal.c core/hrfft.c core/hrtune.c core/hrnam.c core/hrkey.c core/hrws.c $(OUT)/obj/pedal-lifted.o $(OUT)/obj/pedal-fast.o $(SERVICE_LIBRARIES) -pthread -lm
 
 # the translated C: one operation of numbers with a point at a time, as on the pedal, and no warnings asked of machine-written code
@@ -113,4 +133,4 @@ $(OUT)/obj/%.o: core/%.c $(wildcard core/*.h) | $(OUT)/obj
 $(OUT)/obj:
 	mkdir -p $@
 
-.PHONY: all objects loop pedal fast-try main-try service
+.PHONY: all objects loop pedal fast-try main-try service split-input-check instruments-check actions-check

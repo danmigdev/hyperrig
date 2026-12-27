@@ -424,7 +424,7 @@ def at_the_press(panel, row):
         return loads, [c[1] & 0xFFFFFFFF for c in panel.took('footswitch_events_preset_save')]
 
     said = fresh(1)
-    row('HRSET press=1 is taken and said', said == ['HRSET press=1 lpf=0\n'], said)
+    row('HRSET press=1 is taken and said', said == ['HRSET press=1 lpf=0 trim=0\n'], said)
     held = play(((A,), 300), ((), 60))
     row('with it, a preset comes while its switch is still down, once the wait of a pair is over, and its release is nothing',
         len(held[0]) == 1 and held[0][0][1] == 0 and 45 <= held[0][0][0] <= 70 and held[1] == [] and panel.byte(STATE, S_BYPASS) == 0, held)
