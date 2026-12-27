@@ -1,6 +1,6 @@
 # Licence, privacy and support
 
-HyperRig is firmware, an editor and an installer for the M-VAVE TANK-MINI, independently maintained and based on UltraRig. Its home is [github.com/danmigdev/hyperrig](https://github.com/danmigdev/hyperrig).
+HyperRig runs on the M-VAVE TANK-MINI and Raspberry Pi 4 with Pisound. It is independently maintained and based on UltraRig. Its home is [github.com/danmigdev/hyperrig](https://github.com/danmigdev/hyperrig).
 
 ## Licence
 
@@ -21,7 +21,8 @@ Installing HyperRig replaces the firmware of the pedal, at your own risk and wit
 
 No telemetry, no donations, no automatic reports.
 
-- The program sends nothing over the network, except to TONE3000 when you open **Browse TONE3000**, and to Patchstorage when you open **Browse Patchstorage**.
+- The editors use the local network to discover and control a [Raspberry Pi](raspberry-pi.md). Use a trusted network. By default, other devices on that network can connect to the Pi, and editor traffic is unencrypted.
+- **Browse TONE3000** and **Browse Patchstorage** contact their respective online services.
 - Reporting an issue opens GitHub, where you look at it and send it yourself.
 - This guide is plain pages: they load nothing from elsewhere, set no cookies and have no counter in them. Its search runs in your browser. From 1.3.0 on, each release has the guide as `HyperRig-<version>-guide.zip`, to be read without a network.
 

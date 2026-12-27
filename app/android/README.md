@@ -5,9 +5,8 @@ The app plays no music and does not install firmware; USB transport is not suppo
 release as the firmware and the Windows program. What was checked for it is documented below, separately from physical
 BLE/audio testing.
 
-The signed APK is [HyperRig-1.5.0-Android.apk](https://github.com/danmigdev/hyperrig/releases/download/v1.5.0/HyperRig-1.5.0-Android.apk),
-with `SHA256SUMS` and `provenance.json` in release `v1.5.0`, beside the Windows program and the firmware. The app 1.0.0, for
-firmware 0.9.0, stays in [v1.0.0](https://github.com/danmigdev/hyperrig/releases/tag/v1.0.0).
+Look for `HyperRig-1.5.0-Android.apk`, `SHA256SUMS` and `provenance.json` together
+in [Releases](https://github.com/danmigdev/hyperrig/releases). Match the app to the version running on the device.
 
 ## Install and connect
 
@@ -15,9 +14,9 @@ Android 7.0 (API 24) or newer is required, with an up-to-date Android System Web
 Android Custom Tabs. Install or update to HyperRig 1.5.0 with the Windows program first.
 
 1. Download the signed APK and compare it with `SHA256SUMS` from the same release. Open it using Android's normal installation flow.
-2. Turn Bluetooth on. Open HyperRig, tap Connect and grant the requested nearby-device permission. Android 11 and older may also request
-   location permission for Bluetooth discovery; no location reporting is added by HyperRig.
-3. Hold A and B on the pedal for three seconds when pairing is needed, select the intended pedal and follow the editing-authorization prompt.
+2. **Pi** — Join the same network and tap **Connect**. See [Pi setup](../../docs/guide/raspberry-pi.md#from-a-phone).
+3. **TANK-MINI** — Enable Bluetooth, tap **Connect** and grant nearby-device permission. Android 11 and older may request location
+   permission for discovery. When pairing is needed, hold A and B for three seconds, select the pedal and authorize editing.
 4. Use Android's document picker for exports and backups. Keep a verified backup before replacing or restoring existing pedal data.
 
 An official APK cannot replace a development APK signed by a different key. Preserve any needed app-local data before removing an old

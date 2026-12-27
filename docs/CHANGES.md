@@ -6,6 +6,8 @@ stay ([installation guide](../INSTALLATION.md#update)).
 
 ## 1.5.0
 
+[View the illustrated cheat sheet](guide/cheat-sheet.md) for the controls and a comparison of both rigs.
+
 - **One editor for TANK-MINI and Raspberry Pi.** The same release supplies the pedal firmware
   and a service for a [Raspberry Pi 4 with Pisound](guide/raspberry-pi.md). Both use the same
   audio application. The Windows program includes both installers. The editor connects to the
@@ -18,8 +20,12 @@ stay ([installation guide](../INSTALLATION.md#update)).
   Serial connections stay straight when stereo processing pauses.
 - **Capture calibration.** Expand Calibration in the amp block to adjust the level reaching
   a specific capture. Gain, tone and volume remain visible. Stored capture trims are preserved.
-- **Pi routing.** Use one stereo rig or separate Guitar and Voice chains. The Windows editor
-  can display both chains together. Save live preset changes before updating the service.
+- **Pi routing.** Choose one stereo rig or separate Guitar and Voice chains. Edit both
+  rows in Windows and send a stereo mix or two mono outputs. Save edits before updating.
+- **Linked sounds.** [Connect a preset or scene to the other instrument](guide/raspberry-pi.md#links-in-either-direction)
+  with up to eight block changes. The Pi runs these links even with the editor closed.
+- **MIDI feedback.** When a controller catches up after missing changes, the pedal
+  refreshes all switch LEDs along with the preset and scene.
 
 ## 1.4.0
 

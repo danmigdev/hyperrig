@@ -22,7 +22,7 @@ Press **+** in the chain. The list is in groups: Dynamics, Drive, Distortion / F
 
 ![The list of blocks, in groups, opened from the plus in the chain](images/chain-add.png "The list of blocks, with a simulated pedal.")
 
-There are 47 kinds of blocks. Some have a page of notes of their own: see [notes on effects](effects.md).
+Choose from 48 effect types, including [Voiced Boost, Pitch Glide and Dual Delay](effects.md).
 
 ## Move a block, and two paths
 
@@ -36,7 +36,7 @@ The amp is a block too: a NAM capture. Click it to choose the capture and to set
 
 ## How many blocks fit
 
-A chain holds 16 blocks besides the amp; with the amp, 10 fit before it and 10 after. How many fit also depends on the pedal's time and memory: the numbers at the top say what is left, and when there is no more time for a block the pedal lets it go by.
+The TANK-MINI holds up to 16 blocks plus the amp, with at most 10 on either side of the amp. Watch the CPU and memory meters. If the pedal runs out of processing time, it skips the block. The [Raspberry Pi](raspberry-pi.md#as-many-blocks-as-the-pi-takes) can run longer chains and multiple amps within its processing and memory limits.
 
 ![The room for pedals: the share of each block of the chain, and what still fits](images/room-cpu.png "Pedals, at the top, opened: the time each block takes and what still fits. Simulated pedal.")
 

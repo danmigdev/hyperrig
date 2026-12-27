@@ -1,6 +1,6 @@
 # The editor
 
-The editor is the main window of the program. It finds the pedal by itself over the USB cable. This page says where everything is; the pages after it go into each part.
+The Windows editor finds the TANK-MINI over USB and the [Raspberry Pi](raspberry-pi.md) on your local network. Use the device menu to switch between them. The toolbar adapts to the connected device.
 
 ![The editor: the top bar with levels and room, the presets at the left, the scenes and the chain in the middle, the chosen block below](images/editor.png "The editor with a simulated pedal.")
 

@@ -56,7 +56,7 @@ A program change or a controller can ask for one value only (controller 20 at 3,
 
 ## Feedback: what the pedal sends back
 
-Whatever changes on the pedal is sent out, also what a message changed, so the lights of a controller follow the pedal. When the pedal comes to the computer or the host, it sends its whole state at once.
+The pedal sends changes back to the controller so its lights match the sound. When a controller connects or catches up after missing messages, the pedal sends the current preset, scene, bypass, amp, tuner and block switches again.
 
 | What changed | What is sent |
 |---|---|

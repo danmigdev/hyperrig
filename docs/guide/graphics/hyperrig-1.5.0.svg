@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1440" viewBox="0 0 1200 1440" role="img" aria-labelledby="name about">
+  <title id="name">HyperRig 1.5.0 cheat sheet</title>
+  <desc id="about">An example of two linked scenes for guitar and voice on Raspberry Pi, followed by a comparison with TANK-MINI and a guide to building a sound, playing live and saving presets.</desc>
+  <defs>
+    <linearGradient id="face" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#173953"/><stop offset="1" stop-color="#0C2035"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" x2="0.2" y1="0" y2="1">
+      <stop stop-color="#F6FAFE"/><stop offset=".47" stop-color="#94B2C7"/><stop offset="1" stop-color="#EBF6FD"/>
+    </linearGradient>
+    <pattern id="grille" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.7" fill="#6BA8C3" opacity=".27"/>
+    </pattern>
+    <g id="knob">
+      <circle r="20" cy="3" fill="#081728"/>
+      <circle r="18" fill="url(#metal)"/>
+      <circle r="14" fill="#16344D"/>
+      <path d="M0 -13V-5" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="fx">
+      <rect x="0" y="5" width="192" height="74" rx="12" fill="#081728"/>
+      <rect width="192" height="74" rx="12" fill="#214661" stroke="#508199" stroke-width="2"/>
+      <rect x="8" y="10" width="5" height="54" rx="2.5" fill="currentColor"/>
+      <circle cx="164" cy="15" r="4" fill="currentColor"/>
+    </g>
+    <g id="screw">
+      <circle r="8" fill="#0B1E31" stroke="#416881" stroke-width="1.7"/>
+      <path d="M-3 -3L3 3M3 -3L-3 3" stroke="#6588A0" stroke-width="2"/>
+    </g>
+    <g id="link" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round">
+      <path d="M-12 3a12 12 0 0 1 0-17l8-8A12 12 0 0 1 13-5L8 0"/>
+      <path d="M12-3a12 12 0 0 1 0 17l-8 8A12 12 0 0 1-13 5l5-5"/>
+    </g>
+  </defs>
+  <rect width="1200" height="1440" fill="#F5FAFC"/>
+  <rect width="1200" height="524" fill="url(#face)"/>
+  <path d="M720 0H1200V202H805Z" fill="url(#grille)"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#F5FAFC">
+    <g transform="translate(59 46)" fill="none" stroke="#6FE8DC" stroke-width="10" stroke-linecap="round">
+      <path d="M0 37h15l10-25 16 53 14-65 13 47 7-10h18" stroke-linejoin="round"/>
+    </g>
+    <text x="179" y="107" font-size="80" font-weight="bold" letter-spacing="-4">HyperRig</text>
+    <text x="548" y="105" font-size="55" font-weight="bold" fill="#6FE8DC">1.5.0</text>
+    <text x="1140" y="94" text-anchor="end" font-size="32" fill="#DAEAF4">Player’s cheat sheet</text>
+    <text x="60" y="182" font-size="37" font-weight="bold">One scene change. Two instruments.</text>
+    <text x="60" y="222" font-size="25" fill="#D4E4F0">On the Pi, a guitar solo can switch on vocal reverb with a single linked recall.</text>
+    <g stroke-width="5" stroke-linejoin="round" fill="none">
+      <path d="M211 305H1120m-15-12 15 12-15 12" stroke="#6FE8DC"/>
+      <path d="M211 431H1120m-15-12 15 12-15 12" stroke="#FFC76B"/>
+      <path d="M211 305V431" stroke="#85A8BE" stroke-dasharray="6 6"/>
+    </g>
+    <use href="#screw" x="30" y="28"/><use href="#screw" x="1170" y="28"/>
+    <use href="#screw" x="30" y="496"/><use href="#screw" x="1170" y="496"/>
+    <g font-size="34" font-weight="bold">
+      <text x="60" y="316" fill="#6FE8DC">Guitar</text>
+      <text x="60" y="442" fill="#FFC76B">Voice</text>
+    </g>
+    <circle cx="211" cy="305" r="10" fill="#6FE8DC"/><circle cx="211" cy="431" r="10" fill="#FFC76B"/>
+    <circle cx="211" cy="368" r="31" fill="#115977" stroke="#59899D" stroke-width="2"/>
+    <use href="#link" transform="translate(211 368) rotate(37) scale(.8)"/>
+    <g color="#6FE8DC" font-size="24" font-weight="bold">
+      <use href="#fx" x="264" y="268"/><use href="#knob" transform="translate(302 305) rotate(35)"/>
+      <text x="332" y="314">Boost</text>
+      <use href="#fx" x="475" y="268"/><use href="#knob" transform="translate(513 305) rotate(-35)"/>
+      <text x="543" y="314">NAM</text>
+      <use href="#fx" x="686" y="268"/><use href="#knob" transform="translate(724 305) rotate(-68)"/>
+      <text x="754" y="314">Cab IR</text>
+      <use href="#fx" x="897" y="268"/><use href="#knob" transform="translate(935 305) rotate(25)"/>
+      <text x="965" y="314">Delay</text>
+    </g>
+    <g color="#FFC76B" font-size="24" font-weight="bold">
+      <use href="#fx" x="264" y="394"/><use href="#knob" transform="translate(302 431) rotate(-42)"/>
+      <text x="332" y="440">Gate</text>
+      <use href="#fx" x="475" y="394"/><use href="#knob" transform="translate(513 431) rotate(16)"/>
+      <text x="543" y="440">Comp</text>
+      <use href="#fx" x="686" y="394"/><use href="#knob" transform="translate(724 431) rotate(-17)"/>
+      <text x="754" y="440">EQ</text>
+      <use href="#fx" x="897" y="394"/><use href="#knob" transform="translate(935 431) rotate(42)"/>
+      <text x="965" y="440">Reverb</text>
+    </g>
+    <rect y="524" width="1200" height="83" fill="#115977"/>
+    <text x="600" y="576" font-size="28" text-anchor="middle" font-weight="bold">48 effect types    /    30 presets per library    /    Up to 8 scenes    /    4 guitar profiles</text>
+    <g fill="#102337" font-size="37" font-weight="bold">
+      <text x="60" y="679">M-VAVE TANK-MINI</text>
+      <text x="630" y="679">Raspberry Pi 4 + Pisound</text>
+    </g>
+    <path d="M600 653V907M60 944H1140" fill="none" stroke="#B6CEDD" stroke-width="2"/>
+    <g fill="#223F57" font-size="25">
+      <text x="60" y="728">16 blocks plus an amp, subject to CPU</text>
+      <text x="60" y="761">and memory. 15 NAM slots and 8 cab IRs.</text>
+      <text x="60" y="812">Assign taps, holds, doubles and pairs</text>
+      <text x="60" y="845">to presets, scenes or stomp switches.</text>
+      <text x="60" y="895">Record stereo at 48 kHz over USB.</text>
+      <text x="60" y="928">Play along over USB or Bluetooth.</text>
+      <text x="630" y="728">Two independent chains or one stereo rig.</text>
+      <text x="630" y="761">Stack amps and nest parallel paths.</text>
+      <text x="630" y="812">Link scenes in either direction with up to</text>
+      <text x="630" y="845">8 actions. Links run with the editor closed.</text>
+      <text x="630" y="895">Mix in stereo or send separate mono outs.</text>
+      <text x="630" y="928">Use Pisound MIDI or a USB controller.</text>
+    </g>
+    <g font-size="27" font-weight="bold" fill="#115977">
+      <text x="60" y="1010">Set the input</text>
+      <text x="60" y="1098">Shape a tone</text>
+      <text x="60" y="1186">Play live</text>
+      <text x="60" y="1274">Keep a copy</text>
+    </g>
+    <g font-size="25" fill="#223F57">
+      <text x="290" y="1010">Play or sing for 5 seconds in Calibrate. Check the peak meters,</text>
+      <text x="290" y="1043">apply trim, then set the filters, profile gate and capture level.</text>
+      <text x="290" y="1098">Try NAM A2 captures and WAV cab IRs from files or TONE3000.</text>
+      <text x="290" y="1131">Audition Patchstorage presets. Blend clean and driven paths.</text>
+      <text x="290" y="1186">Build a Stage setlist. Tap tempo, tune up or reach for Quick EQ.</text>
+      <text x="290" y="1219">Map expression pedals with MIDI Learn and sync controller LEDs.</text>
+      <text x="290" y="1274">Export presets and back up your library. Keep the installer’s full</text>
+      <text x="290" y="1307">pedal backup to restore the original firmware.</text>
+    </g>
+    <rect y="1350" width="1200" height="90" fill="#102337"/>
+    <text x="60" y="1405" font-size="26" font-weight="bold">Install on Windows x64. Edit on Windows or Android.</text>
+    <text x="1140" y="1405" font-size="25" text-anchor="end" fill="#6FE8DC">danmigdev.github.io/hyperrig</text>
+  </g>
+</svg>

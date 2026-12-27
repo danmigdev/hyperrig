@@ -8,8 +8,11 @@ Where HyperRig runs, where it does not, and how far each part was tried on a rea
 |---|---|---|
 | **The pedal** | M-VAVE TANK-MINI with the original firmware 011 | TANK-G and TANK-B: they need other firmware, do not use this one on them. Another original firmware than 011: update to 011 with M-Upgrade first |
 | **The program** (editor and installer) | Windows 10 or 11, 64 bit. The program is not signed | Other desktop systems: the program is for Windows only |
-| **The app** | Android 7.0 or newer: the editor over Bluetooth ([Android app](android.md)) | iPhone and iPad: there is no app yet |
-| **Installing, updating, restoring** | The Windows program, over the USB cable | The Android app, and Bluetooth |
+| **Raspberry Pi** | [Pi 4 with Blokas Pisound](raspberry-pi.md), Raspberry Pi OS Lite 64-bit | Pedal-specific Bluetooth and USB audio functions |
+| **The app** | [Android 7.0 or newer](android.md) over Bluetooth for the pedal or Wi-Fi for the Pi | iPhone and iPad |
+| **Installation and updates** | Windows over USB for the pedal or over the local network for the Pi | Android and Bluetooth |
+
+Development builds ran on a Pi 4 with Pisound. Windows and Android connected separately and a guitar was heard on one line. The two-instrument signal and link tests used a local simulation. A live two-input performance remains unverified.
 
 ## What needs the cable
 
@@ -54,4 +57,4 @@ Everything was tried on one TANK-MINI, and no second pedal was tried. The record
 
 ## About the pictures in this guide
 
-Every picture and animation of this guide was made with the program and a simulated pedal, offline. None of them is a test of a pedal or of its sound.
+The screenshots and animations use a simulated pedal. The [cheat sheet](cheat-sheet.md) illustrates a possible rig. Neither establishes hardware or audio performance.

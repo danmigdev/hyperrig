@@ -148,7 +148,21 @@ class TheGuideOfTheRepository(unittest.TestCase):
         self.assertEqual(sorted(record['files']), sorted(there))
         for name, path in there.items():
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), record['files'][name]['sha256'], name)
-        self.assertEqual(self.report['pictures'] + 2 * self.report['animations'], len(there))
+        captured = {p for p in self.files if p.startswith('images/') and p.endswith(guide.PICTURES)}
+        self.assertEqual(captured, {'images/' + name for name in there})
+        diagrams = {p for p in self.files if p.startswith('graphics/') and p.endswith(guide.PICTURES)}
+        self.assertEqual(self.report['pictures'] + 2 * self.report['animations'], len(there) + len(diagrams))
+
+    def test_feature_sheet_is_linked_and_available_offline(self):
+        sheet = self.pages['cheat-sheet.html']
+        image = 'graphics/hyperrig-1.5.0.png'
+        self.assertIn('href="cheat-sheet.html"', self.pages['index.html'])
+        self.assertIn('docs/guide/' + image, (ROOT / 'README.md').read_text(encoding='utf-8'))
+        self.assertEqual(self.files[image], (GUIDE / image).read_bytes())
+        self.assertEqual([img['src'] for img in Tags(sheet).all('img')], [image])
+        self.assertIn('href="' + image + '"', sheet)
+        for feature in ('48 effect types', 'TANK-MINI', 'Pi 4', 'Calibrate', 'MIDI Learn', 'Stage view'):
+            self.assertIn(feature, sheet)
 
     def test_an_animation_is_light_and_has_its_still_picture_and_its_words(self):
         moving = sorted(p for p in (GUIDE / 'images').glob('*.gif'))
@@ -164,14 +178,15 @@ class TheGuideOfTheRepository(unittest.TestCase):
             self.assertFalse([s for s in stills if s.endswith('.gif')], name)             # nothing moves before it is asked for
         self.assertLess(sum(len(d) for d in self.files.values()), 4_000_000)
 
-    def test_every_picture_says_that_the_pedal_is_simulated(self):
+    def test_captions_distinguish_simulated_screenshots_from_diagrams(self):
         for name, text in self.pages.items():
             page = Tags(text)
             figures = len([a for a in page.all('figure') if a.get('class') != 'to-be-made'])
             captions = page.text('figcaption')
             self.assertEqual(len(captions), figures, name)
-            for caption in captions:
-                self.assertRegex(caption.lower(), r'simulated', f'{name}: {caption}')
+            for img, caption in zip(page.all('img'), captions, strict=True):
+                kind = 'feature diagram' if img['src'].startswith('graphics/') else 'simulated'
+                self.assertIn(kind, caption.lower(), f'{name}: {caption}')
 
     def test_what_is_still_to_be_made_is_seen_in_the_page(self):
         to_be_made = self.report['to_be_made']

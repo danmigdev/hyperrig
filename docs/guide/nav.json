@@ -9,6 +9,7 @@
       "title": "Start",
       "pages": [
         {"page": "index", "label": "Welcome"},
+        {"page": "cheat-sheet", "label": "1.5.0 cheat sheet"},
         {"page": "first-run", "label": "First run"},
         {"page": "pedal", "label": "On the pedal"},
         {"page": "editor", "label": "The editor"}

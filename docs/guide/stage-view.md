@@ -1,6 +1,6 @@
 # Stage view
 
-**Stage**, at the bottom of the chain, fills the screen with what you need while you play, large enough to read from two metres on a tablet on a stand.
+Choose **Stage** in the toolbar above the presets. It fills the screen with large controls you can read from a tablet on a stand.
 
 ![The stage view: the scenes of the preset above, the three presets of the bank and the bank's steps below](images/stage.png "The stage view, far view, with a simulated pedal.")
 

@@ -6,7 +6,7 @@ The Android editor connects to a TANK-MINI over Bluetooth or a [Raspberry Pi wit
 
 | It does | It does not |
 |---|---|
-| Edit the pedal over Bluetooth, as the desktop editor does | Install, update or restore firmware: that is the Windows program's |
+| Edit the pedal over Bluetooth or a Pi over Wi-Fi | Install, update or restore firmware. Use Windows for that. |
 | Browse TONE3000 and Browse Patchstorage | Connect over USB |
 | Save presets and backups through Android's document picker | Play music: that is [Bluetooth audio](bluetooth-audio.md), in the phone's own settings |
 | Find the pedal again after a lost connection | **Level volumes**: it needs the desktop editor over USB |
