@@ -1,9 +1,9 @@
 # HyperRig on a Raspberry Pi
 
-HyperRig also runs on a Raspberry Pi 4 with a Blokas Pisound: the pedal's own firmware, with its presets, its effects, its captures and its cab IRs, played through the Pisound and edited with the same Windows program and Android app, over your network instead of a cable.
+Run a guitar rig, a vocal chain or both on a Pi 4 with Blokas Pisound. Edit presets, effects, amp captures and cab IRs from Windows or Android over your local network.
 
 ::: note New in 1.5.0
-Development builds were tried on a Raspberry Pi 4 with a Pisound, with the Windows editor and Android app connected separately and a guitar played through one line. Audio starts automatically. Turn down your amplifier or headphones and the Pisound volume knob before first use.
+Audio starts automatically. Turn down your amplifier or headphones and the Pisound volume knob before first use. Check [platforms and testing](platforms.md) for what was tried on hardware.
 
 Use the Windows program and Pi package from the same release. Save any live preset edits before updating. Restarting the service reloads the last saved sound.
 :::
@@ -19,17 +19,17 @@ Use the Windows program and Pi package from the same release. Save any live pres
 
 1. Start the Windows program. In the box that asks to connect, choose **Install HyperRig on a Raspberry Pi…**.
 2. Type the Pi's name, `hyperrig.local`, or its address. Below, type the Pi's user and that user's password, and choose **Install HyperRig on it**. It takes about ten seconds.
-3. The program connects to the Pi. From then on it finds the Pi and connects by itself, as with a pedal on its cable: nothing to type, no code. With a pedal on USB, the pedal comes first; the device menu in the header lists the devices found and switches between them.
+3. The program finds the Pi automatically on subsequent starts. A pedal connected by USB takes priority. Use the device menu in the header to switch rigs.
 
 The password is used for the install and is not kept. To update HyperRig on the Pi, install again from a newer program: your presets, captures and cab IRs stay on the Pi.
 
 ::: note Your network
-As installed, the Pi takes any editor of your network, one at a time, as a pedal takes the computer it is plugged into. What an editor and the Pi say to each other is not hidden: use it on a network of your own.
+Use a trusted network. By default any editor on the network can connect, and the connection is unencrypted. Disconnect one editor before switching to another.
 :::
 
 ## The sound
 
-HyperRig plays through the Pisound as soon as the Pi has started, as a pedal does when it is switched on: there is nothing to turn on and no switch to turn it off. If the input distorts, turn the Pisound's gain knob down.
+If the input distorts, turn down the Pisound gain knob before adjusting digital trim.
 
 The Pi's own settings are in the editor: **Settings**, **Connections**, **Raspberry Pi**. At the top they say whether the Pisound is playing. When it cannot be used, they say why, and HyperRig tries it again by itself every two seconds.
 

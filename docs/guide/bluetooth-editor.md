@@ -8,11 +8,7 @@ The program can edit the pedal over Bluetooth, without the cable, on a computer 
 2. In the program, press **Connect via Bluetooth**. It is on the screen shown when nothing is connected, and in the menu of the connection, which also has **Connect via USB** to go back to the cable.
 3. The pedal shows as **HyperRig** and four characters; when there are several, the program asks which one.
 
-::: picture-to-be-made
-The menu of the connection with Connect via Bluetooth, Connect via USB, Let another device in and Forget phones and computers. The picture tool runs without any Bluetooth, so the menu has no such entries there.
-:::
-
-While it connects, the program says so, and how far it is: over Bluetooth it may take up to half a minute, and when a connection does not come at once the editor tries again by itself.
+Allow up to 30 seconds for the connection. The editor retries automatically.
 
 ## Unlock editing
 
@@ -24,20 +20,11 @@ Editing is locked until the pedal lets the computer in.
 
 The computer then stays unlocked; the pedal keeps up to four.
 
-::: picture-to-be-made
-The editor over Bluetooth with the bar Editing is locked and the button Unlock editing. It needs a Bluetooth connection, which the picture tool does not simulate.
-:::
-
-In the menu of the connection, **Let another device in** opens the same minute from a computer that is in, and **Forget phones and computers…** makes every phone pair again and every computer be let in again.
+On an authorized computer, choose **Let another device in** from the connection menu to open a new one-minute window. **Forget phones and computers…** requires every phone to pair again and every computer to request access again.
 
 ## What works, and what needs the cable
 
-Everything the editor does over the cable it does over Bluetooth, except:
-
-- **Level volumes**;
-- updates of the firmware.
-
-They need the cable.
+Use USB for **Level volumes**, firmware updates and the other [cable-only functions](platforms.md#what-needs-the-cable).
 
 While a device is connected over Bluetooth the pedal has less time for the blocks: a heavy preset that fits over the cable may have a block eased or switched off, and the editor says which.
 

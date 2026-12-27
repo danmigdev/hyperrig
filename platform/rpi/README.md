@@ -1,9 +1,10 @@
-# HyperRig for a Raspberry Pi: the core
+# HyperRig for Raspberry Pi
 
-HyperRig as a platform of its own on a Raspberry Pi 4 with a Blokas Pisound. It is in development: what is here builds and
-is tested on a PC, and has been built, installed and run on a Raspberry Pi 4, from files and through the Pisound, with the
-desktop editor connected to it; a guitar has been played through it and heard there. It has nothing to do with the Raspberry Pi MIDI hub,
-which is not part of this project's work.
+For installation and playing, see the [Pi 4 and Pisound guide](../../docs/guide/raspberry-pi.md).
+For packaging, see the [release build](../../docs/RELEASE_BUILD.md#hyperrig-for-a-raspberry-pi).
+This page describes the service, its test programs and the hardware checks.
+The installed service runs the pedal application. The standalone rig and loop tools below
+have their own file formats and test coverage.
 
 ## What is here
 
@@ -239,7 +240,7 @@ output
 - `mute` in a line silences it. A line has up to 16 blocks, a rig up to two lines.
 - A preset with a fault is not loaded: the rig stays as it was, and the fault is named with its line.
 
-The amp capture is not here yet, so a line cannot yet stand in for a whole pedal preset.
+This standalone rig format omits amp captures. The 1.5.0 service uses the pedal application and supports NAM captures.
 
 ## What was checked
 
@@ -351,12 +352,12 @@ on another tone and was given console lines between the blocks. On the Raspberry
 each with its capture and a chain (one of four effects with a reverb and a delay), 65,382 blocks, none late, the longest
 1,494 microseconds of 2,667; the desktop program turned two lines on, edited line 2 and line 1 again, and went back to one.
 
-## What is not here yet
+## Limits and open hardware checks
 
-- The first listening, and a measure of the delay from input to output; two lines with an instrument and a microphone.
+- Guitar playback was heard on one line. End-to-end latency and a live session with both guitar and microphone still need hardware verification.
 - The pedal's clock goes on with the blocks, not inside one: the application's own count of what an effect costs stays 0.
 - USB: the Pi's side comes up (`setup.sh usb on`, the adapter is there after a start), but no computer was on the cable.
-- The Android app's way to a Pi.
+- The [Android editor](../../docs/guide/android.md) connects over the local network. It edits one chain at a time.
 - What the pedal's main task sends by itself over its USB link (the reports an editor turns on) goes nowhere: the Pi has
   no such link, and the editor asks for what it shows. A preset that MIDI changes is seen by an editor when it next asks,
   which it does several times a second.
