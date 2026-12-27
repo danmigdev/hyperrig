@@ -646,7 +646,9 @@ def check(build, before=None):
     q.reads_again()
     q.turn()
     q.turn()
-    row('when nobody read, the state of now is what is sent', n > 0 and q.sent == ['c01100', 'b01401'], [n, q.sent])
+    wanted = ['c01100', 'b01401', f'b015{127 if q.byte(S_BYPASS) else 0:02x}', f'b018{127 if q.amp else 0:02x}',
+              f'b016{127 if q.byte(S_TUNER) else 0:02x}', *[f'b0{102 + k:02x}{127 if q.on(k) else 0:02x}' for k in range(4)]]
+    row('after the reader catches up, feedback includes every switch', n > 0 and q.sent == wanted, [n, q.sent])
 
     # MIDI clock
     def ticks(times):

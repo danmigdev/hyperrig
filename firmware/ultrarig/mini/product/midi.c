@@ -190,16 +190,15 @@ static void tell(void)
     moved = v.preset != was->preset || v.scene != was->scene || v.bypass != was->bypass;
     if (moved)
         now.quiet = now.ms;
-    if (!now.looked) {
-        put_state(&v);                                    /* a device that came: the whole state */
+    if (!now.looked || (now.behind && now.free)) {
+        /* A new listener or one that missed changes needs every switch as well as the preset. */
+        now.behind = 0;
+        put_state(&v);
         put_switch(set.bypass, v.bypass);
         put_switch(set.amp, v.amp);
         put_switch(set.tuner, v.tuner);
         now.whole = 0;
         hyperrig_map_forget();
-    } else if (now.behind && now.free) {
-        now.behind = 0;                                   /* nobody has read for a while: the state of now, for the old packet that is gone at last */
-        put_state(&v);
     } else {
         if (v.preset != was->preset)
             put_state(&v);
@@ -225,7 +224,8 @@ static void tell(void)
     if (now.free)
         hyperrig_map_tell();
     copy(&now.seen, &v, sizeof v);
-    now.looked = 1;
+    if (now.free)
+        now.looked = 1;
     if (now.build) {
         now.last = now.build;
         now.out += now.build;
