@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import lzma
 import sys
 import tarfile
 from pathlib import Path
@@ -68,6 +69,21 @@ def test_a_file_with_another_sum_is_refused_and_not_kept(tmp_path):
     with pytest.raises(rpi_toolchain.Refused):
         rpi_toolchain.fetched(tmp_path, 'thing', 'https://example.invalid/thing', '0' * 64)
     assert not (tmp_path / 'thing').exists()
+
+
+def test_line_only_prints_the_compiler_even_on_first_setup(tmp_path, monkeypatch, capsys):
+    payload = lzma.compress(archive([('compiler/zig', b'compiler')]))
+    monkeypatch.setattr(rpi_toolchain, 'ZIG', ('compiler', 'https://example.invalid/zig', hashlib.sha256(payload).hexdigest()))
+    monkeypatch.setattr(rpi_toolchain.urllib.request, 'urlopen', lambda *args, **kwargs: io.BytesIO(payload))
+    monkeypatch.setattr(rpi_toolchain, 'PACKAGES', ())
+    for name in ('usr/include/alsa/asoundlib.h', rpi_toolchain.LIBRARIES + '/libasound.so'):
+        path = tmp_path / 'sysroot' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'fixture')
+    assert rpi_toolchain.main([str(tmp_path), '--line']) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [rpi_toolchain.toolchain(tmp_path)]
+    assert 'fetching' in captured.err and 'unpacking' in captured.err
 
 
 def test_what_is_fetched_is_held_to_a_sum_and_comes_from_its_publisher():

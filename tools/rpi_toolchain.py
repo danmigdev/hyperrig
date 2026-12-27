@@ -54,7 +54,7 @@ def fetched(folder, name, url, sha256):
     """The file, from the folder when it is there and right, else from its publisher. sha256 None: the sum is only said."""
     path = folder / name
     if not path.is_file():
-        print(f'fetching {url}', flush=True)
+        print(f'fetching {url}', file=sys.stderr, flush=True)
         with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'hyperrig-build'}), timeout=120) as answer:
             data = answer.read()
         path.write_bytes(data)
@@ -112,7 +112,7 @@ def toolchain(folder):
     zig = folder / name
     if not (zig / 'zig').is_file():
         path, _ = fetched(kept, name + '.tar.xz', url, sha256)
-        print(f'unpacking {name} (some thousands of files)', flush=True)
+        print(f'unpacking {name} (some thousands of files)', file=sys.stderr, flush=True)
         with tarfile.open(path, 'r:xz') as archive:
             unpack(archive, folder)
     root = folder / 'sysroot'
