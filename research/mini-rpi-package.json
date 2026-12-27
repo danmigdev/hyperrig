@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "archive": "build/mini-rpi/hyperrig-pi3-readonly.tar",
+  "bytes": 71680,
+  "sha256": "1d2aefae242d11e122f8efd0c534f537e785f50142c945e52d1b36325689a466",
+  "repeated_composition_identical": true,
+  "member_validation_passed": true,
+  "packager_sha256": "4fa690faf37b9a4ca7d7140b926447d9b79c7adfe49b1da6c83707fce62138a7",
+  "frozen_usbkey_v1_report_sha256": "6d168f3c479854397b1766e7c48693453dc75c509f17b60988137a74df27f653",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 3455,
+      "sha256": "41faefa2bf531585989d821d68ac1207bf96f248fb79c11d2e27dbc9ad8b700d",
+      "mode": "0644"
+    },
+    {
+      "path": "docs/MINI_RPI_DIAGNOSTIC.md",
+      "bytes": 3450,
+      "sha256": "9e8d5cc99b3b22ddd84098a4eaf1d6589fa59e24f8f9ae5ce6075cd3c4cba5ce",
+      "mode": "0644"
+    },
+    {
+      "path": "docs/MINI_USBKEY_RPI3.md",
+      "bytes": 1650,
+      "sha256": "650178ca3ac13f114a0976cc1be25bfba9a3589e7e0047a2d04c16cd1a2c3f04",
+      "mode": "0644"
+    },
+    {
+      "path": "research/mini-usbkey-rpi3.json",
+      "bytes": 4382,
+      "sha256": "6d168f3c479854397b1766e7c48693453dc75c509f17b60988137a74df27f653",
+      "mode": "0644"
+    },
+    {
+      "path": "tools/package_mini_rpi.py",
+      "bytes": 5157,
+      "sha256": "4fa690faf37b9a4ca7d7140b926447d9b79c7adfe49b1da6c83707fce62138a7",
+      "mode": "0644"
+    },
+    {
+      "path": "tools/usbkey_rpi3/diagnose.sh",
+      "bytes": 4043,
+      "sha256": "b63419df95be0f7cdccf581b4107de3f31b66c7087fd26bf8a34335482f941fb",
+      "mode": "0755"
+    },
+    {
+      "path": "tools/usbkey_rpi3/diagnose_gpio.py",
+      "bytes": 5065,
+      "sha256": "b09d3c9008b6b969a7e91e94c9b549500f753c3548d2b98cfcd22c6bcafc90e3",
+      "mode": "0644"
+    },
+    {
+      "path": "tools/usbkey_rpi3/test_diagnose.py",
+      "bytes": 8044,
+      "sha256": "1203de9aa402af9eb8911015e046c3043b87a139b0fc49d95b97e8d7488d1f69",
+      "mode": "0644"
+    },
+    {
+      "path": "tools/usbkey_rpi3/test_usbkey.c",
+      "bytes": 4408,
+      "sha256": "946eaa5ede96f2b0f080bd916bc55d37174f98ebb893c8ec501d9cfc3b1a4a5e",
+      "mode": "0644"
+    },
+    {
+      "path": "tools/usbkey_rpi3/usbkey.c",
+      "bytes": 19793,
+      "sha256": "dbbba3c0250822fb06116beaf48124dbd7888c79af5d0367556800c68268e1fc",
+      "mode": "0644"
+    }
+  ],
+  "device_access": false,
+  "network_access": false,
+  "Raspberry_Pi_execution_verified": false,
+  "test_command": "python3 -B tools/usbkey_rpi3/test_diagnose.py",
+  "user_constraint": "Preserve the existing OS and MIDI-hub installation on the user Raspberry Pi 3."
+}

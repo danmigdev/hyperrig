@@ -1,3 +1,5 @@
 * text=auto eol=lf
 # Preserve whitespace in verbatim third-party license and NOTICE excerpts.
 app/android/THIRD_PARTY_NOTICES.md whitespace=-blank-at-eol
+# The Pi 3 diagnostic records the digest of this original test report verbatim.
+research/mini-usbkey-rpi3.json -text
