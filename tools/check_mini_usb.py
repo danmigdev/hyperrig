@@ -650,7 +650,11 @@ def check(build, before=None):
     for _ in range(5):
         w.turn()
         after.append(w.bulk_in(MIDI))
-    row('a computer that has not read: one old packet, then the state of now, and no more', old == event(0xC0, 1) + event(0xB0, 20, 2) and after[0] == event(0xC0, 3) + event(0xB0, 20, 6) and after[1:] == [None] * 4,
+    # The listener missed changes. Refresh bypass, amp, tuner and both blocks, even when off.
+    switches = b''.join(event(0xB0, cc, 0) for cc in (21, 24, 22, 102, 103))
+    current = event(0xC0, 3) + event(0xB0, 20, 6) + switches
+    row('a stalled reader gets one old packet, then the current preset, scene and switches exactly once',
+        old == event(0xC0, 1) + event(0xB0, 20, 2) and after == [current, None, None, None, None],
         [old, after])
 
     # floods
