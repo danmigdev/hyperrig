@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ENV = "HYPERRIG_ANDROID_TEST_BUNDLE"
-BUNDLE = Path(os.environ[BUNDLE_ENV]) if BUNDLE_ENV in os.environ else ROOT.parent / "w19/build/release-parts-c1b3180"
+BUNDLE = Path(os.environ.get(BUNDLE_ENV) or ROOT / "build/release-parts/editor")
 
 
 def page_of(web):

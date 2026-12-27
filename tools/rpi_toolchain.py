@@ -26,6 +26,7 @@ import io
 import lzma
 import os
 import shutil
+import stat
 import sys
 import tarfile
 import urllib.request
@@ -127,11 +128,15 @@ def toolchain(folder):
             unpack(archive, root, lambda n: n.startswith(('usr/include/', LIBRARIES + '/libasound')))
         (root / '.has').mkdir(exist_ok=True)
         (root / '.has' / package).write_text(found + '\n', encoding='ascii')
-    for needed in (zig / 'zig', root / 'usr/include/alsa/asoundlib.h', root / LIBRARIES / 'libasound.so'):
+    compiler = zig / 'zig'
+    for needed in (compiler, root / 'usr/include/alsa/asoundlib.h', root / LIBRARIES / 'libasound.so'):
         if not needed.is_file():
             raise Refused(f'{needed} is not there')
+    # unpack copies file contents only. Restore execution for Zig alone, including older caches.
+    if os.name == 'posix' and not compiler.stat().st_mode & stat.S_IXUSR:
+        compiler.chmod(compiler.stat().st_mode | stat.S_IXUSR)
     # -s: the programs without the compiler's notes for a debugger, which make them seven times as large
-    return f'{linux(zig / "zig")} cc -target {TARGET} -s -isystem {linux(root / "usr/include")} -L{linux(root / LIBRARIES)}'
+    return f'{linux(compiler)} cc -target {TARGET} -s -isystem {linux(root / "usr/include")} -L{linux(root / LIBRARIES)}'
 
 
 # The sums of the Debian packages, as their first fetch (7 Dec 2026) had them: held to from then on.

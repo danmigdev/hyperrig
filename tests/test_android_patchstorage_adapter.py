@@ -5,9 +5,8 @@ from pathlib import Path
 
 from tools.android_patchstorage_adapter import ROOT, _SAVE_OLD, _browser_core, adapt, extra_files
 
-REQUESTED_BUNDLE = os.environ.get("HYPERRIG_ANDROID_TEST_BUNDLE")
-BASELINE = (Path(REQUESTED_BUNDLE) / "editor/web" if REQUESTED_BUNDLE else
-            ROOT.parent / "w19/build/release-parts-c1b3180/editor/editor/web")
+BUNDLE = Path(os.environ.get("HYPERRIG_ANDROID_TEST_BUNDLE") or ROOT / "build/release-parts/editor")
+BASELINE = BUNDLE / "editor/web"
 NAMES = ("index.html", "product-share.js")
 
 

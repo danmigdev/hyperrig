@@ -6,9 +6,8 @@ from pathlib import Path
 from tools.android_files_adapter import adapt, extra_files
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUESTED_BUNDLE = os.environ.get("HYPERRIG_ANDROID_TEST_BUNDLE")
-BASELINE = (Path(REQUESTED_BUNDLE) / "editor/web" if REQUESTED_BUNDLE else
-            ROOT.parent / "w19/build/release-parts-c1b3180/editor/editor/web")
+BUNDLE = Path(os.environ.get("HYPERRIG_ANDROID_TEST_BUNDLE") or ROOT / "build/release-parts/editor")
+BASELINE = BUNDLE / "editor/web"
 NAMES = ("index.html", "product-backup.js", "product-loudness-ui.js")
 
 

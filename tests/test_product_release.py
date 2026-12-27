@@ -183,11 +183,15 @@ class Release(unittest.TestCase):
             plain = release.notes(about)
         with mock.patch.object(release, 'android_release', return_value=app):
             both = release.notes(about)
+            with_pi = release.notes({**about, 'rpi': {'built_twice': True}})
         self.assertNotIn('Android.apk', plain)
         self.assertNotIn('the editor for Android', plain.split('\n', 1)[0])
-        self.assertIn(f'`HyperRig-{version}-Android.apk`: the editor for Android, signed.', both)
+        self.assertIn(f'`HyperRig-{version}-Android.apk` is the signed Android editor.', both)
         self.assertIn(f'`HyperRig-{version}-Android.apk` is the editor over Bluetooth', both)
-        for text in (plain, both):
+        self.assertNotIn('over the local network for a Raspberry Pi', both)
+        self.assertIn('over Bluetooth for a TANK-MINI or over the local network for a Raspberry Pi', with_pi)
+        self.assertIn('Live two-input audio remains unverified', with_pi)
+        for text in (plain, both, with_pi):
             self.assertNotRegex(text, r'\]\((?!https://)')
         info = json.loads((ROOT / 'app/android/release.json').read_bytes())
         self.assertEqual(release.android_release(info['version']), info)
@@ -394,8 +398,8 @@ class Release(unittest.TestCase):
     def test_the_notes_name_the_guide(self):
         with mock.patch.object(release, 'changes', return_value='- new'), mock.patch.object(release, 'android_release', return_value=None):
             text = release.notes({'version': '9.9.9', 'firmware': {'build_id': '0' * 16}, 'commit': '0' * 40})
-        self.assertIn('- `HyperRig-9.9.9-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n', text)
-        self.assertIn('The [guide](https://danmigdev.github.io/hyperrig/) goes through everything', text)
+        self.assertIn('- `HyperRig-9.9.9-guide.zip` contains the offline guide. Extract it and open `index.html`.\n', text)
+        self.assertIn('The [guide](https://danmigdev.github.io/hyperrig/)', text)
         self.assertEqual(release.GUIDE_PAGES, 'https://danmigdev.github.io/hyperrig/')
         self.assertNotRegex(text, r'\]\((?!https://)')
 
@@ -438,7 +442,7 @@ class Release(unittest.TestCase):
         self.assertEqual(about['guide']['file'], names[3])
         self.assertEqual(about['artifacts'][names[3]], {'sha256': release.sha(guide.read_bytes()), 'bytes': guide.stat().st_size})
         self.assertIn(f'{release.sha(guide.read_bytes())}  {names[3]}\n', sums)
-        self.assertIn(f'- `{names[3]}`: the guide', (out / 'NOTES.md').read_text(encoding='utf-8'))
+        self.assertIn(f'- `{names[3]}` contains the offline guide', (out / 'NOTES.md').read_text(encoding='utf-8'))
         with zipfile.ZipFile(guide) as g:
             self.assertEqual(release.sha(g.read('guide-site.json')), about['guide']['site_sha256'])
             self.assertIn(b'Commit ' + b'c' * 40, g.read('README.txt'))
@@ -506,7 +510,7 @@ class Release(unittest.TestCase):
         about = json.loads((out / 'provenance.json').read_bytes())
         self.assertEqual(about['artifacts'][name]['sha256'], release.sha(package))
         self.assertIn(f'{release.sha(package)}  {name}\n', (out / 'SHA256SUMS').read_text(encoding='ascii'))
-        self.assertIn(f'`{name}`: HyperRig for a Raspberry Pi', (out / 'NOTES.md').read_text(encoding='utf-8'))
+        self.assertIn(f'`{name}` contains the service for Raspberry Pi', (out / 'NOTES.md').read_text(encoding='utf-8'))
         self.assertEqual(release.verify(out.relative_to(ROOT))['result'], 'pass')
         (out / name).unlink()                                # a record that names a package is not whole without it
         with self.assertRaises(ValueError):

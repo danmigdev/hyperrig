@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import lzma
+import os
+import stat
 import sys
 import tarfile
 from pathlib import Path
@@ -82,7 +84,13 @@ def test_line_only_prints_the_compiler_even_on_first_setup(tmp_path, monkeypatch
         path.write_bytes(b'fixture')
     assert rpi_toolchain.main([str(tmp_path), '--line']) == 0
     captured = capsys.readouterr()
+    compiler = tmp_path / 'compiler/zig'
+    if os.name == 'posix':
+        assert compiler.stat().st_mode & stat.S_IXUSR
+        compiler.chmod(0o644)  # Simulate a cache made by the older extractor.
     assert captured.out.splitlines() == [rpi_toolchain.toolchain(tmp_path)]
+    if os.name == 'posix':
+        assert compiler.stat().st_mode & stat.S_IXUSR
     assert 'fetching' in captured.err and 'unpacking' in captured.err
 
 

@@ -480,28 +480,37 @@ def notes(about):
     version, docs = about['version'], f"https://github.com/danmigdev/hyperrig/blob/v{about['version']}"
     app = android_release(version)
     pi = about.get('rpi')
-    return (f"Firmware, editor and installer for the **M-VAVE TANK-MINI**{' and **Raspberry Pi 4 with Pisound**' if pi else ''}{', and the editor for Android' if app else ''}.\n\n"
+    devices = 'the **M-VAVE TANK-MINI**' + (' or a **Raspberry Pi 4 with Pisound**' if pi else '')
+    android = ''
+    if app:
+        connection = 'over Bluetooth for a TANK-MINI' + (' or over the local network for a Raspberry Pi' if pi else '')
+        android = (f'**On Android,** `HyperRig-{version}-Android.apk` is the editor {connection}. '
+                   f'Install HyperRig {version} on your device with the Windows program first. '
+                   f'The app cannot install firmware or play music. [Android guide]({docs}/app/android/README.md)\n\n')
+    return (f"Use HyperRig on {devices}. This release includes the Windows editor and installer{' and the editor for Android' if app else ''}.\n\n"
             f'**New in {version}**\n\n{linked(changes(version), docs)}\n\n'
             + (f'**On a Raspberry Pi**, save live edits first. Use the [Pi installation guide]({GUIDE_PAGES}raspberry-pi.html) and the installer in `HyperRig-{version}-Windows-x64.zip`. '
-               'The editor connects over your local network. Use the editor and service from the same release.\n\n' if pi else '')
+               'The editor connects over your local network. Use the editor and service from the same release. '
+               'We tested the two-instrument routing and links in simulation. Live two-input audio remains unverified.\n\n' if pi else '')
             + f'**To install on a pedal** you need a TANK-MINI with the original firmware **011** and a Windows PC. Download `HyperRig-{version}-Windows-x64.zip`, extract the whole of it, '
-            f'start `HyperRig.exe` and follow the guide\'s [first run]({GUIDE_PAGES}first-run.html). The [guide]({GUIDE_PAGES}) goes through everything one task at a time, with pictures; '
-            f'what was tried on a pedal and what was not is in its [platforms and what was tried]({GUIDE_PAGES}platforms.html).\n\n'
-            f'**To update** a pedal that has an older HyperRig, start the new program and connect the pedal: it offers **Update now**, and your presets stay '
-            f'([how]({GUIDE_PAGES}updating.html)).\n\n'
-            + (f'**On Android,** `HyperRig-{version}-Android.apk` is the editor over Bluetooth for a pedal that has HyperRig {version}: it installs no firmware and plays no music '
-               f'([Android guide]({docs}/app/android/README.md)). Update the pedal with the Windows program first.\n\n' if app else '')
-            + 'Installing on a TANK-MINI replaces the firmware of the pedal, at your own risk and without any warranty. The whole pedal is saved on your computer first, and the original comes back from that '
-            'copy. It was tried on one TANK-MINI. The program is not signed: Windows may ask before it starts.\n\n'
-            + f'- `HyperRig-{version}-Windows-x64.zip`: the program: editor, installer, firmware.\n'
-            + (f'- `HyperRig-{version}-Android.apk`: the editor for Android, signed.\n' if app else '')
-            + f'- `HyperRig-{version}-firmware.zip`: the firmware and the loader by themselves; most people do not need it.\n'
-            f'- `HyperRig-{version}-editor.zip`: the editor\'s files, as in the program, to build the Android editor from; most people do not need it.\n'
-            f'- `HyperRig-{version}-guide.zip`: the guide, to read without a network: extract it and open `index.html`.\n'
-            + (f'- `HyperRig-{version}-RaspberryPi.tar.gz`: HyperRig for a Raspberry Pi 4 with a Pisound; the Windows program installs it by itself.\n'
-               if about.get('rpi') else '')
-            + '- `SHA256SUMS`, `provenance.json`: checksums, and where everything comes from.\n\n'
-            f"Noncommercial use only: [licence]({docs}/LICENSE.md), [notice]({docs}/release/NOTICE.md). Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
+            f'start `HyperRig.exe` and follow the [first run instructions]({GUIDE_PAGES}first-run.html). '
+            f'The [guide]({GUIDE_PAGES}) includes screenshots and [details of hardware testing]({GUIDE_PAGES}platforms.html).\n\n'
+            f'**To update** a pedal running HyperRig, connect it to the new Windows program over USB and choose **Update now**. '
+            f'The [update]({GUIDE_PAGES}updating.html) keeps your presets.\n\n'
+            + android
+            + 'Installing HyperRig replaces the TANK-MINI firmware at your own risk and without warranty. '
+            'Keep the backup that the installer saves on your computer so you can restore the original firmware. '
+            'The Windows program is unsigned. Windows may ask for confirmation before it starts.\n\n'
+            + '**Downloads**\n\n'
+            + f'- `HyperRig-{version}-Windows-x64.zip` includes the editor, installer and firmware.\n'
+            + (f'- `HyperRig-{version}-Android.apk` is the signed Android editor.\n' if app else '')
+            + f'- `HyperRig-{version}-guide.zip` contains the offline guide. Extract it and open `index.html`.\n'
+            + (f'- `HyperRig-{version}-RaspberryPi.tar.gz` contains the service for Raspberry Pi 4 with Pisound. The Windows installer includes it.\n' if pi else '')
+            + f'- `HyperRig-{version}-firmware.zip` contains the pedal firmware and loader for developers.\n'
+            f'- `HyperRig-{version}-editor.zip` contains the editor files used to build the Android app.\n'
+            '- `SHA256SUMS` and `provenance.json` list checksums and build details.\n\n'
+            f"Noncommercial use only. See the [licence]({docs}/LICENSE.md) and [notice]({docs}/release/NOTICE.md). "
+            f"Firmware build `{about['firmware']['build_id']}`, commit `{about['commit']}`.\n")
 
 
 def finish(version, parts_dir, output, key=None):
